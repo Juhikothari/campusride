@@ -81,42 +81,62 @@ jobs:
               if (!g.includes("signingConfigs {")) {
                 throw new Error("Unexpected Android build.gradle structure: missing signingConfigs");
               }
+
+              function findBlock(src, keyword, fromIndex = 0) {
+                const slice = src.slice(fromIndex);
+                const re = new RegExp("\\b" + keyword + "\\s*\\{");
+                const m = re.exec(slice);
+                if (!m) return null;
+                const openBrace = fromIndex + m.index + m[0].length - 1;
+                let depth = 0;
+                for (let i = openBrace; i < src.length; i++) {
+                  if (src[i] === "{") depth++;
+                  else if (src[i] === "}") {
+                    depth--;
+                    if (depth === 0) {
+                      return { openBrace, closeBrace: i, body: src.slice(openBrace + 1, i) };
+                    }
+                  }
+                }
+                return null;
+              }
+
               if (!g.includes("HOGO_UPLOAD_STORE_FILE")) {
                 g = g.replace(
                   /signingConfigs\s*\{/,
                   `signingConfigs {\n        release {\n            storeFile file(HOGO_UPLOAD_STORE_FILE)\n            storePassword HOGO_UPLOAD_STORE_PASSWORD\n            keyAlias HOGO_UPLOAD_KEY_ALIAS\n            keyPassword HOGO_UPLOAD_KEY_PASSWORD\n        }`
                 );
-                g = g.replace(
-                  /(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
-                  "$1signingConfig signingConfigs.release"
-                );
-                fs.writeFileSync(p, g);
               }
-              const updatedGradle = fs.readFileSync(p, "utf8");
-              function extractBlock(src, keyword) {
-                const re = new RegExp("\\b" + keyword + "\\s*\\{");
-                const m = re.exec(src);
-                if (!m) return null;
-                let depth = 0;
-                const start = m.index + m[0].length;
-                for (let i = m.index + m[0].length - 1; i < src.length; i++) {
-                  if (src[i] === "{") depth++;
-                  else if (src[i] === "}") {
-                    depth--;
-                    if (depth === 0) return src.slice(start, i);
-                  }
-                }
-                return null;
+
+              const buildTypesBlock = findBlock(g, "buildTypes");
+              if (!buildTypesBlock) {
+                throw new Error("Gradle release signing verification failed: missing buildTypes block");
               }
-              const buildTypesBody = extractBlock(updatedGradle, "buildTypes");
-              const releaseBody = buildTypesBody ? extractBlock(buildTypesBody, "release") : null;
-              if (!updatedGradle.includes("signingConfigs {") || !releaseBody) {
+              const releaseBlock = findBlock(g, "release", buildTypesBlock.openBrace + 1);
+              if (!releaseBlock || releaseBlock.closeBrace >= buildTypesBlock.closeBrace) {
                 throw new Error("Gradle release signing verification failed: missing buildTypes.release block");
               }
-              if (releaseBody.includes("signingConfigs.debug") || !releaseBody.includes("signingConfigs.release")) {
-                throw new Error("Gradle release buildType does not cleanly bind signingConfigs.release");
+
+              let releaseBody = releaseBlock.body;
+              if (/signingConfig\s+[^\r\n]+/.test(releaseBody)) {
+                releaseBody = releaseBody.replace(/signingConfig\s+[^\r\n]+/g, "signingConfig signingConfigs.release");
+              } else {
+                releaseBody = `\n            signingConfig signingConfigs.release` + releaseBody;
               }
-              console.log("Verified app/build.gradle buildTypes.release uses signingConfigs.release cleanly.");
+
+              g = g.slice(0, releaseBlock.openBrace + 1) + releaseBody + g.slice(releaseBlock.closeBrace);
+              fs.writeFileSync(p, g);
+
+              const verifySrc = fs.readFileSync(p, "utf8");
+              const vBuildTypes = findBlock(verifySrc, "buildTypes");
+              const vRelease = vBuildTypes ? findBlock(verifySrc, "release", vBuildTypes.openBrace + 1) : null;
+              if (!vRelease || vRelease.closeBrace >= vBuildTypes.closeBrace) {
+                throw new Error("Gradle release signing verification failed after write: missing buildTypes.release");
+              }
+              if (vRelease.body.includes("signingConfigs.debug") || !/signingConfig\s+signingConfigs\.release\b/.test(vRelease.body)) {
+                throw new Error("Gradle buildTypes.release still does not bind signingConfigs.release cleanly");
+              }
+              console.log("Verified app/build.gradle buildTypes.release binds signingConfigs.release cleanly.");
             } catch (err) {
               console.error("::error::" + (err && err.message ? err.message : String(err)));
               process.exit(1);
