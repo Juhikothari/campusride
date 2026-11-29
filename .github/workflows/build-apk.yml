@@ -75,40 +75,72 @@ jobs:
           } >> gradle.properties
           node -e '
             const fs = require("fs");
-            const p = "app/build.gradle";
-            let g = fs.readFileSync(p, "utf8");
-            if (!g.includes("signingConfigs {")) {
-              throw new Error("Unexpected Android build.gradle structure: missing signingConfigs");
+            try {
+              const p = "app/build.gradle";
+              let g = fs.readFileSync(p, "utf8");
+              if (!g.includes("signingConfigs {")) {
+                throw new Error("Unexpected Android build.gradle structure: missing signingConfigs");
+              }
+              if (!g.includes("HOGO_UPLOAD_STORE_FILE")) {
+                g = g.replace(
+                  /signingConfigs\s*\{/,
+                  `signingConfigs {\n        release {\n            storeFile file(HOGO_UPLOAD_STORE_FILE)\n            storePassword HOGO_UPLOAD_STORE_PASSWORD\n            keyAlias HOGO_UPLOAD_KEY_ALIAS\n            keyPassword HOGO_UPLOAD_KEY_PASSWORD\n        }`
+                );
+                g = g.replace(
+                  /(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
+                  "$1signingConfig signingConfigs.release"
+                );
+                fs.writeFileSync(p, g);
+              }
+              const updatedGradle = fs.readFileSync(p, "utf8");
+              function extractBlock(src, keyword) {
+                const re = new RegExp("\\b" + keyword + "\\s*\\{");
+                const m = re.exec(src);
+                if (!m) return null;
+                let depth = 0;
+                const start = m.index + m[0].length;
+                for (let i = m.index + m[0].length - 1; i < src.length; i++) {
+                  if (src[i] === "{") depth++;
+                  else if (src[i] === "}") {
+                    depth--;
+                    if (depth === 0) return src.slice(start, i);
+                  }
+                }
+                return null;
+              }
+              const buildTypesBody = extractBlock(updatedGradle, "buildTypes");
+              const releaseBody = buildTypesBody ? extractBlock(buildTypesBody, "release") : null;
+              if (!updatedGradle.includes("signingConfigs {") || !releaseBody) {
+                throw new Error("Gradle release signing verification failed: missing buildTypes.release block");
+              }
+              if (releaseBody.includes("signingConfigs.debug") || !releaseBody.includes("signingConfigs.release")) {
+                throw new Error("Gradle release buildType does not cleanly bind signingConfigs.release");
+              }
+              console.log("Verified app/build.gradle buildTypes.release uses signingConfigs.release cleanly.");
+            } catch (err) {
+              console.error("::error::" + (err && err.message ? err.message : String(err)));
+              process.exit(1);
             }
-            if (!g.includes("HOGO_UPLOAD_STORE_FILE")) {
-              g = g.replace(
-                /signingConfigs\s*\{/,
-                `signingConfigs {\n        release {\n            storeFile file(HOGO_UPLOAD_STORE_FILE)\n            storePassword HOGO_UPLOAD_STORE_PASSWORD\n            keyAlias HOGO_UPLOAD_KEY_ALIAS\n            keyPassword HOGO_UPLOAD_KEY_PASSWORD\n        }`
-              );
-              g = g.replace(
-                /(release\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/,
-                "$1signingConfig signingConfigs.release"
-              );
-              fs.writeFileSync(p, g);
-            }
-            const updatedGradle = fs.readFileSync(p, "utf8");
-            if (!updatedGradle.includes("signingConfigs {") || !updatedGradle.includes("signingConfig signingConfigs.release")) {
-              throw new Error("Gradle release signing verification failed: signingConfigs.release missing after prebuild configuration");
-            }
-            const releaseBlockMatch = updatedGradle.match(/buildTypes\s*\{[\s\S]*?\brelease\s*\{([\s\S]*?)\}/);
-            if (!releaseBlockMatch || releaseBlockMatch[1].includes("signingConfigs.debug") || !releaseBlockMatch[1].includes("signingConfigs.release")) {
-              throw new Error("Gradle release buildType does not cleanly bind signingConfigs.release");
-            }
-            console.log("Verified build.gradle release buildType uses signingConfigs.release cleanly.");
           '
-          keytool -list -v -keystore app/hogo-release.keystore -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASS > /tmp/keystore-info.txt
-          EXPECTED_SHA256=$(grep -i "SHA256:" /tmp/keystore-info.txt | head -n1 | sed 's/.*SHA256:[[:space:]]*//I' | tr -d ':' | tr 'A-F' 'a-f' | xargs)
-          rm -f /tmp/keystore-info.txt
-          if [ -z "$EXPECTED_SHA256" ] || [ ${#EXPECTED_SHA256} -ne 64 ]; then
-            echo "::error::Failed to verify configured release keystore/alias certificate SHA-256 fingerprint."
+          if ! keytool -exportcert -rfc -keystore app/hogo-release.keystore -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASS -file /tmp/release-cert.pem 2>/tmp/keytool-err.txt; then
+            ERR_MSG=$(tr '\n' ' ' < /tmp/keytool-err.txt | head -c 400)
+            rm -f /tmp/keytool-err.txt /tmp/release-cert.pem
+            echo "::error::Failed to verify configured release keystore/alias via keytool: $ERR_MSG"
             exit 1
           fi
-          echo "Configured release keystore alias verified (certificate SHA-256 fingerprint present)."
+          rm -f /tmp/keytool-err.txt
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const pem = fs.readFileSync("/tmp/release-cert.pem", "utf8");
+            const x509 = new crypto.X509Certificate(pem);
+            const sha256 = x509.fingerprint256.replace(/:/g, "").toLowerCase();
+            if (sha256.length !== 64) {
+              console.error("::error::Invalid certificate SHA-256 fingerprint extracted from release keystore.");
+              process.exit(1);
+            }
+            console.log("Configured release keystore certificate verified (subject=" + x509.subject.replace(/\n/g, ", ") + ", sha256=" + sha256 + ")");
+          '
 
       - name: Build Signed Release Android APK
         working-directory: campusride-mobile/android
@@ -116,9 +148,6 @@ jobs:
 
       - name: Verify Signed Release APK Certificate
         working-directory: campusride-mobile/android
-        env:
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_PATH" ]; then
@@ -130,19 +159,16 @@ jobs:
             echo "::error::apksigner binary not found under $ANDROID_SDK_ROOT/build-tools"
             exit 1
           fi
-
-          # Extract expected certificate fingerprints directly from configured keystore + alias without echoing passwords
-          EXPECTED_SHA256=$(keytool -list -v -keystore app/hogo-release.keystore -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASS \
-            | grep -i "SHA256:" | head -n1 | sed 's/.*SHA256:[[:space:]]*//I' | tr -d ':' | tr 'A-F' 'a-f' | xargs)
-          EXPECTED_SHA1=$(keytool -list -v -keystore app/hogo-release.keystore -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASS \
-            | grep -i "SHA1:" | head -n1 | sed 's/.*SHA1:[[:space:]]*//I' | tr -d ':' | tr 'A-F' 'a-f' | xargs)
-
-          if [ -z "$EXPECTED_SHA256" ] || [ -z "$EXPECTED_SHA1" ]; then
-            echo "::error::Unable to extract expected certificate fingerprints from keystore."
+          if [ ! -f /tmp/release-cert.pem ]; then
+            echo "::error::Missing extracted expected certificate /tmp/release-cert.pem"
             exit 1
           fi
 
-          APKSIGNER_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")
+          APKSIGNER_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH" 2>&1) || {
+            echo "$APKSIGNER_OUT"
+            echo "::error::apksigner verify failed on $APK_PATH"
+            exit 1
+          }
           echo "$APKSIGNER_OUT"
 
           if echo "$APKSIGNER_OUT" | grep -qi "CN=Android Debug"; then
@@ -150,24 +176,36 @@ jobs:
             exit 1
           fi
 
-          ACTUAL_SHA256=$(echo "$APKSIGNER_OUT" | grep -i "Signer #1 certificate SHA-256 digest:" | head -n1 | awk -F': ' '{print $2}' | tr -d ':' | tr 'A-F' 'a-f' | xargs)
-          ACTUAL_SHA1=$(echo "$APKSIGNER_OUT" | grep -i "Signer #1 certificate SHA-1 digest:" | head -n1 | awk -F': ' '{print $2}' | tr -d ':' | tr 'A-F' 'a-f' | xargs)
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const out = process.argv[1];
+            const pem = fs.readFileSync("/tmp/release-cert.pem", "utf8");
+            const x509 = new crypto.X509Certificate(pem);
+            const expectedSha256 = x509.fingerprint256.replace(/:/g, "").toLowerCase();
+            const expectedSha1 = x509.fingerprint.replace(/:/g, "").toLowerCase();
 
-          echo "Expected Keystore SHA-256: $EXPECTED_SHA256"
-          echo "Actual APK       SHA-256: $ACTUAL_SHA256"
-          echo "Expected Keystore SHA-1:   $EXPECTED_SHA1"
-          echo "Actual APK       SHA-1:   $ACTUAL_SHA1"
+            const m256 = out.match(/Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)/i);
+            const m1 = out.match(/Signer #1 certificate SHA-1 digest:\s*([0-9a-fA-F:]+)/i);
+            const actualSha256 = m256 ? m256[1].replace(/:/g, "").toLowerCase() : "";
+            const actualSha1 = m1 ? m1[1].replace(/:/g, "").toLowerCase() : "";
 
-          if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ] || [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::error::APK signing certificate fingerprint does not match configured release keystore!"
-            exit 1
-          fi
-          echo "APK signing verification succeeded: release APK verified against expected certificate fingerprint."
+            console.log("Expected Keystore SHA-256:", expectedSha256);
+            console.log("Actual   APK      SHA-256:", actualSha256);
+            console.log("Expected Keystore SHA-1:  ", expectedSha1);
+            console.log("Actual   APK      SHA-1:  ", actualSha1);
+
+            if (!actualSha256 || actualSha256 !== expectedSha256 || actualSha1 !== expectedSha1) {
+              console.error("::error::APK signing certificate fingerprint does not match configured release keystore!");
+              process.exit(1);
+            }
+            console.log("APK signing verification succeeded: release APK verified against expected certificate fingerprint.");
+          ' "$APKSIGNER_OUT"
 
       - name: Cleanup Release Keystore Material
         if: always()
         run: |
-          rm -f campusride-mobile/android/app/hogo-release.keystore campusride-mobile/android/gradle.properties || true
+          rm -f campusride-mobile/android/app/hogo-release.keystore campusride-mobile/android/gradle.properties /tmp/release-cert.pem /tmp/keytool-err.txt || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
