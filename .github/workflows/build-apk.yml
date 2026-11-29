@@ -202,21 +202,23 @@ jobs:
             const out = process.argv[1];
             const pem = fs.readFileSync("/tmp/release-cert.pem", "utf8");
             const x509 = new crypto.X509Certificate(pem);
-            const expectedSha256 = x509.fingerprint256.replace(/:/g, "").toLowerCase();
-            const expectedSha1 = x509.fingerprint.replace(/:/g, "").toLowerCase();
+            const expectedSha256 = crypto.createHash("sha256").update(x509.raw).digest("hex").toLowerCase();
+            const expectedSha1 = crypto.createHash("sha1").update(x509.raw).digest("hex").toLowerCase();
 
-            const m256 = out.match(/Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)/i);
-            const m1 = out.match(/Signer #1 certificate SHA-1 digest:\s*([0-9a-fA-F:]+)/i);
-            const actualSha256 = m256 ? m256[1].replace(/:/g, "").toLowerCase() : "";
-            const actualSha1 = m1 ? m1[1].replace(/:/g, "").toLowerCase() : "";
+            const m256 = out.match(/certificate\s+SHA-256\s+digest:\s*([0-9a-fA-F:\s]+)/i) || out.match(/SHA-256\s+digest:\s*([0-9a-fA-F:\s]+)/i);
+            const m1 = out.match(/certificate\s+SHA-1\s+digest:\s*([0-9a-fA-F:\s]+)/i) || out.match(/SHA-1\s+digest:\s*([0-9a-fA-F:\s]+)/i);
+            const actualSha256 = m256 ? m256[1].split(/\r?\n/)[0].replace(/[^0-9a-fA-F]/g, "").toLowerCase() : "";
+            const actualSha1 = m1 ? m1[1].split(/\r?\n/)[0].replace(/[^0-9a-fA-F]/g, "").toLowerCase() : "";
 
+            console.log("Expected Keystore Subject:", x509.subject.replace(/\n/g, ", "));
             console.log("Expected Keystore SHA-256:", expectedSha256);
             console.log("Actual   APK      SHA-256:", actualSha256);
             console.log("Expected Keystore SHA-1:  ", expectedSha1);
             console.log("Actual   APK      SHA-1:  ", actualSha1);
 
             if (!actualSha256 || actualSha256 !== expectedSha256 || actualSha1 !== expectedSha1) {
-              console.error("::error::APK signing certificate fingerprint does not match configured release keystore!");
+              const snippet = out.replace(/\r?\n/g, " | ").slice(0, 500);
+              console.error(`::error::APK signing fingerprint mismatch! expected256=${expectedSha256} actual256=${actualSha256} expected1=${expectedSha1} actual1=${actualSha1} apksigner=[${snippet}]`);
               process.exit(1);
             }
             console.log("APK signing verification succeeded: release APK verified against expected certificate fingerprint.");
@@ -242,10 +244,10 @@ jobs:
           name: "HOGO App APK (Build #${{ github.run_number }})"
           body: |
             ### 🚀 HOGO CampusRide Signed Release Android APK (Build #${{ github.run_number }})
-            Release-signed APK build from main branch.
+            Release-signed APK build from main branch (verified via `apksigner verify` & certificate fingerprint check).
           draft: false
           prerelease: false
           make_latest: true
-          files: campusride-mobile/android/app/build/outputs/apk/**/*.apk
+          files: campusride-mobile/android/app/build/outputs/apk/release/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
