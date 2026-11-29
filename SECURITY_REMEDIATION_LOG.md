@@ -1,8 +1,8 @@
 # HOGO (CampusRide) — Security Remediation Log
 
-**Last Updated:** November 23, 2026  
+**Last Updated:** November 30, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Critical & High Vulnerabilities Addressed with Implemented & Verified Controls  
+**Status:** All Critical & High Vulnerabilities Addressed with Implemented & Verified Controls (127/127 Automated Tests Passing: 67 Security + 60 Chatbot)  
 
 ---
 
@@ -234,5 +234,16 @@
   - Fixed Incident Evidence IDOR (`POST /api/incidents/:id/evidence`), Alert Update Mass Assignment (`PUT /api/alerts/:id`), Cross-College Community Chat Read IDOR (`GET /api/community/chat/:college`), ReDoS regex escaping in admin search/broadcast/login, Multer 400 error mapping, and removed hardcoded client `'freewheel'` admin key string from `RegisterScreen.jsx`.
   - Fixed mobile session persistence (`AuthContext.jsx`), full-app `SuspendedAccountScreen` lockout with `ACCOUNT_SUSPENDED`/`ACCOUNT_BLOCKED` 403 codes, non-redirecting suspension/revocation notifications, draggable MapLibre `ViewAnnotation` pin, community-style selfie `ImageEditorModal`, custom "Other" college two-box highlight behavior, and completed-ride confirmed buddies ordering.
   - Upgraded HOGO AI Assistant with RAG over a 30-topic verified Knowledge Base, word-boundary emergency disambiguation, read-only user-scoped `appTools` with minimal PII, Groq retry/timeout handling, and a 56-case chatbot test suite.
-- **Status:** **VERIFIED** via `npm test` (`117 / 117` passed: 61 security + 56 chatbot), `check_jsx.js`, and `expo-doctor` (`18/18`).
+- **Status:** **VERIFIED** via `npm test` (previously `117 / 117` on Nov 26; now updated and verified at `127 / 127` as of Nov 30: `67` security + `60` chatbot), JSX validation (`62` files), and `expo-doctor` (`18/18`).
+
+---
+
+### [2026-11-30] REM-22: Atomic KYC Staging Claim, Rollback & Release APK Signing Certificate Verification
+- **Affected Components:** `backend/kyc/kyc.controller.js`, `backend/auth/auth.controller.js`, `backend/chatbot/*`, `backend/community/community.routes.js`, `backend/bookings/bookings.controller.js`, `.github/workflows/build-apk.yml`, `campusride-mobile/src/*`
+- **Actions Taken:**
+  - Replaced TOCTOU staging document bind with atomic MongoDB `KycDocument.findOneAndUpdate({ docId, storedRef, docType, status: 'staging', ownerId: null, $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }, { $set: { ownerId, status: 'attached', attachedAt: now, expiresAt: null } })` in `bindRegistrationDocument()`.
+  - Added `releaseFailedRegistrationDocuments()` rollback and `try/catch` handling in `auth.controller.js` `register()` so failed multi-document bindings or duplicate `User` creations never leave orphaned `ownerId` attachments.
+  - Hardened `.github/workflows/build-apk.yml` to assert `signingConfigs.release` on `buildTypes.release` after `expo prebuild`, extract expected keystore certificate digests cleanly without printing passwords, run `apksigner verify --verbose --print-certs` on `app-release.apk`, reject `CN=Android Debug`, and require exact SHA-256 and SHA-1 certificate fingerprint match before artifact/release upload.
+  - Sanitized `backend/chatbot/knowledgeBase.js`, `rag.js`, and `chatbot.routes.js` system prompt to remove pricing formulas, API routes, database schema names, and internal vendor details; fixed authenticated College Chat delivery (`POST /api/community/chat/messages` + `getSharedSocket`) and anonymous icon (`🎭`); fixed image Rotate button visibility; enforced active-posted-ride seeker popup and cancel options on bookings/rides.
+- **Status:** **VERIFIED LOCALLY** via `npm test` (`127 / 127` passing: `67 / 67` security including concurrent atomic KYC claim & rollback + `60 / 60` chatbot), `62 / 62` JS/JSX AST parse, and `npx expo-doctor` (`18 / 18`). GitHub Actions CI & Android release signing certificate verification execute upon push to `main`.
 

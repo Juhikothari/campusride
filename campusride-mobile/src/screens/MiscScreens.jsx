@@ -44,7 +44,8 @@ export function RideDetailScreen({ navigation, route }) {
   const [ride,    setRide]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState('');
-  const [booking, setBooking] = useState({ loading: false, status: null, error: '' });
+  const [booking, setBooking] = useState({ id: null, loading: false, status: null, error: '' });
+  const [hasActivePostedRide, setHasActivePostedRide] = useState(false);
 
   useEffect(() => {
     if (!rideId) { setError('No ride ID'); setLoading(false); return; }
@@ -53,11 +54,20 @@ export function RideDetailScreen({ navigation, route }) {
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
 
-    // Check existing booking
+    // Check existing booking & active posted provider rides
     api.getMyBookings()
       .then(bookings => {
-        const m = bookings.find(b => String(b.rideId?._id || b.rideId) === String(rideId));
-        if (m) setBooking(prev => ({ ...prev, status: m.status }));
+        const list = Array.isArray(bookings) ? bookings : bookings?.bookings || [];
+        const m = list.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && !['cancelled', 'rejected'].includes(b.status));
+        if (m) setBooking(prev => ({ ...prev, id: m._id, status: m.status }));
+      })
+      .catch(() => {});
+
+    api.getMyRides()
+      .then(myRides => {
+        const list = Array.isArray(myRides) ? myRides : myRides?.rides || [];
+        const activeOwn = list.some(r => r.status === 'active' || r.status === 'in-progress');
+        setHasActivePostedRide(activeOwn);
       })
       .catch(() => {});
   }, [rideId]);
@@ -68,6 +78,17 @@ export function RideDetailScreen({ navigation, route }) {
 
   const startBookRide = (r) => {
     if (!r) return;
+    if (hasActivePostedRide) {
+      RNAlert.alert(
+        'Cannot Book Ride',
+        'You have already posted an active ride, so you cannot book a ride right now.',
+        [
+          { text: 'View Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+          { text: 'OK' },
+        ]
+      );
+      return;
+    }
     const fare = calculatedCost;
     const pAddr = getAddr(targetPickup);
     const dAddr = getAddr(targetDrop);
@@ -82,13 +103,69 @@ export function RideDetailScreen({ navigation, route }) {
           onPress: async () => {
             setBooking(b => ({ ...b, loading: true, error: '' }));
             try {
-              await api.bookRide(rideId, 1, targetPickup, targetDrop, fare);
+              const res = await api.bookRide(rideId, 1, targetPickup, targetDrop, fare);
               DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'pending' });
-              setBooking({ loading: false, status: 'pending', error: '' });
+              setBooking({ id: res?.booking?._id || res?._id || null, loading: false, status: 'pending', error: '' });
               RNAlert.alert('Request Sent', 'Your ride request has been sent to the provider. You will be notified once they accept!');
             } catch (e) {
               setBooking(b => ({ ...b, loading: false, error: e.message }));
               RNAlert.alert('Booking Error', e.message || 'Failed to send ride request');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleCancelMyBooking = () => {
+    RNAlert.alert(
+      'Cancel Booking',
+      'Are you sure you want to cancel your booking for this ride?',
+      [
+        { text: 'Keep Booking', style: 'cancel' },
+        {
+          text: 'Yes, Cancel',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              let bId = booking.id;
+              if (!bId) {
+                const list = await api.getMyBookings().catch(() => []);
+                const arr = Array.isArray(list) ? list : list?.bookings || [];
+                const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
+                bId = found?._id;
+              }
+              if (!bId) throw new Error('Booking ID not found.');
+              await api.cancelBooking(bId, 'Cancelled by user');
+              DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
+              setBooking({ id: null, loading: false, status: 'cancelled', error: '' });
+              RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
+            } catch (e) {
+              RNAlert.alert('Cancel Failed', e?.message || 'Could not cancel booking.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleCancelMyPostedRide = () => {
+    if (!ride?._id) return;
+    RNAlert.alert(
+      'Cancel Ride',
+      'Are you sure you want to cancel this posted ride? All buddies with requests will be notified.',
+      [
+        { text: 'Keep Ride', style: 'cancel' },
+        {
+          text: 'Yes, Cancel Ride',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await api.cancelRide(ride._id, 'Cancelled by provider');
+              setRide(prev => prev ? { ...prev, status: 'cancelled', cancelReason: 'Cancelled by provider' } : prev);
+              RNAlert.alert('Ride Cancelled', 'Your ride has been cancelled.');
+            } catch (e) {
+              RNAlert.alert('Cancel Failed', e?.message || 'Could not cancel ride.');
             }
           }
         }
@@ -283,11 +360,17 @@ export function RideDetailScreen({ navigation, route }) {
                 {canBook && (
                   <Btn label="Book This Ride" onPress={() => startBookRide(ride)} loading={booking.loading} style={{ marginTop: 8 }} />
                 )}
+                {!isOwner && (booking.status === 'pending' || booking.status === 'accepted') && (
+                  <Btn label="✕ Cancel Booking" onPress={handleCancelMyBooking} variant="danger" style={{ marginTop: 8 }} />
+                )}
               </>
             )}
 
-            {isOwner && ride.status !== 'completed' && (
-              <Btn label="View Booking Requests →" onPress={() => navigation.navigate('ProviderBookings')} variant="outline" style={{ marginTop: 8 }} />
+            {isOwner && ride.status !== 'completed' && ride.status !== 'cancelled' && (
+              <View style={{ gap: 8, marginTop: 8 }}>
+                <Btn label="View Booking Requests →" onPress={() => navigation.navigate('ProviderBookings')} variant="outline" />
+                <Btn label="✕ Cancel Ride" onPress={handleCancelMyPostedRide} variant="danger" />
+              </View>
             )}
           </>
         )}

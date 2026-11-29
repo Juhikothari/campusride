@@ -135,6 +135,33 @@ export default function ProviderBookingsScreen({ navigation }) {
     }
   };
 
+  const handleCancelRide = (rideObj) => {
+    if (!rideObj?._id) return;
+    RNAlert.alert(
+      'Cancel Posted Ride',
+      'Are you sure you want to cancel this ride? All affected buddies will be notified.',
+      [
+        { text: 'Keep Ride', style: 'cancel' },
+        {
+          text: 'Yes, Cancel Ride',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await api.cancelRide(rideObj._id, 'Cancelled by provider');
+              setMyRides(prev => prev.map(r => r._id === rideObj._id ? { ...r, status: 'cancelled', cancelReason: 'Cancelled by provider' } : r));
+              if (selectedRide?._id === rideObj._id) {
+                setSelectedRide(r => r ? { ...r, status: 'cancelled', cancelReason: 'Cancelled by provider' } : r);
+              }
+              RNAlert.alert('Cancelled', 'Ride cancelled successfully.');
+            } catch (e) {
+              RNAlert.alert('Cancel Error', e?.message || 'Failed to cancel ride');
+            }
+          }
+        }
+      ]
+    );
+  };
+
   const pending  = bookings.filter(b => b.status === 'pending');
   const resolved = bookings
     .filter(b => b.status !== 'pending')
@@ -263,6 +290,14 @@ export default function ProviderBookingsScreen({ navigation }) {
                             </View>
                           )}
                         </View>
+                        {(r.status === 'active' || r.status === 'in-progress') && (
+                          <Btn
+                            label="✕ Cancel Ride"
+                            onPress={() => handleCancelRide(r)}
+                            variant="danger"
+                            style={{ marginTop: 12 }}
+                          />
+                        )}
                       </View>
                     )}
                   </View>

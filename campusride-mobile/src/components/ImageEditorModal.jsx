@@ -4,7 +4,7 @@ import React, { useRef, useState } from 'react';
 import {
   Modal, View, Text, TouchableOpacity, ActivityIndicator, Alert as RNAlert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImageManipulator from 'expo-image-manipulator';
 import CropView from './CropView';
 import { useTheme } from '../context/ThemeContext';
@@ -21,6 +21,7 @@ export default function ImageEditorModal({
   onConfirm,
 }) {
   const { isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const cropRef = useRef(null);
   const [currentUri, setCurrentUri] = useState(uri);
   const [busy, setBusy] = useState(false);
@@ -77,7 +78,7 @@ export default function ImageEditorModal({
       statusBarTranslucent
       onRequestClose={() => { if (!busy) onCancel?.(); }}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#f8fafc' }}>
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#f8fafc' }}>
         <View style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -108,7 +109,8 @@ export default function ImageEditorModal({
 
         <View style={{
           paddingHorizontal: 16,
-          paddingVertical: 14,
+          paddingTop: 14,
+          paddingBottom: Math.max(insets.bottom, 16),
           backgroundColor: isDark ? '#0a0e17' : '#ffffff',
           borderTopWidth: 1,
           borderTopColor: isDark ? '#1c2638' : '#e2e8f0',
@@ -122,12 +124,13 @@ export default function ImageEditorModal({
             disabled={busy}
             style={{
               flex: 1,
+              minHeight: 46,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              backgroundColor: isDark ? '#162235' : '#f1f5f9',
-              borderWidth: 1.2,
+              backgroundColor: isDark ? '#1e293b' : '#fffbeb',
+              borderWidth: 1.5,
               borderColor: colors.accent,
               borderRadius: radius.md,
               paddingVertical: 12,
@@ -135,8 +138,8 @@ export default function ImageEditorModal({
             }}
             activeOpacity={0.75}
           >
-            <Text style={{ fontSize: 16 }}>⟳</Text>
-            <Text style={{ color: colors.accent, fontSize: 14, fontWeight: '800' }} numberOfLines={1}>Rotate</Text>
+            <Text style={{ fontSize: 16, color: colors.accent }}>🔄</Text>
+            <Text style={{ color: isDark ? colors.accent : '#b45309', fontSize: 14, fontWeight: '800' }} numberOfLines={1}>Rotate</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

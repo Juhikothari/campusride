@@ -1,10 +1,11 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, Alert as RNAlert, ActivityIndicator,
   KeyboardAvoidingView, Platform, RefreshControl,
   DeviceEventEmitter,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -135,41 +136,57 @@ export default function SearchRidesScreen({ navigation }) {
 
   // Active in-progress ride state
   const [activeRide,   setActiveRide]   = useState(null);
+  const [postedProviderRide, setPostedProviderRide] = useState(null);
+  const postedAlertShownRef = useRef(false);
 
   // Route preview state
   const [routeInfo,    setRouteInfo]    = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
 
-  // Check for any ongoing live ride
-  useEffect(() => {
-    let mounted = true;
-    const checkActiveRide = async () => {
-      try {
-        const [bookingsRes, ridesRes] = await Promise.allSettled([
-          api.getMyBookings(),
-          api.getMyRides(),
-        ]);
-        if (!mounted) return;
-        const bList = bookingsRes.status === 'fulfilled' ? (Array.isArray(bookingsRes.value) ? bookingsRes.value : bookingsRes.value?.bookings || []) : [];
-        const rList = ridesRes.status === 'fulfilled' ? (Array.isArray(ridesRes.value) ? ridesRes.value : ridesRes.value?.rides || []) : [];
-        
-        const activeB = bList.find(b => b.status === 'accepted' && (b.rideId?.status === 'in-progress' || b.rideId?.status === 'active'));
-        const activeR = rList.find(r => r.status === 'in-progress' || r.status === 'active');
-        setActiveRide(activeR || activeB?.rideId || null);
+  // Check for any ongoing live ride / posted provider ride whenever screen gains focus
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      const checkActiveRide = async () => {
+        try {
+          const [bookingsRes, ridesRes] = await Promise.allSettled([
+            api.getMyBookings(),
+            api.getMyRides(),
+          ]);
+          if (!mounted) return;
+          const bList = bookingsRes.status === 'fulfilled' ? (Array.isArray(bookingsRes.value) ? bookingsRes.value : bookingsRes.value?.bookings || []) : [];
+          const rList = ridesRes.status === 'fulfilled' ? (Array.isArray(ridesRes.value) ? ridesRes.value : ridesRes.value?.rides || []) : [];
 
-        const bMap = {};
-        bList.forEach(b => {
-          const rId = b.rideId?._id || b.rideId;
-          if (rId && (b.status === 'pending' || b.status === 'accepted')) {
-            bMap[rId] = { status: b.status };
+          const activeB = bList.find(b => b.status === 'accepted' && (b.rideId?.status === 'in-progress' || b.rideId?.status === 'active'));
+          const activeR = rList.find(r => r.status === 'in-progress' || r.status === 'active');
+          setActiveRide(activeR || activeB?.rideId || null);
+          setPostedProviderRide(activeR || null);
+          if (activeR && !postedAlertShownRef.current) {
+            postedAlertShownRef.current = true;
+            RNAlert.alert(
+              'Cannot Book Ride',
+              'You have already posted an active ride, so you cannot book a ride right now.',
+              [
+                { text: 'View Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+                { text: 'OK' },
+              ]
+            );
           }
-        });
-        setBookingMap(bMap);
-      } catch {}
-    };
-    checkActiveRide();
-    return () => { mounted = false; };
-  }, []);
+
+          const bMap = {};
+          bList.forEach(b => {
+            const rId = b.rideId?._id || b.rideId;
+            if (rId && (b.status === 'pending' || b.status === 'accepted')) {
+              bMap[rId] = { status: b.status, bookingId: b._id };
+            }
+          });
+          setBookingMap(bMap);
+        } catch {}
+      };
+      checkActiveRide();
+      return () => { mounted = false; };
+    }, [navigation])
+  );
 
     useEffect(() => {
     const sub = DeviceEventEmitter.addListener('BOOKING_STATUS_CHANGED', ({ rideId, status }) => {
@@ -351,6 +368,18 @@ export default function SearchRidesScreen({ navigation }) {
   );
 
   const doSearch = useCallback(async () => {
+    if (postedProviderRide) {
+      RNAlert.alert(
+        'Cannot Book Ride',
+        'You have already posted an active ride, so you cannot book a ride right now.',
+        [
+          { text: 'View Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+          { text: 'OK' },
+        ]
+      );
+      setError('You have already posted an active ride, so you cannot book a ride right now.');
+      return;
+    }
     if (!hasPickup) {
       setError('Please select your pickup location to find available rides.');
       setRides([]);
@@ -458,6 +487,17 @@ export default function SearchRidesScreen({ navigation }) {
 
   const startBook = (ride) => {
     if (!ride) return;
+    if (postedProviderRide) {
+      RNAlert.alert(
+        'Cannot Book Ride',
+        'You have already posted an active ride, so you cannot book another ride right now.',
+        [
+          { text: 'View Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+          { text: 'OK' },
+        ]
+      );
+      return;
+    }
     const rideId = ride._id;
     const distCalc = (pickup.lat && drop.lat) ? haversineDistanceKm(pickup.lat, pickup.lng, drop.lat, drop.lng) : 3;
     const fare = calculateRideFare(distCalc, ride.vehicleType || 'car');
@@ -484,12 +524,48 @@ export default function SearchRidesScreen({ navigation }) {
           onPress: async () => {
             setBookingMap(m => ({ ...m, [rideId]: { loading: true } }));
             try {
-              await api.bookRide(rideId, 1, seekerP, seekerD, fare);
-              setBookingMap(m => ({ ...m, [rideId]: { status: 'pending' } }));
+              const res = await api.bookRide(rideId, 1, seekerP, seekerD, fare);
+              setBookingMap(m => ({ ...m, [rideId]: { status: 'pending', bookingId: res?.booking?._id || res?._id || null } }));
               RNAlert.alert('Request Sent', 'Your ride request has been sent to the provider. You will be notified once they accept!');
             } catch (e) {
               setBookingMap(m => ({ ...m, [rideId]: { error: e.message } }));
               RNAlert.alert('Booking Error', e.message || 'Failed to send ride request');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleCancelBookedRide = (rideId, bookingId) => {
+    RNAlert.alert(
+      'Cancel Booking',
+      'Are you sure you want to cancel your booking request?',
+      [
+        { text: 'Keep Booking', style: 'cancel' },
+        {
+          text: 'Yes, Cancel',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              let bId = bookingId;
+              if (!bId) {
+                const list = await api.getMyBookings().catch(() => []);
+                const arr = Array.isArray(list) ? list : list?.bookings || [];
+                const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
+                bId = found?._id;
+              }
+              if (!bId) throw new Error('Could not find booking to cancel.');
+              await api.cancelBooking(bId, 'Cancelled by user');
+              DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
+              setBookingMap(prev => {
+                const next = { ...prev };
+                delete next[rideId];
+                return next;
+              });
+              RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
+            } catch (err) {
+              RNAlert.alert('Cancel Error', err?.message || 'Could not cancel booking.');
             }
           }
         }
@@ -947,6 +1023,14 @@ export default function SearchRidesScreen({ navigation }) {
                     />
                     {bm?.error  && <Alert message={bm.error} />}
                     {bm?.status === 'pending' && <Alert message="Booking request sent! Waiting for provider to accept." type="success" />}
+                    {(bm?.status === 'pending' || bm?.status === 'accepted') && (
+                      <Btn
+                        label="✕ Cancel Booking"
+                        onPress={() => handleCancelBookedRide(ride._id, bm.bookingId)}
+                        variant="danger"
+                        style={{ marginTop: 6, marginBottom: 10 }}
+                      />
+                    )}
                   </View>
                 );
               })}

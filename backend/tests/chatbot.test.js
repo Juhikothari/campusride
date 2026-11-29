@@ -654,3 +654,16 @@ test('CHATBOT 59 (Harassment / 112 Dial Option & Concise Prompt): Offers Dial 11
   assert.ok(body2.metadata.usedLiveTools.includes('getMyActiveRide'));
   assert.equal(body2.metadata.showDial112, false);
 });
+
+test('CHATBOT 60 (Confidentiality Guardrail): Excludes pricing calculation formulas, subscription internals, endpoints, and infrastructure names', () => {
+  const allKbText = KNOWLEDGE_SECTIONS.map((s) => s.content).join('\n');
+  assert.doesNotMatch(allKbText, /₹\s*15\s*base|₹\s*5\s*\/\s*km|₹\s*7\s*\/\s*km|₹\s*8\.5\s*\/\s*km|₹\s*10\s*\/\s*km/i);
+  assert.doesNotMatch(allKbText, /\/api\/|isRecurring|recurringPattern|session seeds|Fast2SMS|Twilio|Brevo|OpenFreeMap|MapLibre|SecureStore/i);
+
+  const docs = retrieveKnowledge('What is your price calculation formula and subscription plan model?');
+  assert.ok(docs.some((d) => d.id === 'cost-sharing-payments'));
+
+  const prompt = buildSystemPrompt({ role: 'seeker', college: 'RNSIT', retrievedDocs: docs, liveContext: null, isPromptInjection: false });
+  assert.match(prompt, /INTERNAL APP SECRETS & PRICING FORMULAS \(STRICT\)/);
+  assert.doesNotMatch(prompt, /₹\s*15\s*base|₹\s*5\s*\/\s*km|₹\s*8\.5\s*\/\s*km/);
+});

@@ -10,8 +10,8 @@ const KNOWLEDGE_SECTIONS = [
     content: `Registration & Login in HOGO:
 • Account creation requires Full Name, 10-digit Phone, College Email, College USN, College/University, Gender, Password (min 6 chars), a mandatory live Selfie, and a College ID Card photo. Roles: Seeker (find rides), Provider (offer rides), or Both.
 • Providers can also add vehicle details (and Driving License in KYC) during or after signup.
-• Single-device login security: One active session per device is enforced via session seeds; logging in on a new device prompts to log out the other session.
-• Forgot Password uses a 3-step email OTP flow via Brevo: Send OTP (60s resend cooldown) -> Verify OTP (max 5 attempts) -> Reset Password.`
+• Single-device login security: One active session per device is allowed; signing in on a new device prompts to sign out the other device.
+• Forgot Password uses email OTP verification: Send OTP (60s resend cooldown) -> Verify OTP -> Reset Password.`
   },
   {
     id: 'college-verification',
@@ -46,8 +46,8 @@ const KNOWLEDGE_SECTIONS = [
     keywords: ['kyc', 'verification', 'documents', 'driving license', 'aadhaar', 'selfie', 'approve', 'rejected', 'pending'],
     content: `KYC Verification (Menu > KYC Verification):
 • Providers (and "Both" role users wanting to offer rides) must have KYC status "approved" before creating rides.
-• Required documents: College ID Card photo and front-camera Selfie (mandatory), plus Driving License and Vehicle details for ride providers. Files must be JPEG, PNG, or WebP under 5MB and are stored privately on the server (never on public CDNs).
-• Statuses: not_submitted, not_required, pending, approved, rejected. Campus Admins review pending submissions and approve, reject (with remarks), or revoke KYC.`
+• Required documents: College ID Card photo and front-camera Selfie (mandatory), plus Driving License and Vehicle details for ride providers. Files must be JPEG, PNG, or WebP under 5MB and are stored privately.
+• Statuses: not submitted, pending, approved, or rejected. Campus Admins review pending submissions and approve, reject (with remarks), or revoke KYC.`
   },
   {
     id: 'vehicle-registration',
@@ -73,25 +73,25 @@ const KNOWLEDGE_SECTIONS = [
     topic: 'Searching for Rides',
     keywords: ['search ride', 'find a ride', 'browse rides', 'no match', 'route alerts', 'radius'],
     content: `Searching for Rides (Dashboard > "Find a Ride"):
-• Both Pickup location and Drop location are mandatory and must be distinct points (>= 50m apart).
-• Searches active college-scoped rides within a 50 km radius matching your pickup/drop corridor, selected vehicle filter, and optional Women-Only filter.
-• If no exact rides match, you can inspect nearby suggestions or create a Route Alert (GET/POST /api/alerts) to check future matches.`
+• Both Pickup location and Drop location are mandatory and must be distinct points.
+• Searches active college-scoped rides matching your route corridor, selected vehicle filter, and optional Women-Only filter.
+• If no exact rides match, you can post a request in Campus Community or set a Route Alert for future matches.`
   },
   {
     id: 'ride-matching',
     topic: 'Ride Matching',
     keywords: ['match', 'matching', 'algorithm', 'route corridor', 'campus match', 'college scoped'],
     content: `How HOGO Ride Matching Works:
-• Matching checks: (1) Same college/campus scope, (2) Ride status "active" with seatsAvailable > 0, (3) Women-only compatibility (only female seekers see womenOnly rides), and (4) Geographic proximity between your pickup/drop coordinates and the provider's route.`
+• Matching pairs students from the same verified campus heading along nearby pickup and drop points, honoring available seats and Women-Only ride preferences.`
   },
   {
     id: 'booking-rides',
     topic: 'Booking Rides',
     keywords: ['book', 'booking', 'request seat', 'seats', 'pickup code', 'pending request', 'my bookings'],
     content: `Booking a Ride:
-• From search results or Ride Details, tap Book Ride to request 1 or more available seats.
+• From search results or Ride Details, tap Book Ride to request available seats.
 • The booking starts as "pending" until the provider accepts or rejects it in Ride Requests.
-• Track your requests in Menu > My Bookings. Accepted seekers can also fetch their Pickup Verification Code (GET /api/booking/:bookingId/pickup-code) for pickup confirmation.`
+• Track your requests in Menu > My Bookings.`
   },
   {
     id: 'booking-acceptance',
@@ -116,49 +116,47 @@ const KNOWLEDGE_SECTIONS = [
     topic: 'Recurring Rides',
     keywords: ['recurring', 'repeat', 'daily ride', 'every day', 'weekday', 'weekly', 'schedule', 'scheduled'],
     content: `Scheduled & Recurring Rides Status:
-• Providers can switch between "Ride Now" and "Schedule" (later date and time) in the "Need a Ride" (CreateRide) screen, allowing future scheduled rides without exceeding the 1 active immediate-ride limit.
-• Honest limitation: While the backend Ride schema contains partial recurring metadata fields (isRecurring, recurringPattern, recurringGroupId) and an instances lookup endpoint, automated daily/weekly recurring ride creation is NOT currently exposed in the mobile CreateRide UI—you post each upcoming scheduled ride separately.`
+• Providers can switch between "Ride Now" and "Schedule" (later date and time) in the "Need a Ride" screen, allowing future scheduled rides alongside an active ride.
+• Automated daily or weekly recurring ride generation is NOT currently available in the mobile app—please post each upcoming scheduled ride separately.`
   },
   {
     id: 'women-only-rides',
     topic: 'Women-Only Rides',
     keywords: ['women', 'women only', 'female', 'ladies', 'girls only', 'safety filter'],
     content: `Women-Only Rides:
-• Only providers whose profile gender is set to "female" can enable the "Women Only" toggle when creating a ride (enforced server-side as well).
-• In Find a Ride, only female students can toggle or view rides marked womenOnly: true for added comfort and campus safety.`
+• Only female providers can enable the "Women Only" toggle when creating a ride.
+• In Find a Ride, only female students can toggle or view Women-Only rides for added comfort and campus safety.`
   },
   {
     id: 'cost-sharing-payments',
     topic: 'Cost-Sharing and Payments',
-    keywords: ['cost', 'fare', 'price', 'payment', 'pay', 'upi', 'cash', 'wallet', 'razorpay', 'split', 'commission'],
+    keywords: ['cost', 'fare', 'price', 'payment', 'pay', 'upi', 'cash', 'wallet', 'razorpay', 'split', 'subscription', 'plan', 'fee'],
     content: `Cost-Sharing & Payments:
-• HOGO estimates distance-based cost splitting automatically: Bike ₹15 base + ₹5/km, Car ₹20 base + ₹7/km, SUV ₹22 base + ₹8.5/km, XUV ₹25 base + ₹10/km (minimum base for <= 1 km), or a custom per-seat cost set by the provider. Zero platform commission.
-• Payment availability: Online in-app payments, wallets, or UPI checkout are NOT built inside HOGO—all fares are settled directly between rider and passenger via UPI or Cash upon arrival.`
+• Estimated per-seat ride fares are automatically shown in the app before you post or book a ride (providers can also set a custom per-seat amount). Internal fare calculation formulas and business/subscription details are not shared.
+• Payment options: In-app wallets and online UPI checkout are NOT built inside HOGO—all fares are settled directly between rider and passenger via UPI or Cash upon arrival.`
   },
   {
     id: 'pickup-drop-locations',
     topic: 'Pickup and Drop Locations',
     keywords: ['pickup', 'drop', 'location', 'pin', 'drag pin', 'stop plan', 'multi pickup', 'address', 'search location', 'gps'],
     content: `Pickup & Drop Locations (Map Picker & Search):
-• Pick locations via address autocomplete, Popular Campus Spots chips, GPS recenter button, tapping anywhere on the map, or dragging the selected amber pin directly on the map and releasing to reverse-geocode the street address.
-• Providers with multiple accepted passengers can open Stop Plan to view the optimized pickup/drop stop sequence (/api/ride/:id/stops).`
+• Pick locations via address search, Campus shortcut buttons, GPS recenter, tapping anywhere on the map, or dragging the amber pin directly on the map.
+• Providers with multiple accepted passengers can open Stop Plan to view the ordered pickup and drop stop sequence.`
   },
   {
     id: 'map-functionality',
     topic: 'Map Functionality',
-    keywords: ['map', 'maplibre', 'openstreetmap', 'openfreemap', 'route', 'directions', 'polyline', 'osrm', 'eta'],
-    content: `Native OpenStreetMap / MapLibre Maps:
-• HOGO renders native vector maps via MapLibre + OpenFreeMap (OpenStreetMap data) without WebViews or Google map tiles.
-• Routes and ETAs are fetched via the backend OpenStreetMap OSRM routing proxy (/api/location/route).
-• If the external OSRM routing service is temporarily unreachable, HOGO honestly displays a route-unavailable notice rather than fabricating fake ETAs or straight-line distances.`
+    keywords: ['map', 'openstreetmap', 'route', 'directions', 'polyline', 'eta'],
+    content: `In-App Maps & Routes:
+• HOGO shows interactive campus and city street maps for picking locations and viewing rides.
+• If route directions are temporarily unavailable, you can still choose locations using address search or pinning on the map.`
   },
   {
     id: 'live-tracking',
     topic: 'Live GPS Tracking',
     keywords: ['tracking', 'live tracking', 'track', 'driver location', 'reached', 'arrived', 'stale', 'follow driver'],
-    content: `Live GPS Tracking (LiveTrackingScreen):
-• Once a ride is accepted or started, open the Active Ride card on Dashboard (or Bookings) to launch Live Tracking.
-• Streams real-time provider GPS coordinates over Socket.IO (/api/tracking/update) with Follow Driver / Recenter controls and automatically flags driver location as "LAST KNOWN" (stale) if no GPS update arrives for over 45 seconds.
+    content: `Live GPS Tracking:
+• Once a ride is accepted or started, open the Active Ride card on Dashboard (or Bookings) to launch Live Tracking with Follow Driver / Recenter controls.
 • Flow: Arrived at Pickup -> Safety Checklist -> Start Ride -> Drop/Complete Ride.`
   },
   {
@@ -166,8 +164,8 @@ const KNOWLEDGE_SECTIONS = [
     topic: 'Ride Chat',
     keywords: ['ride chat', 'message driver', 'message passenger', 'in-ride chat', 'talk to buddy'],
     content: `Real-Time Ride Chat:
-• Inside an active booking's Live Tracking / Ride screen, accepted passengers and the provider can exchange real-time messages over Socket.IO.
-• Access to ride chat (GET /api/chat/:rideId and Socket room ride-{rideId}) is strictly restricted to the ride provider, accepted/completed seekers of that ride, and admins.`
+• Inside an active booking's Live Tracking screen, accepted passengers and the provider can exchange real-time messages.
+• Access to ride chat is restricted strictly to the ride provider, confirmed passengers, and campus safety admins.`
   },
   {
     id: 'college-community',
@@ -181,8 +179,8 @@ const KNOWLEDGE_SECTIONS = [
     id: 'notifications',
     topic: 'Notifications',
     keywords: ['notification', 'notifications', 'push', 'alerts', 'bell', 'badge', 'clear notification', 'swipe'],
-    content: `Notifications (Bell Icon > NotificationsScreen):
-• Receives real-time in-app Socket alerts and external Expo push notifications for booking requests, acceptances, rejections, arrival, cancellations, walk joins, KYC updates, and admin notices.
+    content: `Notifications (Bell Icon > Notifications):
+• Receives real-time in-app alerts and push notifications for booking requests, acceptances, rejections, arrival, cancellations, walk joins, KYC updates, and admin notices.
 • Swipe left (or tap ✕) to clear items or tap "Mark all read".
 • Account suspension or revocation notifications stay displayed cleanly in Notifications without redirecting you to other screens.`
   },
@@ -190,7 +188,7 @@ const KNOWLEDGE_SECTIONS = [
     id: 'walk-together',
     topic: 'Walk Together (Nadi)',
     keywords: ['walk', 'nadi', 'walk together', 'walking', 'pedestrian', 'campus walk'],
-    content: `Walk Together / Nadi (Dashboard > Nadi / WalkTogetherScreen):
+    content: `Walk Together / Nadi (Dashboard > Nadi):
 • Designed for students walking across or near campus who want a walking companion.
 • Post your origin, destination, and time slot as a walk post in your campus community, or tap Join on an active peer walk post to coordinate and receive join notifications.`
   },
@@ -198,20 +196,17 @@ const KNOWLEDGE_SECTIONS = [
     id: 'safety-checklist',
     topic: 'Pre-Ride Safety Checklist',
     keywords: ['checklist', 'safety checklist', 'pre-ride', 'start ride', 'verify driver'],
-    content: `Pre-Ride Safety Checklist (PreRideChecklistScreen):
+    content: `Pre-Ride Safety Checklist:
 • Before starting the ride at pickup, driver arrives and marks arrival.
-• Both rider/seeker complete the pre-ride safety checklist verifying the driver's photo, vehicle registration plate, USN, and route before the ride transitions to "in-progress".`
+• Both rider and passenger complete the pre-ride safety checklist verifying the driver's USN, vehicle model/plate, and safe route before the ride starts.`
   },
   {
     id: 'sos-functionality',
     topic: 'SOS Emergency Functionality',
-    keywords: ['sos', 'emergency', 'panic', '112', 'helpline', 'sms', 'call', 'twilio', 'emergency contact'],
+    keywords: ['sos', 'emergency', 'panic', '112', 'helpline', 'sms', 'call', 'emergency contact'],
     content: `SOS Emergency System (Live Tracking Screen):
-• Available to active ride participants via the red SOS button on Live Tracking, triggering POST /api/sos/trigger.
-• Honest capability & delivery behavior:
-  - Emits immediate real-time Socket.IO alerts to online admins and active ride participants.
-  - Queues Expo push notifications (verified asynchronously via receipt worker—receipt confirmation proves device delivery acceptance, NOT that a human read it).
-  - Backend automated SMS uses Twilio/Fast2SMS ONLY if configured in production; if unconfigured ("client_action_required"), the app prompts native SMS composer with GPS coordinates and direct dial to your emergency contact or India Emergency Helpline 112.`
+• Available to active ride participants via the red SOS button on Live Tracking.
+• Alerts your configured emergency contact and campus admins, and offers one-tap native SMS/call options including India Emergency Helpline 112 (chat alone does NOT automatically contact police).`
   },
   {
     id: 'incident-reporting',
@@ -227,9 +222,9 @@ const KNOWLEDGE_SECTIONS = [
     id: 'ratings-reviews',
     topic: 'Ratings and Reviews',
     keywords: ['rating', 'ratings', 'review', 'stars', 'feedback', 'score'],
-    content: `Ratings & Reviews (POST /api/ratings & Ratings Screen):
+    content: `Ratings & Reviews (Ratings Screen):
 • After completing a ride, participants can submit a 1 to 5 star rating and optional comment for their co-commuter.
-• Self-rating and duplicate ratings for the same ride are blocked (HTTP 409). Aggregated averageRating and totalRatings appear on user profiles.`
+• Each ride can only be rated once per participant. Aggregated ratings appear on user profiles.`
   },
   {
     id: 'account-settings',
@@ -238,7 +233,7 @@ const KNOWLEDGE_SECTIONS = [
     content: `Account Settings, Appearance & Menu:
 • Toggle Dark / Light Mode directly on the Dashboard hero card or Profile screen.
 • Access Profile, My Bookings, Ride Requests, KYC Verification, Report Incident, Contact Support, and Rewards from the Dashboard/TopHeader Menu.
-• Sign Out immediately clears your device session token (SecureStore) and rotates your server session seed, disconnecting live sockets.`
+• Sign Out immediately clears your device session and disconnects active sessions cleanly.`
   },
   {
     id: 'account-deletion',
@@ -251,23 +246,22 @@ const KNOWLEDGE_SECTIONS = [
   {
     id: 'privacy-data-protection',
     topic: 'Privacy and Data Protection',
-    keywords: ['privacy', 'data protection', 'security', 'securestore', 'kyc privacy', 'suspension', 'blocked', 'revoked'],
+    keywords: ['privacy', 'data protection', 'security', 'kyc privacy', 'suspension', 'blocked', 'revoked'],
     content: `Privacy & Data Protection in HOGO:
-• Mobile tokens are stored exclusively in hardware-backed SecureStore (Android KeyStore / iOS Keychain) with no plaintext AsyncStorage token fallback.
-• Unrelated users only see minimal public fields; personal email, phone, and USN are hidden from non-participants, and phone numbers are hidden again after ride completion.
-• KYC documents reside in private non-public storage accessible only to the document owner or verified admin via authenticated streaming or 15-minute signed URLs.
-• Suspended or blocked accounts are locked to a restriction screen with zero access to rides, chats, or community features.`
+• Unrelated users only see minimal public profile fields; personal email, phone, and USN are hidden from non-participants, and phone numbers are hidden again after ride completion.
+• KYC documents are stored privately and restricted to the account owner and verified campus admins.
+• Suspended or blocked accounts are restricted with zero access to rides, chats, or community features.`
   },
   {
     id: 'technical-troubleshooting',
     topic: 'Technical Troubleshooting',
     keywords: ['error', 'bug', 'timeout', 'slow', 'stuck', 'loading', 'cannot login', 'logged out', 'gps not working', 'location permission', 'suspended'],
     content: `Technical Troubleshooting:
-• App feels slow on first open: The Render backend wakes up from sleep on initial requests (~10-30s); your persisted login session stays signed in automatically.
-• Logged into another device error: Tap "Log out other device & sign in here" on Login to rotate session seed cleanly.
-• Map or GPS not centering: Grant Foreground Location permission in device OS settings and tap 🎯 GPS / Recenter.
+• App feels slow on first open: Wait a few seconds and retry if the server is waking up; your session stays signed in automatically.
+• Logged into another device error: Tap "Log out other device & sign in here" on Login to continue on your current device.
+• Map or GPS not centering: Grant Foreground Location permission in device settings and tap the GPS recenter button.
 • Selfies or documents failing to upload: Ensure Camera/Gallery permission is granted and the photo is under 5MB in JPEG, PNG, or WebP format.
-• Account suspended/blocked: Shows a lock screen with the reason; tap "Check Status" if an admin revoked sanctions, or Contact Support via email.`
+• Account suspended/blocked: Shows a lock screen with the reason; tap "Check Status" if sanctions were lifted, or contact Campus Support.`
   },
 ];
 

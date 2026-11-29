@@ -361,6 +361,11 @@ export const deleteCommunityPost = (id)          => request(`/community/${id}`, 
 export const deleteCommunityReply = (postId, replyId) => request(`/community/${postId}/reply/${replyId}`, { method:'DELETE' });
 export const joinWalkPost        = (id)          => request(`/community/${id}/join-walk`, { method:'POST' });
 export const getChatMessages     = (college)     => request(`/community/chat/${encodeURIComponent(college)}`);
+export const sendChatMessage     = (message, anonymous = false, fileAttachment = null) =>
+  request('/community/chat/messages', {
+    method: 'POST',
+    body: JSON.stringify({ message, anonymous, fileAttachment }),
+  });
 export const deleteChatMessage   = (id)          => request(`/community/chat/${id}`, { method:'DELETE' });
 
 // ── Notifications ─────────────────────────────────────

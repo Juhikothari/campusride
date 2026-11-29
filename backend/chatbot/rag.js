@@ -53,7 +53,7 @@ const SYNONYMS = {
   pin: ['map', 'pickup', 'drop', 'location'],
   gps: ['tracking', 'location', 'map'],
   track: ['tracking', 'live'],
-  route: ['map', 'directions', 'stop', 'osrm'],
+  route: ['map', 'directions', 'stop', 'navigation'],
   // Safety & Support
   ladies: ['women', 'female'],
   girls: ['women', 'female'],

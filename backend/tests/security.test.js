@@ -1950,3 +1950,115 @@ test('INCIDENT SEVERITY CLASSIFICATION: Accurately classifies kidnapped, fare di
   const IncidentModel = require('../incidents/incidents.model');
   await IncidentModel.deleteMany({ _id: { $in: [kidnapJson.incident._id, fareJson.incident._id] } });
 });
+
+test('FINAL GATE (Atomic KYC Document Claim Concurrency): Concurrent registrations allow exactly one claim and roll back failed creation without orphaned ownership', async () => {
+  const KycDocument = require('../kyc/kycDocument.model');
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+
+  // 1. Concurrent registration race using the exact same staging document & regUploadToken
+  const form = new FormData();
+  form.append('docType', 'collegeIdCard');
+  form.append('document', new Blob([pngBytes], { type: 'image/png' }), 'race_id.png');
+
+  const uploadRes = await fetch(`${baseUrl}/api/kyc/register-upload`, { method: 'POST', body: form });
+  assert.equal(uploadRes.status, 201);
+  const uploadData = await uploadRes.json();
+
+  const ts = Date.now();
+  const buildRegPayload = (suffix, phoneNum) => JSON.stringify({
+    name: `Race Student ${suffix}`,
+    email: `race.${suffix}.${ts}@rnsit.ac.in`,
+    password: 'Password123!',
+    phone: phoneNum,
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+    usn: `1RN22CS9${suffix}`,
+    profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+    collegeIdCard: uploadData.storedRef,
+    regUploadTokens: { collegeIdCard: uploadData.regUploadToken },
+  });
+
+  const [res1, res2] = await Promise.all([
+    fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: buildRegPayload('a', `97111${String(ts).slice(-5)}`) }),
+    fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: buildRegPayload('b', `97222${String(ts).slice(-5)}`) }),
+  ]);
+
+  const sortedStatuses = [res1.status, res2.status].sort((a, b) => a - b);
+  assert.deepEqual(sortedStatuses, [201, 409], `Expected exactly one 201 winner and one 409 conflict, got [${res1.status}, ${res2.status}]`);
+
+  const winnerJson = res1.status === 201 ? await res1.json() : await res2.json();
+  const loserJson = res1.status === 201 ? await res2.json() : await res1.json();
+  assert.equal(loserJson.code, 'DOCUMENT_ALREADY_CLAIMED');
+
+  const claimedDoc = await KycDocument.findOne({ docId: uploadData.docId });
+  assert.equal(claimedDoc.status, 'attached');
+  assert.equal(claimedDoc.expiresAt, null);
+  assert.equal(String(claimedDoc.ownerId), String(winnerJson.user.id));
+
+  const usersHoldingRef = await User.countDocuments({ 'kycDocuments.collegeIdCard': uploadData.storedRef });
+  assert.equal(usersHoldingRef, 1);
+
+  // 2. Sequential third attempt must also fail cleanly
+  const seqFail = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: buildRegPayload('c', `97333${String(ts).slice(-5)}`),
+  });
+  assert.equal(seqFail.status, 409);
+
+  // 3. Failed registration after claiming first document must roll back ownership atomically (no orphaned ownerId)
+  const formRb = new FormData();
+  formRb.append('docType', 'collegeIdCard');
+  formRb.append('document', new Blob([pngBytes], { type: 'image/png' }), 'rollback_id.png');
+  const rbUpload = await fetch(`${baseUrl}/api/kyc/register-upload`, { method: 'POST', body: formRb }).then(r => r.json());
+
+  const failReg = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Rollback Student',
+      email: `rollback.${ts}@rnsit.ac.in`,
+      password: 'Password123!',
+      phone: `97444${String(ts).slice(-5)}`,
+      role: 'provider',
+      college: 'RNS Institute of Technology (RNSIT)',
+      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      collegeIdCard: rbUpload.storedRef,
+      regUploadTokens: { collegeIdCard: rbUpload.regUploadToken },
+      drivingLicense: 'https://evil.example.com/public-dl.png', // Fails AFTER collegeIdCard claim -> triggers rollback
+    }),
+  });
+  assert.equal(failReg.status, 400);
+
+  const rolledBackDoc = await KycDocument.findOne({ docId: rbUpload.docId });
+  assert.equal(rolledBackDoc.status, 'staging');
+  assert.equal(rolledBackDoc.ownerId, null);
+  const orphanUser = await User.findOne({ email: `rollback.${ts}@rnsit.ac.in` });
+  assert.equal(orphanUser, null);
+
+  await KycDocument.deleteMany({ docId: { $in: [uploadData.docId, rbUpload.docId] } });
+  await User.deleteOne({ _id: winnerJson.user.id });
+});
+
+test('COMMUNITY CHAT RELIABILITY: Authenticated POST /api/community/chat/messages persists and exposes campus messages', async () => {
+  const ChatMsg = require('../community/chatmsg.model');
+  const postRes = await fetch(`${baseUrl}/api/community/chat/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+    body: JSON.stringify({ message: 'Campus shuttle near main gate!', anonymous: true }),
+  });
+  assert.equal(postRes.status, 201);
+  const posted = await postRes.json();
+  assert.equal(posted.message, 'Campus shuttle near main gate!');
+  assert.equal(posted.anonymous, true);
+  assert.equal(posted.senderId, null);
+
+  const listRes = await fetch(`${baseUrl}/api/community/chat/messages`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(listRes.status, 200);
+  const list = await listRes.json();
+  assert.ok(list.some(m => String(m._id) === String(posted._id)));
+
+  await ChatMsg.deleteOne({ _id: posted._id });
+});

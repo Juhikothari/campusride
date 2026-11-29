@@ -703,6 +703,17 @@ export default function DashboardScreen({ navigation }) {
                     if (isTourActive && tourStep < 4) {
                       navigateToOption(tourStep + 1);
                     }
+                    if (item.key === 'SearchRides' && activeTrip && tripRole === 'driver') {
+                      RNAlert.alert(
+                        'Cannot Book Ride',
+                        'You have already posted an active ride, so you cannot book a ride right now.',
+                        [
+                          { text: 'View Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+                          { text: 'OK' },
+                        ]
+                      );
+                      return;
+                    }
                     navigation.navigate(item.key);
                   }}
                   activeOpacity={0.8}

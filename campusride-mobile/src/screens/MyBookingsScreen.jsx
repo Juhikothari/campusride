@@ -54,7 +54,7 @@ function fmtDate(d) {
 export default function MyBookingsScreen({ navigation }) {
   const { user } = useAuth();
   const { isDark } = useTheme();
-  const isSeeker = user?.role === 'seeker' || user?.role === 'both';
+  const canViewBookings = Boolean(user);
 
   const [bookings,    setBookings]    = useState([]);
   const [loading,     setLoading]     = useState(true);
@@ -113,7 +113,7 @@ export default function MyBookingsScreen({ navigation }) {
   };
 
   useEffect(() => {
-    if (isSeeker) {
+    if (canViewBookings) {
       // Load cached bookings first for instantaneous display
       AsyncStorage.getItem(cacheKey).then(raw => {
         if (raw) {
@@ -128,11 +128,11 @@ export default function MyBookingsScreen({ navigation }) {
       }).catch(() => {});
       loadData();
     }
-  }, [isSeeker, cacheKey]);
+  }, [canViewBookings, cacheKey]);
 
-  if (!isSeeker) return (
+  if (!canViewBookings) return (
     <SafeAreaView style={styles.safe}>
-      <EmptyState icon="🚫" title="Access Denied" subtitle="Only seekers can view their bookings." action={() => navigation.goBack()} actionLabel="Go Back" />
+      <EmptyState icon="🚫" title="Sign In Required" subtitle="Please sign in to view your bookings." action={() => navigation.goBack()} actionLabel="Go Back" />
     </SafeAreaView>
   );
 

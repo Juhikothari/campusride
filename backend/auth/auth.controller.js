@@ -5,7 +5,7 @@ const https    = require('https');
 const mongoose = require('mongoose');
 const User     = require('../users/users.model');
 const { validateCollegeEmail } = require('../config/collegeDomains');
-const { bindRegistrationDocument } = require('../kyc/kyc.controller');
+const { bindRegistrationDocument, releaseFailedRegistrationDocuments } = require('../kyc/kyc.controller');
 
 // ── In-memory OTP store ────────────────────────────────────────────
 const otpStore = new Map();
@@ -123,163 +123,178 @@ const register = async (req, res) => {
     const newUserId = new mongoose.Types.ObjectId();
     const tokensMap = regUploadTokens && typeof regUploadTokens === 'object' ? regUploadTokens : {};
 
-    // Bind private KYC documents to the new userId and reject any public/Cloudinary URLs for KYC identity docs
+    // Bind private KYC documents atomically to newUserId and roll back all claimed refs on any failure
+    const claimedDocs = [];
     let boundCollegeId = null;
     let boundLicense = null;
     let boundAadhar = null;
     let boundVehiclePhoto = null;
 
-    if (collegeIdCard) {
-      const proc = await bindRegistrationDocument(collegeIdCard, tokensMap.collegeIdCard, newUserId, 'collegeIdCard');
+    const claimOrRollback = async (payload, token, docType) => {
+      if (!payload) return null;
+      const proc = await bindRegistrationDocument(payload, token, newUserId, docType);
       if (!proc.valid) {
-        return res.status(proc.statusCode || 400).json({ message: proc.message, code: proc.code });
+        await releaseFailedRegistrationDocuments(claimedDocs, newUserId);
+        return { failed: proc };
       }
-      boundCollegeId = proc.storedRef;
-    }
+      claimedDocs.push(proc);
+      return { storedRef: proc.storedRef };
+    };
 
-    if (drivingLicense) {
-      const proc = await bindRegistrationDocument(drivingLicense, tokensMap.drivingLicense, newUserId, 'drivingLicense');
-      if (!proc.valid) {
-        return res.status(proc.statusCode || 400).json({ message: proc.message, code: proc.code });
+    try {
+      if (collegeIdCard) {
+        const resClaim = await claimOrRollback(collegeIdCard, tokensMap.collegeIdCard, 'collegeIdCard');
+        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
+        boundCollegeId = resClaim.storedRef;
       }
-      boundLicense = proc.storedRef;
-    }
 
-    if (aadhar) {
-      const proc = await bindRegistrationDocument(aadhar, tokensMap.aadhar, newUserId, 'aadhar');
-      if (!proc.valid) {
-        return res.status(proc.statusCode || 400).json({ message: proc.message, code: proc.code });
+      if (drivingLicense) {
+        const resClaim = await claimOrRollback(drivingLicense, tokensMap.drivingLicense, 'drivingLicense');
+        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
+        boundLicense = resClaim.storedRef;
       }
-      boundAadhar = proc.storedRef;
-    }
 
-    if (vehiclePhoto) {
-      const proc = await bindRegistrationDocument(vehiclePhoto, tokensMap.vehiclePhoto, newUserId, 'vehiclePhoto');
-      if (!proc.valid) {
-        return res.status(proc.statusCode || 400).json({ message: proc.message, code: proc.code });
+      if (aadhar) {
+        const resClaim = await claimOrRollback(aadhar, tokensMap.aadhar, 'aadhar');
+        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
+        boundAadhar = resClaim.storedRef;
       }
-      boundVehiclePhoto = proc.storedRef;
-    }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-    const sessionSeed = crypto.randomBytes(16).toString('hex');
+      if (vehiclePhoto) {
+        const resClaim = await claimOrRollback(vehiclePhoto, tokensMap.vehiclePhoto, 'vehiclePhoto');
+        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
+        boundVehiclePhoto = resClaim.storedRef;
+      }
 
-    const vNum = vehicleNumber ? vehicleNumber.toUpperCase().trim() : null;
-    const vName = vehicleName ? vehicleName.trim() : 'Vehicle';
-    const vType = req.body.vehicleType || 'car';
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(password, salt);
+      const sessionSeed = crypto.randomBytes(16).toString('hex');
 
-    // Keep public profile photo URL separate from private KYC document references
-    const privateSelfieRef = effectivePhoto && !effectivePhoto.startsWith('http://') && !effectivePhoto.startsWith('https://')
-      ? effectivePhoto
-      : null;
+      const vNum = vehicleNumber ? vehicleNumber.toUpperCase().trim() : null;
+      const vName = vehicleName ? vehicleName.trim() : 'Vehicle';
+      const vType = req.body.vehicleType || 'car';
 
-    const user = new User({
-      _id: newUserId,
-      name,
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      phone,
-      role,
-      college: role === 'admin' ? undefined : normalizeCollege(college),
-      gender: gender || 'prefer_not_to_say',
-      usn: usn || '',
-      profilePhoto: effectivePhoto,
-      kycStatus,
-      kycDocuments: {
-        aadhar:         boundAadhar,
-        drivingLicense: boundLicense,
-        collegeIdCard:  boundCollegeId,
-        selfie:         privateSelfieRef,
-        vehiclePhoto:   boundVehiclePhoto,
-        vehicleNumber:  vNum,
-        vehicleName:    vNum ? vName : null,
-        vehicleType:    vNum ? vType : null,
-        vehicleStatus:  vNum ? 'pending' : null,
-        vehicleSubmittedAt: vNum ? new Date() : undefined,
-      },
-      vehicles: vNum ? [{
-        vehicleNumber: vNum,
-        vehicleName: vName,
-        vehicleType: vType,
-        status: 'pending',
-        isDefault: true,
-      }] : [],
-      kycSubmittedAt: hasKycDocs ? new Date() : undefined,
-      emergencyContact: emergencyContact || '',
-      currentSessionSeed: sessionSeed,
-      activeDeviceId: deviceId || null,
-      isLoggedIn: true,
-    });
+      // Keep public profile photo URL separate from private KYC document references
+      const privateSelfieRef = effectivePhoto && !effectivePhoto.startsWith('http://') && !effectivePhoto.startsWith('https://')
+        ? effectivePhoto
+        : null;
 
-    await user.save();
+      const user = new User({
+        _id: newUserId,
+        name,
+        email: email.toLowerCase(),
+        password: hashedPassword,
+        phone,
+        role,
+        college: role === 'admin' ? undefined : normalizeCollege(college),
+        gender: gender || 'prefer_not_to_say',
+        usn: usn || '',
+        profilePhoto: effectivePhoto,
+        kycStatus,
+        kycDocuments: {
+          aadhar:         boundAadhar,
+          drivingLicense: boundLicense,
+          collegeIdCard:  boundCollegeId,
+          selfie:         privateSelfieRef,
+          vehiclePhoto:   boundVehiclePhoto,
+          vehicleNumber:  vNum,
+          vehicleName:    vNum ? vName : null,
+          vehicleType:    vNum ? vType : null,
+          vehicleStatus:  vNum ? 'pending' : null,
+          vehicleSubmittedAt: vNum ? new Date() : undefined,
+        },
+        vehicles: vNum ? [{
+          vehicleNumber: vNum,
+          vehicleName: vName,
+          vehicleType: vType,
+          status: 'pending',
+          isDefault: true,
+        }] : [],
+        kycSubmittedAt: hasKycDocs ? new Date() : undefined,
+        emergencyContact: emergencyContact || '',
+        currentSessionSeed: sessionSeed,
+        activeDeviceId: deviceId || null,
+        isLoggedIn: true,
+      });
 
-    // If the user registered with a custom college name, record it and notify admin
-    if (user.college && role !== 'admin') {
-      try {
-        const College = require('../colleges/colleges.model');
-        const Notification = require('../notifications/notifications.model');
-        const trimmedCollege = user.college.trim();
-        const existingApproved = await College.findOne({
-          name: { $regex: new RegExp(`^${trimmedCollege.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
-          status: 'approved'
-        });
+      await user.save();
 
-        const isCustom = Boolean(req.body.isCustomCollege);
-        if (isCustom || !existingApproved) {
-          await College.findOneAndUpdate(
-            { name: { $regex: new RegExp(`^${trimmedCollege.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
-            {
-              $setOnInsert: {
-                name: trimmedCollege,
-                rawRequestedName: trimmedCollege,
-                status: 'pending',
-                requestedBy: user._id,
-                requestedByName: user.name,
-                requestedByEmail: user.email,
-              }
-            },
-            { upsert: true, new: true }
-          );
+      // If the user registered with a custom college name, record it and notify admin
+      if (user.college && role !== 'admin') {
+        try {
+          const College = require('../colleges/colleges.model');
+          const Notification = require('../notifications/notifications.model');
+          const trimmedCollege = user.college.trim();
+          const existingApproved = await College.findOne({
+            name: { $regex: new RegExp(`^${trimmedCollege.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+            status: 'approved'
+          });
 
-          const adminUsers = await User.find({ role: 'admin' }).select('_id');
-          for (const adm of adminUsers) {
-            await Notification.create({
-              userId: adm._id,
-              userType: 'admin',
-              type: 'NEW_COLLEGE_REQUEST',
-              title: '🏫 New College Added by User',
-              message: `${user.name} (${user.email}) registered with custom college: "${trimmedCollege}". Please review, standardize the name, and add it to the directory.`,
-              data: {
-                collegeName: trimmedCollege,
-                userId: user._id,
-                userEmail: user.email,
-              }
-            });
+          const isCustom = Boolean(req.body.isCustomCollege);
+          if (isCustom || !existingApproved) {
+            await College.findOneAndUpdate(
+              { name: { $regex: new RegExp(`^${trimmedCollege.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
+              {
+                $setOnInsert: {
+                  name: trimmedCollege,
+                  rawRequestedName: trimmedCollege,
+                  status: 'pending',
+                  requestedBy: user._id,
+                  requestedByName: user.name,
+                  requestedByEmail: user.email,
+                }
+              },
+              { upsert: true, new: true }
+            );
+
+            const adminUsers = await User.find({ role: 'admin' }).select('_id');
+            for (const adm of adminUsers) {
+              await Notification.create({
+                userId: adm._id,
+                userType: 'admin',
+                type: 'NEW_COLLEGE_REQUEST',
+                title: '🏫 New College Added by User',
+                message: `${user.name} (${user.email}) registered with custom college: "${trimmedCollege}". Please review, standardize the name, and add it to the directory.`,
+                data: {
+                  collegeName: trimmedCollege,
+                  userId: user._id,
+                  userEmail: user.email,
+                }
+              });
+            }
           }
+        } catch (colErr) {
+          console.error('Error logging new custom college request:', colErr.message);
         }
-      } catch (colErr) {
-        console.error('Error logging new custom college request:', colErr.message);
       }
+
+      const token = jwt.sign(
+        { userId: user._id, sessionSeed, deviceId: user.activeDeviceId },
+        process.env.JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+
+      res.status(201).json({
+        token,
+        user: {
+          id: user._id, name: user.name, email: user.email,
+          role: user.role, college: user.college, phone: user.phone,
+          emergencyContact: user.emergencyContact || '',
+          usn: user.usn || '',
+          gender: user.gender, profilePhoto: user.profilePhoto, kycStatus: user.kycStatus,
+          activeDeviceId: user.activeDeviceId, isLoggedIn: user.isLoggedIn
+        }
+      });
+    } catch (createErr) {
+      await releaseFailedRegistrationDocuments(claimedDocs, newUserId);
+      if (createErr?.code === 11000) {
+        return res.status(409).json({ message: 'User already exists' });
+      }
+      if (createErr?.name === 'ValidationError') {
+        return res.status(400).json({ message: createErr.message });
+      }
+      throw createErr;
     }
-
-    const token = jwt.sign(
-      { userId: user._id, sessionSeed, deviceId: user.activeDeviceId },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    res.status(201).json({
-      token,
-      user: {
-        id: user._id, name: user.name, email: user.email,
-        role: user.role, college: user.college, phone: user.phone,
-        emergencyContact: user.emergencyContact || '',
-        usn: user.usn || '',
-        gender: user.gender, profilePhoto: user.profilePhoto, kycStatus: user.kycStatus,
-        activeDeviceId: user.activeDeviceId, isLoggedIn: user.isLoggedIn
-      }
-    });
   } catch (error) {
     console.error('❌ Registration error:', error);
     res.status(500).json({ message: error.message });

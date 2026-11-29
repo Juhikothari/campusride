@@ -8,15 +8,14 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as DocumentPicker from 'expo-document-picker';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import TopHeader from '../components/TopHeader';
 import CropView from '../components/CropView';
 import { DarkScope } from '../theme/themed';
-import { API_BASE, getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages } from '../services/api';
+import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage } from '../services/api';
 import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
-import { resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread } from '../hooks/useSocket';
+import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread } from '../hooks/useSocket';
 import { colors, spacing, radius } from '../theme';
 import { Btn, Alert } from '../components/UI';
 import { getDisplayUSN } from '../utils/usn';
@@ -129,6 +128,7 @@ function timeAgo(dateStr) {
 // ── Posts Tab ─────────────────────────────────────────────────────
 function PostsTab({ user }) {
   const { isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const sitcomLounge = getCollegeSitcomLounge(user?.college);
   const scrollRef = useRef(null);
   const cropRef = useRef(null);
@@ -643,7 +643,7 @@ function PostsTab({ user }) {
           }
         }}
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#f8fafc' }}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#f8fafc' }}>
           {/* Clean Top Bar: Back Arrow & Title */}
           <View style={{
             flexDirection: 'row',
@@ -683,7 +683,8 @@ function PostsTab({ user }) {
           {/* Bottom Floating Bar with Rotate and Attach ✓ */}
           <View style={{
             paddingHorizontal: 16,
-            paddingVertical: 14,
+            paddingTop: 14,
+            paddingBottom: Math.max(insets.bottom, 16),
             backgroundColor: isDark ? '#0a0e17' : '#ffffff',
             borderTopWidth: 1,
             borderTopColor: isDark ? '#1c2638' : '#e2e8f0',
@@ -698,12 +699,13 @@ function PostsTab({ user }) {
               disabled={uploadingAttachment}
               style={{
                 flex: 1,
+                minHeight: 46,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
-                backgroundColor: isDark ? '#162235' : '#f1f5f9',
-                borderWidth: 1.2,
+                backgroundColor: isDark ? '#1e293b' : '#fffbeb',
+                borderWidth: 1.5,
                 borderColor: colors.accent,
                 borderRadius: radius.md,
                 paddingVertical: 12,
@@ -711,8 +713,8 @@ function PostsTab({ user }) {
               }}
               activeOpacity={0.75}
             >
-              <Text style={{ fontSize: 16 }}>⟳</Text>
-              <Text style={{ color: colors.accent, fontSize: 14, fontWeight: '800' }} numberOfLines={1}>Rotate</Text>
+              <Text style={{ fontSize: 16, color: colors.accent }}>🔄</Text>
+              <Text style={{ color: isDark ? colors.accent : '#b45309', fontSize: 14, fontWeight: '800' }} numberOfLines={1}>Rotate</Text>
             </TouchableOpacity>
 
             {/* 2. Attach (✓) */}
@@ -847,7 +849,7 @@ function PostsTab({ user }) {
 
             <View style={styles.postFooterRow}>
               <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 11 }}>
-                👤 {post.anonymous ? 'Anonymous' : (post.author?.name || post.authorName || 'Campus Commuter')} · {timeAgo(post.createdAt)}
+                {post.anonymous ? '🎭 Anonymous' : `👤 ${post.author?.name || post.authorName || 'Campus Commuter'}`} · {timeAgo(post.createdAt)}
               </Text>
               
               <View style={{ flexDirection: 'row', gap: 16 }}>
@@ -989,25 +991,50 @@ function CollegeChatTab({ user }) {
 
   useEffect(() => {
     if (!user?.college) return;
+    setLoading(true);
     getChatMessages(user.college)
       .then(data => setMessages(Array.isArray(data) ? data : []))
       .catch(() => {})
       .finally(() => setLoading(false));
 
-    const socket = io(API_BASE, { transports: ['websocket', 'polling'] });
+    const uid = user._id || user.userId;
+    const socket = getSharedSocket(uid, user.role);
     socketRef.current = socket;
-    socket.on('connect', () => {
-      socket.emit('join-college-chat', { userId: user._id || user.userId });
-    });
-    socket.on('receive-community-message', (msg) => {
-      setMessages(prev => [...prev, msg]);
+    if (!socket) return;
+
+    const joinRoom = () => {
+      socket.emit('join-college-chat');
+    };
+    const onAuthenticated = (res) => {
+      if (res?.success) joinRoom();
+    };
+    const onReceive = (msg) => {
+      if (!msg) return;
+      setMessages(prev => {
+        if (msg._id && prev.some(m => String(m._id) === String(msg._id))) return prev;
+        return [...prev, msg];
+      });
       setTimeout(() => flatRef.current?.scrollToEnd({ animated: true }), 100);
-    });
-    socket.on('community-message-deleted', ({ messageId }) => {
-      setMessages(prev => prev.filter(m => m._id !== messageId));
-    });
-    return () => socket.disconnect();
-  }, [user?.college]);
+    };
+    const onDeleted = ({ messageId }) => {
+      setMessages(prev => prev.filter(m => String(m._id) !== String(messageId)));
+    };
+
+    if (socket.connected) {
+      joinRoom();
+    }
+    socket.on('connect', joinRoom);
+    socket.on('authenticated', onAuthenticated);
+    socket.on('receive-community-message', onReceive);
+    socket.on('community-message-deleted', onDeleted);
+
+    return () => {
+      socket.off('connect', joinRoom);
+      socket.off('authenticated', onAuthenticated);
+      socket.off('receive-community-message', onReceive);
+      socket.off('community-message-deleted', onDeleted);
+    };
+  }, [user?.college, user?._id, user?.userId, user?.role]);
 
   const pickChatDocument = async () => {
     try {
@@ -1048,7 +1075,8 @@ function CollegeChatTab({ user }) {
   };
 
   const sendMsg = async () => {
-    if ((!input.trim() && !chatFile) || !socketRef.current || uploadingFile) return;
+    const cleanText = input.trim();
+    if ((!cleanText && !chatFile) || uploadingFile) return;
 
     let fileAttachment = null;
     if (chatFile) {
@@ -1070,18 +1098,32 @@ function CollegeChatTab({ user }) {
       }
     }
 
-    socketRef.current.emit('send-community-message', {
-      userId: user._id || user.userId,
-      message: input.trim(),
-      anonymous,
-      fileAttachment,
-    });
-    setInput('');
-    setChatFile(null);
+    try {
+      setUploadingFile(true);
+      const sent = await sendChatMessage(cleanText, anonymous, fileAttachment);
+      if (sent?._id) {
+        setMessages(prev => {
+          if (prev.some(m => String(m._id) === String(sent._id))) return prev;
+          return [...prev, sent];
+        });
+        setTimeout(() => flatRef.current?.scrollToEnd({ animated: true }), 100);
+      }
+      setInput('');
+      setChatFile(null);
+    } catch (err) {
+      RNAlert.alert('Message Not Sent', err?.message || 'Could not send message. Please check your connection and try again.');
+    } finally {
+      setUploadingFile(false);
+    }
   };
 
-  const deleteMsg = (messageId) => {
-    socketRef.current?.emit('delete-community-message', { userId: user._id || user.userId, messageId });
+  const deleteMsg = async (messageId) => {
+    try {
+      await deleteChatMessage(messageId);
+      setMessages(prev => prev.filter(m => String(m._id) !== String(messageId)));
+    } catch (err) {
+      RNAlert.alert('Delete Failed', err?.message || 'Could not delete message.');
+    }
   };
 
   const myId = user?._id || user?.userId;
@@ -1155,7 +1197,7 @@ function CollegeChatTab({ user }) {
                   >
                     {!isMe && (
                       <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '700', marginBottom: 2 }}>
-                        {item.anonymous ? 'Anonymous' : item.senderName}
+                        {item.anonymous ? '🎭 Anonymous' : item.senderName}
                         {item.senderUsn ? ` · ${getDisplayUSN(item.senderUsn, 'Buddy')}` : ''}
                       </Text>
                     )}
@@ -1243,11 +1285,17 @@ function CollegeChatTab({ user }) {
         ]}>
           <TouchableOpacity
             onPress={() => setAnonymous(a => !a)}
-            style={{ padding: 8, justifyContent: 'center', alignItems: 'center' }}
+            style={{
+              padding: 8,
+              justifyContent: 'center',
+              alignItems: 'center',
+              borderRadius: radius.md,
+              backgroundColor: anonymous ? 'rgba(245, 166, 35, 0.16)' : 'transparent',
+            }}
             activeOpacity={0.7}
             accessibilityLabel={anonymous ? 'Anonymous mode active' : 'Named mode active'}
           >
-            <Text style={{ fontSize: 20 }}>{anonymous ? '🕵️' : '👤'}</Text>
+            <Text style={{ fontSize: 20 }}>{anonymous ? '🎭' : '👤'}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={pickChatDocument}

@@ -1,14 +1,14 @@
 # HOGO (CampusRide) — Automated Security Test Report
 
-**Execution Timestamp:** 2026-11-26  
-**Test Framework:** Node.js Native Test Runner (`npm test` -> `tests/security.test.js` + `tests/chatbot.test.js`)  
+**Execution Timestamp:** 2026-11-30  
+**Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/chatbot.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 117 (61 Security + 56 HOGO AI Chatbot)  
-**Passed:** 117  
+**Total Tests:** 127 (67 Security + 60 HOGO AI Chatbot)  
+**Passed:** 127  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 4,981.74 ms  
+**Total Execution Duration:** 6,286.94 ms (`3,619.69 ms` Security + `2,667.25 ms` Chatbot)  
 
 ---
 
@@ -92,7 +92,7 @@
 | `HEALTH: /api/health/live confirms process liveness` | Verified | HTTP 200 `{ status: 'alive' }` | PASS |
 | `HEALTH: /api/health/ready verifies database connectivity` | Verified | HTTP 200 `{ status: 'ready', database: 'connected' }` | PASS |
 
-### Phase 1–5 Hardening & Location Proxy Security Regressions (9 tests)
+### Phase 1–5 & Final Release Gate Regressions (67 Security + 60 HOGO AI Chatbot = 127 Total)
 | Test Name | Result | Status |
 |---|---|---|
 | `RIDE SEARCH: Mandatory Drop Location enforcement` | Enforces `MISSING_DROP_LOCATION`, `MISSING_PICKUP_LOCATION`, `IDENTICAL_LOCATIONS` | PASS |
@@ -110,7 +110,13 @@
 | `SUSPENSION ENFORCEMENT: Auth middleware returns structured ACCOUNT_SUSPENDED / ACCOUNT_BLOCKED 403 codes` | Verified 403 payload codes for account lockout screen | PASS |
 | `KYC UPLOAD NEGATIVE CASES: Multipart upload rejects missing docType and forged PE/EXE magic bytes (400)` | Rejects missing `docType` & EXE magic-byte uploads (`400`) | PASS |
 | `AUTH & SOCKET HARDENING: Login safely handles regex metacharacters and Socket.IO join-ride blocks non-participants` | ReDoS-safe login + unauthorized Socket `join-ride` blocked | PASS |
-| `HOGO AI Suite (backend/tests/chatbot.test.js — 56 tests)` | Verified 30-topic KB, RAG retrieval, emergency disambiguation, appTools IDOR/privacy, prompt-injection defense & Groq error propagation | PASS |
+| `FINAL GATE (Token Purpose Isolation & Strict Claims)` | Rejects `kyc_document_access` tokens on general APIs; enforces `op: 'read'` and unexpired tokens | PASS |
+| `FINAL GATE (Private Registration KYC & Ownership Binding)` | Rejects public Cloudinary KYC URLs (`400`) & unbound refs (`403`); binds private staging upload (`201`) | PASS |
+| `FINAL GATE (Twilio Webhook Strict AccountSid & To)` | Rejects mismatched/missing `AccountSid` and missing `To` (`403`) | PASS |
+| `INCIDENT SEVERITY CLASSIFICATION` | Enforces `Critical` / `High` severity classification regardless of client-supplied downgrade | PASS |
+| `FINAL GATE (Atomic KYC Document Claim Concurrency)` (`137.61 ms`) | Two concurrent `Promise.all` registrations with same staging doc produce `[201, 409]` (`DOCUMENT_ALREADY_CLAIMED`); failed second-doc claim rolls back `ownerId: null, status: 'staging'` cleanly | PASS |
+| `COMMUNITY CHAT RELIABILITY` (`23.79 ms`) | `POST /api/community/chat/messages` persists & returns anonymous campus messages cleanly | PASS |
+| `HOGO AI Suite (backend/tests/chatbot.test.js — 60 tests)` (`2,667.25 ms`) | Verified 30-topic KB, RAG, emergency/Dial-112 disambiguation, appTools IDOR/privacy, Groq 400/403/404/429 handling, concise prompt rules & confidentiality guardrail (`CHATBOT 57–60`) | PASS |
 
 ---
 

@@ -999,38 +999,74 @@ exports.bindRegistrationDocument = async (payload, regUploadToken, userId, docTy
       };
     }
 
-    const docRecord = await KycDocument.findOne({ docId: decoded.docId, storedRef: payload });
-    if (!docRecord || docRecord.status !== 'staging') {
-      return {
-        valid: false,
-        statusCode: 403,
-        code: 'DOCUMENT_REUSE_FORBIDDEN',
-        message: `${docType} staging document is missing, expired, or already attached to another account.`,
-      };
-    }
-    if (docRecord.expiresAt && docRecord.expiresAt < new Date()) {
-      return {
-        valid: false,
-        statusCode: 403,
-        code: 'STAGING_DOCUMENT_EXPIRED',
-        message: `${docType} upload expired. Please upload the document again.`,
-      };
-    }
     if (!fs.existsSync(safeCheck.filePath)) {
       return {
         valid: false,
         statusCode: 404,
         code: 'DOCUMENT_FILE_MISSING',
+        reason: `${docType} file missing from private storage. Please re-upload.`,
         message: `${docType} file missing from private storage. Please re-upload.`,
       };
     }
 
-    docRecord.ownerId = userId;
-    docRecord.status = 'attached';
-    docRecord.attachedAt = new Date();
-    docRecord.expiresAt = null;
-    await docRecord.save();
-    return { valid: true, storedRef: payload, docRecord };
+    const now = new Date();
+    const docRecord = await KycDocument.findOneAndUpdate(
+      {
+        docId: decoded.docId,
+        storedRef: payload,
+        docType,
+        status: 'staging',
+        ownerId: null,
+        $or: [
+          { expiresAt: null },
+          { expiresAt: { $gt: now } },
+        ],
+      },
+      {
+        $set: {
+          ownerId: userId,
+          status: 'attached',
+          attachedAt: now,
+          expiresAt: null,
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    if (!docRecord) {
+      const existing = await KycDocument.findOne({ docId: decoded.docId, storedRef: payload })
+        .select('status expiresAt ownerId docType')
+        .lean();
+
+      if (existing && existing.status === 'staging' && existing.expiresAt && existing.expiresAt <= now) {
+        return {
+          valid: false,
+          statusCode: 403,
+          code: 'STAGING_DOCUMENT_EXPIRED',
+          message: `${docType} upload expired. Please upload the document again.`,
+        };
+      }
+
+      const alreadyClaimed = Boolean(existing && (existing.ownerId || existing.status !== 'staging'));
+      return {
+        valid: false,
+        statusCode: alreadyClaimed ? 409 : 403,
+        code: alreadyClaimed ? 'DOCUMENT_ALREADY_CLAIMED' : 'DOCUMENT_REUSE_FORBIDDEN',
+        message: `${docType} staging document is missing, expired, or already attached to another account.`,
+      };
+    }
+
+    const restoreExpiresAt = decoded.exp
+      ? new Date(decoded.exp * 1000)
+      : new Date(Date.now() + STAGING_TTL_MS);
+
+    return {
+      valid: true,
+      storedRef: payload,
+      docRecord,
+      claimedFromStaging: true,
+      restoreExpiresAt,
+    };
   }
 
   // Inline validated base64 image data URI -> persist directly to private storage
@@ -1044,7 +1080,47 @@ exports.bindRegistrationDocument = async (payload, regUploadToken, userId, docTy
     return { valid: false, statusCode: 400, code: 'INVALID_IMAGE_SIGNATURE', message: sig.reason };
   }
   const saved = await savePrivateKycFile(buffer, sig, userId, docType, 'attached');
-  return { valid: true, storedRef: saved.storedRef };
+  return { valid: true, storedRef: saved.storedRef, docRecord: { docId: saved.docId, storedRef: saved.storedRef }, createdInline: true };
+};
+
+/**
+ * Rolls back claimed registration KYC documents when account creation fails,
+ * preventing orphaned ownerId attachments on non-existent users.
+ */
+exports.releaseFailedRegistrationDocuments = async (claimedItems = [], ownerId) => {
+  if (!Array.isArray(claimedItems) || claimedItems.length === 0 || !ownerId) return;
+  for (const item of claimedItems) {
+    try {
+      const docId = item?.docRecord?.docId;
+      if (!docId) continue;
+
+      if (item.claimedFromStaging) {
+        const restoreExpiry = item.restoreExpiresAt && item.restoreExpiresAt > new Date()
+          ? item.restoreExpiresAt
+          : new Date(Date.now() + STAGING_TTL_MS);
+        await KycDocument.updateOne(
+          { docId, ownerId, status: 'attached' },
+          {
+            $set: {
+              ownerId: null,
+              status: 'staging',
+              attachedAt: null,
+              expiresAt: restoreExpiry,
+            },
+          }
+        );
+      } else if (item.createdInline) {
+        const ref = item?.docRecord?.storedRef || item?.storedRef;
+        const safeCheck = resolveSafePrivatePath(ref);
+        if (safeCheck.valid && fs.existsSync(safeCheck.filePath)) {
+          try { fs.unlinkSync(safeCheck.filePath); } catch {}
+        }
+        await KycDocument.deleteOne({ docId, ownerId, status: 'attached' });
+      }
+    } catch (rollbackErr) {
+      console.error('Failed to release registration KYC document:', rollbackErr.message);
+    }
+  }
 };
 
 exports.cleanupExpiredStagingKycUploads = cleanupExpiredStagingKycUploads;

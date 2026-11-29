@@ -356,12 +356,19 @@ io.on("connection", (socket) => {
   });
 
   // ── Community chat: send message (with server-verified sender) ────
-  socket.on("send-community-message", async (data) => {
+  socket.on("send-community-message", async (data, ack) => {
     try {
-      if (!socket.userId) return;
+      if (!socket.userId) {
+        socket.emit('college-chat-error', { message: 'Authentication required' });
+        if (typeof ack === 'function') ack({ ok: false, error: 'Authentication required' });
+        return;
+      }
 
       const { message, anonymous, fileAttachment } = data || {};
-      if (!message?.trim() && !fileAttachment?.url) return;
+      if (!message?.trim() && !fileAttachment?.url) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Empty message' });
+        return;
+      }
 
       const User    = require('./users/users.model');
       const ChatMsg = require('./community/chatmsg.model');
@@ -369,6 +376,7 @@ io.on("connection", (socket) => {
 
       if (!user || user.blocked || user.suspended || !user.college) {
         socket.emit('college-chat-error', { message: 'Unauthorized or account restricted' });
+        if (typeof ack === 'function') ack({ ok: false, error: 'Unauthorized or account restricted' });
         return;
       }
 
@@ -407,8 +415,11 @@ io.on("connection", (socket) => {
       };
 
       io.to(collegeRoom).emit("receive-community-message", payload);
+      if (typeof ack === 'function') ack({ ok: true, message: payload });
     } catch (error) {
       console.error("send-community-message error:", error.message);
+      socket.emit('college-chat-error', { message: 'Failed to send message' });
+      if (typeof ack === 'function') ack({ ok: false, error: 'Failed to send message' });
     }
   });
 

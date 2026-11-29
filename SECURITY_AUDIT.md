@@ -1,10 +1,10 @@
 # HOGO (CampusRide) — Production-Grade Application Security Audit & Remediation Report
 
-**Date of Audit:** November 26, 2026  
+**Date of Audit:** November 30, 2026  
 **Auditor / Role:** Principal Application Security Architect & DevSecOps  
 **Repository:** `campusride-mobile/campusride`  
 **Target Environment:** Staging & Production (`campusride-backend-gwgr.onrender.com`)  
-**Overall Posture:** Pre-Production Gate Completed — 117/117 Automated Tests Passing (61 Security + 56 Chatbot); Live Twilio & Dedicated Release Signing Keystore Remaining  
+**Overall Posture:** Pre-Production Gate Completed — 127/127 Automated Backend Tests Passing (67 Security + 60 Chatbot); Production APK Signing & Certificate Fingerprint Verification Enforced in CI  
 
 ---
 
@@ -177,5 +177,6 @@ This comprehensive security audit and remediation was executed across the backen
 | CR-SEC-14 | Multi-Instance KYC Disk Durability Limitation | MEDIUM | **SINGLE-INSTANCE VERIFIED / MULTI-INSTANCE LIMITATION** | `render.yaml` 10GB persistent disk (`/data/uploads/kyc_private`) persists restarts/redeploys for 1 instance only; horizontal scaling across multiple backend nodes requires S3/R2 private object storage |
 | CR-SEC-15 | Native MapLibre + OSM Geocoding/Routing Security | MEDIUM | **VERIFIED** | `location.routes.js` (`60 req/min` limiter, coordinate validation, GeoJSON `[lng, lat]`, fail-honest OSRM); WebView/Google tiles removed (`security.test.js` `LOCATION & ROUTING` + live API verification) |
 | CR-SEC-16 | Incident Evidence Upload IDOR, Alert Mass Assignment, Cross-College Chat Read IDOR & Regex Escaping | HIGH / MEDIUM | **VERIFIED** | `incidents.controller.js`, `alerts.controller.js`, `community.routes.js`, `admin.controller.js` (`security.test.js` Section 17) |
-| CR-SEC-17 | HOGO AI Chatbot RAG Prompt-Injection Guardrails, Minimal PII & Read-Only App Tools | HIGH | **VERIFIED** | `backend/chatbot/*` (`chatbot.test.js`: 56/56 passing) |
-| CR-SEC-18 | Production Android Release Keystore & Live Twilio/Groq Production Keys | HIGH | **NOT CONFIGURED** | `build-apk.yml` builds APK using `expo prebuild --clean` debug keystore; `build-release.yml` requires `EXPO_TOKEN` secret; Twilio/Groq live verification requires production env keys |
+| CR-SEC-17 | HOGO AI Chatbot RAG Prompt-Injection Guardrails, Minimal PII, Confidentiality & Dial 112 | HIGH | **VERIFIED** | `backend/chatbot/*` (`chatbot.test.js`: 60/60 passing; pricing formulas, endpoints & internal stack excluded) |
+| CR-SEC-18 | Production Android Release Keystore Verification & Live Twilio Env | HIGH | **CI ENFORCED / TWILIO PROD UNCONFIGURED** | `.github/workflows/build-apk.yml` enforces `signingConfigs.release`, rejects debug certs, and runs `apksigner verify --verbose --print-certs` SHA-256/SHA-1 comparison against configured keystore; Twilio live SMS webhook requires prod creds |
+| CR-SEC-19 | KYC Staging Document Concurrent Ownership Race & Orphaned Rollback | HIGH | **VERIFIED** | `kyc.controller.js` (`bindRegistrationDocument` atomic `findOneAndUpdate` claim on `status: 'staging'`, `ownerId: null`, valid expiry; `releaseFailedRegistrationDocuments` rollback in `auth.controller.js`); verified via concurrent race test (`[201, 409]`) in `security.test.js` |

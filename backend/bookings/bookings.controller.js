@@ -72,14 +72,15 @@ exports.requestBooking = async (req, res) => {
       status: { $in: ['cancelled', 'rejected'] }
     });
 
-    // ── Block seeker if they are currently offering an active ride ────────────
+    // ── Block seeker if they are currently offering an active/in-progress ride ──
     const activeProviderRide = await Ride.findOne({
       providerId: seekerId,
-      status: 'active'
+      status: { $in: ['active', 'in-progress'] }
     });
     if (activeProviderRide) {
       return res.status(400).json({
-        message: 'You have an active ride posted as a provider. You cannot request a ride at the same time.'
+        code: 'ACTIVE_PROVIDER_RIDE_EXISTS',
+        message: 'You have already posted an active ride, so you cannot book a ride at the same time.'
       });
     }
 
