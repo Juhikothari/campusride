@@ -16,6 +16,7 @@ import LocationSearch from '../components/LocationSearch';
 import RideCard from '../components/RideCard';
 import BookingPointsModal from '../components/BookingPointsModal';
 import FloatingChatBot from '../components/FloatingChatBot';
+import CancelReasonModal from '../components/CancelReasonModal';
 import { Btn, Alert, TogglePill, EmptyState, Input } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -537,40 +538,40 @@ export default function SearchRidesScreen({ navigation }) {
     );
   };
 
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancellingBooking, setCancellingBooking] = useState(false);
+
   const handleCancelBookedRide = (rideId, bookingId) => {
-    RNAlert.alert(
-      'Cancel Booking',
-      'Are you sure you want to cancel your booking request?',
-      [
-        { text: 'Keep Booking', style: 'cancel' },
-        {
-          text: 'Yes, Cancel',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              let bId = bookingId;
-              if (!bId) {
-                const list = await api.getMyBookings().catch(() => []);
-                const arr = Array.isArray(list) ? list : list?.bookings || [];
-                const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
-                bId = found?._id;
-              }
-              if (!bId) throw new Error('Could not find booking to cancel.');
-              await api.cancelBooking(bId, 'Cancelled by user');
-              DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
-              setBookingMap(prev => {
-                const next = { ...prev };
-                delete next[rideId];
-                return next;
-              });
-              RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
-            } catch (err) {
-              RNAlert.alert('Cancel Error', err?.message || 'Could not cancel booking.');
-            }
-          }
-        }
-      ]
-    );
+    setCancelTarget({ rideId, bookingId });
+  };
+
+  const confirmCancelBookedRide = async (finalReason) => {
+    if (!cancelTarget) return;
+    const { rideId, bookingId } = cancelTarget;
+    setCancellingBooking(true);
+    try {
+      let bId = bookingId;
+      if (!bId) {
+        const list = await api.getMyBookings().catch(() => []);
+        const arr = Array.isArray(list) ? list : list?.bookings || [];
+        const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
+        bId = found?._id;
+      }
+      if (!bId) throw new Error('Could not find booking to cancel.');
+      await api.cancelBooking(bId, finalReason);
+      DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
+      setBookingMap(prev => {
+        const next = { ...prev };
+        delete next[rideId];
+        return next;
+      });
+      setCancelTarget(null);
+      RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
+    } catch (err) {
+      RNAlert.alert('Cancel Error', err?.message || 'Could not cancel booking.');
+    } finally {
+      setCancellingBooking(false);
+    }
   };
 
   return (
@@ -1046,6 +1047,14 @@ export default function SearchRidesScreen({ navigation }) {
         value={time}
         onConfirm={(t) => setTime(t)}
         onClose={() => setShowTimePicker(false)}
+      />
+
+      <CancelReasonModal
+        visible={Boolean(cancelTarget)}
+        title="Cancel Booking"
+        loading={cancellingBooking}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={confirmCancelBookedRide}
       />
 
       {/* Floating HOGO AI Assistant Button */}

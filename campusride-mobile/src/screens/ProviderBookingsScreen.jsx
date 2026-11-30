@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, ActivityIndicator, Alert as RNAlert, RefreshControl,
   Linking, Platform,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Alert, EmptyState, Btn } from '../components/UI';
 import TopHeader from '../components/TopHeader';
 import { RatingModal } from './ExtraScreens';
-import { useSocket } from '../hooks/useSocket';
+import { useSocket, subscribeToNotifications } from '../hooks/useSocket';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
 import { openGoogleMaps } from '../utils/maps';
@@ -96,7 +97,29 @@ export default function ProviderBookingsScreen({ navigation }) {
     fetchRides();
   }, []);
 
-  // Real-time: refresh bookings on socket notification
+  useFocusEffect(
+    useCallback(() => {
+      fetchRides();
+      if (selectedRide?._id) {
+        loadBookings(selectedRide._id);
+      }
+    }, [selectedRide?._id])
+  );
+
+  // Real-time: refresh rides & bookings immediately when a seeker books or cancels
+  useEffect(() => {
+    const unsub = subscribeToNotifications((event) => {
+      if (['booking-cancelled', 'active-trip-changed', 'new-booking', 'new-notification'].includes(event)) {
+        fetchRides();
+        if (selectedRide?._id) {
+          loadBookings(selectedRide._id);
+        }
+      }
+    });
+    return unsub;
+  }, [selectedRide?._id]);
+
+  // Real-time fallback: refresh bookings on socket notification state change
   useEffect(() => {
     if (notifications.length > 0 && selectedRide) {
       loadBookings(selectedRide._id);

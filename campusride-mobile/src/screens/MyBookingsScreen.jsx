@@ -93,11 +93,16 @@ export default function MyBookingsScreen({ navigation }) {
 
   const cacheKey = `@cached_my_bookings_${user?._id || user?.userId || 'guest'}`;
 
+  const filterValidBookings = (items) => (Array.isArray(items) ? items : []).filter(
+    b => b && b._id && b.rideId && typeof b.rideId === 'object' && b.rideId._id && (b.rideId.pickup || b.rideId.drop)
+  );
+
   const loadData = async (isBackground = false) => {
     try {
       if (!isBackground) setError('');
       const data = await api.getMyBookings();
-      const list = Array.isArray(data) ? data : data?.bookings || [];
+      const rawList = Array.isArray(data) ? data : data?.bookings || [];
+      const list = filterValidBookings(rawList);
       setBookings(list);
       AsyncStorage.setItem(cacheKey, JSON.stringify(list)).catch(() => {});
       setError('');
@@ -118,8 +123,8 @@ export default function MyBookingsScreen({ navigation }) {
       AsyncStorage.getItem(cacheKey).then(raw => {
         if (raw) {
           try {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            const parsed = filterValidBookings(JSON.parse(raw));
+            if (parsed.length > 0) {
               setBookings(parsed);
               setLoading(false);
             }

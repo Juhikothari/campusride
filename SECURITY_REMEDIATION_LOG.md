@@ -258,3 +258,13 @@
   - Added 7-case regression coverage in `FINAL GATE (Signed KYC Version Binding)` verifying original signed read, invalidation on document replacement/hash tamper/owner change/deletion, cross-user isolation, and owner/admin Bearer access.
 - **Status:** **VERIFIED** via `npm test` (`68 / 68` Security + `60 / 60` Chatbot = `128 / 128` passing).
 
+---
+
+### [2026-11-30] REM-24: Fail-Closed KYC Registry Checks, Ola Maps Provider Abstraction & Booking/Map/SOS Sync
+- **Affected Components:** `backend/kyc/kyc.controller.js`, `backend/location/providers/olaMaps.provider.js`, `backend/location/location.routes.js`, `backend/bookings/bookings.controller.js`, `backend/chatbot/*`, `backend/tests/security.test.js`, `backend/tests/chatbot.test.js`, `backend/tests/olaMaps.test.js`, `campusride-mobile/src/*`
+- **Actions Taken:**
+  - Removed the `if (docRecord)` conditional bypass on Bearer KYC document reads in `getDocumentImage()`. Enforced mandatory `KycDocument` presence (`DOCUMENT_REGISTRY_MISSING`), active status (`uploaded`/`attached`), `ownerId === userId`, `docType === docType`, `storedRef === fileRef`, disk file presence, and SHA-256 verification on ALL reads (both Bearer sessions and signed links, including owner and admin).
+  - Implemented `backend/location/providers/olaMaps.provider.js` (Autocomplete, Forward Geocode, Reverse Geocode, Places Search, Directions with Polyline-to-GeoJSON decoding, Distance Matrix, Snap to Road) with server-only auth and OSM/OSRM fallback retained.
+  - Updated Google Maps navigation links (`dir_action=navigate` + Android `google.navigation:`), filtered empty orphaned bookings, added shared `CancelReasonModal` + provider `BOOKING_CANCELLED` notification/socket sync, restricted seeker map to seeker drop only, added `Start Ride` after `Picked Up (USN)`, automated SOS trigger + direct `112` dial redirect, and removed chatbot fare/payment suggestion/details.
+- **Status:** **VERIFIED** via `npm test` (`71 / 71` Security + `60 / 60` Chatbot + `6 / 6` Ola Maps = `137 / 137` passing), Babel JSX parse (`63 / 63` files), and `npx expo-doctor` (`18 / 18`).
+

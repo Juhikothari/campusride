@@ -18,6 +18,7 @@ import { Btn, Alert, Badge } from '../components/UI';
 import TopHeader from '../components/TopHeader';
 import BookingPointsModal from '../components/BookingPointsModal';
 import TimePickerModal from '../components/TimePickerModal';
+import CancelReasonModal from '../components/CancelReasonModal';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
 import { openGoogleMaps } from '../utils/maps';
@@ -117,36 +118,34 @@ export function RideDetailScreen({ navigation, route }) {
     );
   };
 
+  const [showDetailCancelModal, setShowDetailCancelModal] = useState(false);
+  const [cancellingDetail, setCancellingDetail] = useState(false);
+
   const handleCancelMyBooking = () => {
-    RNAlert.alert(
-      'Cancel Booking',
-      'Are you sure you want to cancel your booking for this ride?',
-      [
-        { text: 'Keep Booking', style: 'cancel' },
-        {
-          text: 'Yes, Cancel',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              let bId = booking.id;
-              if (!bId) {
-                const list = await api.getMyBookings().catch(() => []);
-                const arr = Array.isArray(list) ? list : list?.bookings || [];
-                const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
-                bId = found?._id;
-              }
-              if (!bId) throw new Error('Booking ID not found.');
-              await api.cancelBooking(bId, 'Cancelled by user');
-              DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
-              setBooking({ id: null, loading: false, status: 'cancelled', error: '' });
-              RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
-            } catch (e) {
-              RNAlert.alert('Cancel Failed', e?.message || 'Could not cancel booking.');
-            }
-          }
-        }
-      ]
-    );
+    setShowDetailCancelModal(true);
+  };
+
+  const confirmCancelMyBooking = async (finalReason) => {
+    setCancellingDetail(true);
+    try {
+      let bId = booking.id;
+      if (!bId) {
+        const list = await api.getMyBookings().catch(() => []);
+        const arr = Array.isArray(list) ? list : list?.bookings || [];
+        const found = arr.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && ['pending', 'accepted'].includes(b.status));
+        bId = found?._id;
+      }
+      if (!bId) throw new Error('Booking ID not found.');
+      await api.cancelBooking(bId, finalReason);
+      DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId, status: 'cancelled' });
+      setBooking({ id: null, loading: false, status: 'cancelled', error: '' });
+      setShowDetailCancelModal(false);
+      RNAlert.alert('Cancelled', 'Your booking has been cancelled.');
+    } catch (e) {
+      RNAlert.alert('Cancel Failed', e?.message || 'Could not cancel booking.');
+    } finally {
+      setCancellingDetail(false);
+    }
   };
 
   const handleCancelMyPostedRide = () => {
@@ -390,6 +389,13 @@ export function RideDetailScreen({ navigation, route }) {
         )}
       </ScrollView>
 
+      <CancelReasonModal
+        visible={showDetailCancelModal}
+        title="Cancel Booking"
+        loading={cancellingDetail}
+        onClose={() => setShowDetailCancelModal(false)}
+        onConfirm={confirmCancelMyBooking}
+      />
 
     </SafeAreaView>
   );

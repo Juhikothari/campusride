@@ -13,6 +13,7 @@ import TopHeader from '../components/TopHeader';
 import { RatingModal } from './ExtraScreens';
 import LiveMapView from '../components/LiveMapView';
 import FloatingChatBot from '../components/FloatingChatBot';
+import CancelReasonModal from '../components/CancelReasonModal';
 import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications } from '../hooks/useSocket';
 import { Btn } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
@@ -60,6 +61,9 @@ export default function DashboardScreen({ navigation }) {
   const [inlineChecks, setInlineChecks] = useState({ idVerified: false, vehicleVerified: false, safetyVerified: false });
   const [inlineSubmitting, setInlineSubmitting] = useState(false);
   const [driverStopIdx, setDriverStopIdx] = useState(1);
+  const [pendingStartAfterPickup, setPendingStartAfterPickup] = useState(false);
+  const [showSeekerCancelModal, setShowSeekerCancelModal] = useState(false);
+  const [cancellingTrip, setCancellingTrip] = useState(false);
   const [tripRole,   setTripRole]   = useState('driver'); // 'driver' | 'rider'
   const [loading,    setLoading]    = useState(false);
 
@@ -358,7 +362,8 @@ export default function DashboardScreen({ navigation }) {
   const TOUR_STEPS = ONBOARDING_STEPS;
   const [refreshing, setRefreshing] = useState(false);
 
-    useEffect(() => {
+  useEffect(() => {
+    setPendingStartAfterPickup(false);
     if (activeTrip?._id || activeTrip?.id) {
       const rId = activeTrip._id || activeTrip.id;
       AsyncStorage.getItem(`@ride_stop_idx_${rId}`).then(val => {
@@ -552,6 +557,10 @@ export default function DashboardScreen({ navigation }) {
   const handleCancelTrip = () => {
     if (!activeTrip) return;
     const isDriver = tripRole === 'driver';
+    if (!isDriver && activeBookingId) {
+      setShowSeekerCancelModal(true);
+      return;
+    }
     RNAlert.alert(
       isDriver ? '❌ Cancel Ride' : '❌ Cancel Booking',
       isDriver
@@ -565,15 +574,7 @@ export default function DashboardScreen({ navigation }) {
           onPress: async () => {
             try {
               const rId = activeTrip._id || activeTrip.id;
-              if (isDriver) {
-                await api.cancelRide(rId, 'Cancelled by driver');
-              } else {
-                if (activeBookingId) {
-                  await api.cancelBooking(activeBookingId);
-                } else {
-                  await api.cancelRide(rId, 'Cancelled by seeker');
-                }
-              }
+              await api.cancelRide(rId, isDriver ? 'Cancelled by driver' : 'Cancelled by seeker');
               setActiveTrip(null);
               RNAlert.alert('Cancelled', isDriver ? 'Ride cancelled successfully.' : 'Booking cancelled successfully.');
             } catch (err) {
@@ -583,6 +584,22 @@ export default function DashboardScreen({ navigation }) {
         }
       ]
     );
+  };
+
+  const confirmSeekerTripCancel = async (finalReason) => {
+    if (!activeBookingId) return;
+    setCancellingTrip(true);
+    try {
+      await api.cancelBooking(activeBookingId, finalReason);
+      setShowSeekerCancelModal(false);
+      setActiveTrip(null);
+      setActiveBookingId(null);
+      RNAlert.alert('Cancelled', 'Booking cancelled successfully.');
+    } catch (err) {
+      RNAlert.alert('Error', err.message || 'Failed to cancel');
+    } finally {
+      setCancellingTrip(false);
+    }
   };
 
   const handleFinishTrip = () => {
@@ -1049,12 +1066,12 @@ export default function DashboardScreen({ navigation }) {
                               Next: {curStop.type === 'pickup' ? `Pick up ${curStop.usn}` : curStop.type === 'drop' ? `Drop ${curStop.usn}` : 'Final Destination'}
                             </Text>
 
-                            {curStop.type === 'pickup' && (
+                            {curStop.type === 'pickup' && !pendingStartAfterPickup && (
                               <TouchableOpacity
                                 style={{ backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
                                 onPress={() => {
                                   advanceDriverStop(safeIdx + 1);
-                                  RNAlert.alert('Picked Up ✓', `USN ${curStop.usn} picked up. Next stop updated.`);
+                                  setPendingStartAfterPickup(true);
                                 }}
                                 activeOpacity={0.85}
                               >
@@ -1064,7 +1081,29 @@ export default function DashboardScreen({ navigation }) {
                               </TouchableOpacity>
                             )}
 
-                            {curStop.type === 'drop' && (
+                            {pendingStartAfterPickup && (
+                              <TouchableOpacity
+                                style={{ backgroundColor: colors.green, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center' }}
+                                onPress={async () => {
+                                  const rId = activeTrip._id || activeTrip.id;
+                                  try {
+                                    if (activeTrip.status !== 'in-progress') {
+                                      await api.startRide(rId);
+                                      setActiveTrip(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
+                                    }
+                                  } catch (_) {}
+                                  setPendingStartAfterPickup(false);
+                                  navigation.navigate('LiveTracking', { rideId: rId });
+                                }}
+                                activeOpacity={0.85}
+                              >
+                                <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
+                                  🚀 Start Ride
+                                </Text>
+                              </TouchableOpacity>
+                            )}
+
+                            {curStop.type === 'drop' && !pendingStartAfterPickup && (
                               <TouchableOpacity
                                 style={{ backgroundColor: '#10b981', borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
                                 onPress={() => {
@@ -1538,6 +1577,15 @@ export default function DashboardScreen({ navigation }) {
           if (rId) AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
           setActiveTrip(null);
         }}
+      />
+
+      {/* Seeker Cancellation Reason Modal */}
+      <CancelReasonModal
+        visible={showSeekerCancelModal}
+        title="Cancel Booking"
+        loading={cancellingTrip}
+        onClose={() => setShowSeekerCancelModal(false)}
+        onConfirm={confirmSeekerTripCancel}
       />
 
       {/* Floating HOGO AI Assistant Button */}

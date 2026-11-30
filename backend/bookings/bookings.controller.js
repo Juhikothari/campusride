@@ -485,26 +485,28 @@ exports.getMyBookings = async (req, res) => {
       })
       .sort({ createdAt: -1 });
 
-    // Privacy masking: Show only USN before acceptance; reveal phone & plate after acceptance; never show name
-    const sanitized = bookings.map(b => {
-      const bObj = b.toObject();
-      if (b.status !== 'accepted') {
-        if (bObj.rideId && typeof bObj.rideId === 'object') {
-          bObj.rideId.vehicleNumber = null;
-          if (bObj.rideId.providerId && typeof bObj.rideId.providerId === 'object') {
-            bObj.rideId.providerId.phone = null;
-            if (bObj.rideId.providerId.kycDocuments) {
-              bObj.rideId.providerId.kycDocuments.vehicleNumber = null;
+    // Filter out orphaned bookings whose ride document no longer exists, and apply privacy masking
+    const sanitized = bookings
+      .filter(b => b.rideId && typeof b.rideId === 'object' && b.rideId._id && (b.rideId.pickup || b.rideId.drop))
+      .map(b => {
+        const bObj = b.toObject();
+        if (b.status !== 'accepted') {
+          if (bObj.rideId && typeof bObj.rideId === 'object') {
+            bObj.rideId.vehicleNumber = null;
+            if (bObj.rideId.providerId && typeof bObj.rideId.providerId === 'object') {
+              bObj.rideId.providerId.phone = null;
+              if (bObj.rideId.providerId.kycDocuments) {
+                bObj.rideId.providerId.kycDocuments.vehicleNumber = null;
+              }
             }
           }
         }
-      }
-      // Mask provider name with USN
-      if (bObj.rideId?.providerId && typeof bObj.rideId.providerId === 'object') {
-        bObj.rideId.providerId.name = bObj.rideId.providerId.usn || 'Student Commuter';
-      }
-      return bObj;
-    });
+        // Mask provider name with USN
+        if (bObj.rideId?.providerId && typeof bObj.rideId.providerId === 'object') {
+          bObj.rideId.providerId.name = bObj.rideId.providerId.usn || 'Student Commuter';
+        }
+        return bObj;
+      });
 
     res.json(sanitized);
   } catch (error) {
@@ -620,29 +622,60 @@ exports.cancelBooking = async (req, res) => {
       }
     }
 
-    const reason = req.body?.reason || req.query?.reason || 'Seeker cancelled ride';
+    const reason = (req.body?.reason || req.query?.reason || 'Seeker cancelled ride').trim();
     booking.status = 'cancelled';
     booking.cancelReason = reason;
     booking.cancelledAt = new Date();
     await booking.save();
 
-    // Notify provider and update active trips via socket
+    const seekerUser = await User.findById(seekerId).select('usn name');
+    const seekerTag = seekerUser?.usn ? `USN ${seekerUser.usn}` : 'A buddy';
+    const providerId = booking.rideId?.providerId?._id || booking.rideId?.providerId;
+
+    // Persist notification for provider (post-save hook also dispatches push notification)
+    let savedNotif = null;
+    if (providerId) {
+      savedNotif = await Notification.create({
+        userId: providerId,
+        userType: 'provider',
+        type: 'BOOKING_CANCELLED',
+        title: '❌ Booking Cancelled by Buddy',
+        body: `${seekerTag} cancelled their booking (${reason}).`,
+        priority: 'high',
+        data: {
+          screen: 'ProviderBookings',
+          bookingId: String(booking._id),
+          rideId: String(rideIdVal || ''),
+          reason,
+        },
+      }).catch(() => null);
+    }
+
+    // Notify provider (both user- and provider- rooms) & active ride room via Socket.IO
     const io = req.app.get('io');
     if (io) {
       const cancelPayload = {
         bookingId: booking._id,
         rideId: rideIdVal,
         seekerId: seekerId,
-        recipientId: String(booking.rideId?.providerId || ''),
-        seekerName: req.user.name || 'A seeker',
+        recipientId: String(providerId || ''),
+        seekerName: seekerTag,
+        reason,
       };
-      if (booking.rideId?.providerId) {
-        io.to(`user-${booking.rideId.providerId}`).emit('booking-cancelled', cancelPayload);
+      if (providerId) {
+        io.to(`user-${providerId}`).emit('booking-cancelled', cancelPayload);
+        io.to(`provider-${providerId}`).emit('booking-cancelled', cancelPayload);
+        io.to(`user-${providerId}`).emit('active-trip-changed', { rideId: rideIdVal, bookingId: booking._id });
+        io.to(`provider-${providerId}`).emit('active-trip-changed', { rideId: rideIdVal, bookingId: booking._id });
+        if (savedNotif) {
+          io.to(`user-${providerId}`).emit('new-notification', savedNotif);
+          io.to(`provider-${providerId}`).emit('new-notification', savedNotif);
+        }
       }
       io.to(`user-${seekerId}`).emit('booking-cancelled', cancelPayload);
       if (rideIdVal) {
         io.to(`ride-${rideIdVal}`).emit('booking-cancelled', cancelPayload);
-        io.to(`ride-${rideIdVal}`).emit('active-trip-changed', { rideId: rideIdVal });
+        io.to(`ride-${rideIdVal}`).emit('active-trip-changed', { rideId: rideIdVal, bookingId: booking._id });
       }
     }
 

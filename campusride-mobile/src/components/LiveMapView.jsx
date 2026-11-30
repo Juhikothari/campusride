@@ -53,6 +53,7 @@ export default function LiveMapView({
   extraDrops = [],
   pinLocation,
   pinDraggable = false,
+  dropBadgeLabel,
   onPinDragStart,
   onPinDrag,
   onPinDragEnd,
@@ -517,7 +518,7 @@ export default function LiveMapView({
           <Marker id="marker-drop" lngLat={dropLngLat} anchor="bottom">
             <View style={styles.markerWrapper}>
               <View style={[styles.badge, styles.badgeDrop]}>
-                <Text style={styles.badgeText}>🏁 DROP</Text>
+                <Text style={styles.badgeText}>🏁 {dropBadgeLabel || (extraDropPoints.length > 0 ? 'DESTINATION' : 'DROP')}</Text>
               </View>
               <View style={[styles.arrow, { borderTopColor: '#dc2626' }]} />
             </View>

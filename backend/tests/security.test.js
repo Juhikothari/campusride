@@ -6,6 +6,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { io: ClientIo } = require('socket.io-client');
@@ -65,14 +66,17 @@ before(async () => {
   const seedSuspended = 'seed_suspended_' + timestamp;
   const seedBlocked = 'seed_blocked_' + timestamp;
 
-  // Prepare durable private KYC test file
-  const sampleDocName = 'test_sample.png';
+  // Prepare durable private KYC test files with matching KycDocument registry records
+  const sampleIdCardName = `test_sample_id_${timestamp}.png`;
+  const sampleSelfieName = `test_sample_selfie_${timestamp}.png`;
   const kycStorageDir = process.env.KYC_STORAGE_DIR || path.join(__dirname, '..', 'uploads', 'kyc_private');
   if (!fs.existsSync(kycStorageDir)) {
     fs.mkdirSync(kycStorageDir, { recursive: true });
   }
   const samplePngBuffer = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
-  fs.writeFileSync(path.join(kycStorageDir, sampleDocName), samplePngBuffer);
+  const sampleSha256 = crypto.createHash('sha256').update(samplePngBuffer).digest('hex');
+  fs.writeFileSync(path.join(kycStorageDir, sampleIdCardName), samplePngBuffer);
+  fs.writeFileSync(path.join(kycStorageDir, sampleSelfieName), samplePngBuffer);
 
   // 1. Normal User 1 (Provider of test ride)
   normalUser1 = await User.create({
@@ -85,10 +89,37 @@ before(async () => {
     currentSessionSeed: seed1,
     kycStatus: 'approved',
     kycDocuments: {
-      collegeIdCard: `private://kyc_private/${sampleDocName}`,
-      selfie: `private://kyc_private/${sampleDocName}`
+      collegeIdCard: `private://kyc_private/${sampleIdCardName}`,
+      selfie: `private://kyc_private/${sampleSelfieName}`
     }
   });
+
+  await KycDocument.create([
+    {
+      docId: crypto.randomUUID(),
+      docType: 'collegeIdCard',
+      storedRef: `private://kyc_private/${sampleIdCardName}`,
+      filename: sampleIdCardName,
+      sha256: sampleSha256,
+      mime: 'image/png',
+      size: samplePngBuffer.length,
+      ownerId: normalUser1._id,
+      status: 'attached',
+      attachedAt: new Date()
+    },
+    {
+      docId: crypto.randomUUID(),
+      docType: 'selfie',
+      storedRef: `private://kyc_private/${sampleSelfieName}`,
+      filename: sampleSelfieName,
+      sha256: sampleSha256,
+      mime: 'image/png',
+      size: samplePngBuffer.length,
+      ownerId: normalUser1._id,
+      status: 'attached',
+      attachedAt: new Date()
+    }
+  ]);
 
   // 2. Normal User 2 (Seeker, not part of test ride)
   normalUser2 = await User.create({
@@ -2206,4 +2237,226 @@ test('FINAL GATE (Signed KYC Version Binding): Verifies docId + sha256 binding, 
   await KycDocument.deleteMany({ ownerId: { $in: [ownerId, null] }, docId: { $in: [decodedV1.docId, v2DocRecord.docId] } });
   await KycDocument.deleteMany({ storedRef: { $in: [updatedOwner.kycDocuments.selfie, v2Ref] } });
   await User.deleteOne({ _id: ownerId });
+});
+
+test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRef, and disk SHA-256 on ALL reads (Bearer & Signed)', async () => {
+  const bcrypt = require('bcryptjs');
+  const kycStorageDir = process.env.KYC_STORAGE_DIR || path.join(__dirname, '..', 'uploads', 'kyc_private');
+  const pngA = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
+  const pngCorrupt = Buffer.from('89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
+  const shaA = crypto.createHash('sha256').update(pngA).digest('hex');
+
+  const seed = 'fail_closed_seed_' + Date.now();
+  const passwordHash = await bcrypt.hash('TestPass123!', 4);
+  const ts = Date.now();
+  const idFilename = `failclosed_id_${ts}.png`;
+  const idRef = `private://kyc_private/${idFilename}`;
+  const idDiskPath = path.join(kycStorageDir, idFilename);
+  fs.writeFileSync(idDiskPath, pngA);
+
+  const ownerUser = await User.create({
+    name: 'FailClosed Owner',
+    email: `failclosed_${ts}@rnsit.ac.in`,
+    phone: '9911223344',
+    password: passwordHash,
+    role: 'provider',
+    college: 'RNS Institute of Technology',
+    currentSessionSeed: seed,
+    kycStatus: 'pending',
+    kycDocuments: { collegeIdCard: idRef }
+  });
+  const ownerId = ownerUser._id.toString();
+  const ownerToken = jwt.sign(
+    { userId: ownerId, email: ownerUser.email, role: ownerUser.role, sessionSeed: seed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  let registryDoc = await KycDocument.create({
+    docId: crypto.randomUUID(),
+    docType: 'collegeIdCard',
+    storedRef: idRef,
+    filename: idFilename,
+    sha256: shaA,
+    mime: 'image/png',
+    size: pngA.length,
+    ownerId: ownerUser._id,
+    status: 'attached',
+    attachedAt: new Date()
+  });
+
+  // 1 & 2. Valid owner & admin Bearer access succeeds
+  const validOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(validOwnerRes.status, 200);
+  const validAdminRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${tokenAdmin}` }
+  });
+  assert.equal(validAdminRes.status, 200);
+
+  // Issue valid signed URL while record is intact
+  const signPayload = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard/signed-url`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  }).then(r => r.json());
+  assert.ok(signPayload.signedUrl);
+
+  // 3. Corrupted disk file (hash mismatch) rejects owner Bearer, admin Bearer, and signed URL
+  fs.writeFileSync(idDiskPath, pngCorrupt);
+  const corruptOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(corruptOwnerRes.status, 403);
+  assert.equal((await corruptOwnerRes.json()).code, 'DOCUMENT_HASH_MISMATCH');
+
+  const corruptAdminRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${tokenAdmin}` }
+  });
+  assert.equal(corruptAdminRes.status, 403);
+  assert.equal((await corruptAdminRes.json()).code, 'DOCUMENT_HASH_MISMATCH');
+
+  const corruptSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
+  assert.equal(corruptSignedRes.status, 403);
+  assert.equal((await corruptSignedRes.json()).code, 'DOCUMENT_HASH_MISMATCH');
+  fs.writeFileSync(idDiskPath, pngA); // Restore valid bytes
+
+  // 4. Mismatched storedRef (registry no longer points to fileRef) rejects Bearer & signed access
+  await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { storedRef: `private://kyc_private/other_${ts}.png` } });
+  const refMismatchBearer = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(refMismatchBearer.status, 403);
+  assert.equal((await refMismatchBearer.json()).code, 'DOCUMENT_REGISTRY_MISSING');
+
+  const refMismatchSigned = await fetch(`${baseUrl}${signPayload.signedUrl}`);
+  assert.equal(refMismatchSigned.status, 403);
+  assert.equal((await refMismatchSigned.json()).code, 'DOCUMENT_REGISTRY_MISSING');
+  await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { storedRef: idRef } });
+
+  // 5. Inactive document status (staging / replaced) rejects Bearer & signed access
+  await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { status: 'staging' } });
+  const stagingOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(stagingOwnerRes.status, 403);
+  assert.equal((await stagingOwnerRes.json()).code, 'DOCUMENT_VERSION_INACTIVE');
+
+  const stagingSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
+  assert.equal(stagingSignedRes.status, 403);
+  assert.equal((await stagingSignedRes.json()).code, 'DOCUMENT_VERSION_INACTIVE');
+
+  // 6. Deleted status rejects with 404 for Bearer & signed access
+  await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { status: 'deleted' } });
+  const deletedOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(deletedOwnerRes.status, 404);
+  const deletedSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
+  assert.equal(deletedSignedRes.status, 404);
+
+  // 7, 8, 9. Missing KycDocument registry record rejects owner Bearer, admin Bearer, and signed URL
+  await KycDocument.deleteOne({ _id: registryDoc._id });
+  const missingOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` }
+  });
+  assert.equal(missingOwnerRes.status, 403);
+  assert.equal((await missingOwnerRes.json()).code, 'DOCUMENT_REGISTRY_MISSING');
+
+  const missingAdminRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${tokenAdmin}` }
+  });
+  assert.equal(missingAdminRes.status, 403);
+  assert.equal((await missingAdminRes.json()).code, 'DOCUMENT_REGISTRY_MISSING');
+
+  const missingSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
+  assert.equal(missingSignedRes.status, 403);
+  assert.equal((await missingSignedRes.json()).code, 'DOCUMENT_REGISTRY_MISSING');
+
+  // 10. Cleanup
+  if (fs.existsSync(idDiskPath)) fs.unlinkSync(idDiskPath);
+  await User.deleteOne({ _id: ownerUser._id });
+});
+
+test('BOOKINGS SYNC: getMyBookings omits orphaned empty bookings and cancelBooking persists provider Notification with reason', async () => {
+  const Notification = require('../notifications/notifications.model');
+
+  // Create orphaned booking pointing to non-existent ride
+  const fakeRideId = new mongoose.Types.ObjectId();
+  const orphanBooking = await Booking.create({
+    rideId: fakeRideId,
+    seekerId: normalUser2._id,
+    seats: 1,
+    status: 'pending',
+    totalCost: 25,
+  });
+
+  // Create valid active booking on testRide for normalUser2
+  const validBooking = await Booking.create({
+    rideId: testRide._id,
+    seekerId: normalUser2._id,
+    seats: 1,
+    status: 'accepted',
+    totalCost: 35,
+  });
+
+  // 1. GET /api/booking/my must exclude orphan booking lacking valid ride
+  const myRes = await fetch(`${baseUrl}/api/booking/my`, {
+    headers: { Authorization: `Bearer ${tokenUser2}` },
+  });
+  assert.equal(myRes.status, 200);
+  const myList = await myRes.json();
+  assert.equal(myList.some(b => String(b._id) === String(orphanBooking._id)), false);
+  assert.equal(myList.some(b => String(b._id) === String(validBooking._id)), true);
+
+  // 2. Seeker cancels booking with reason -> provider receives BOOKING_CANCELLED notification
+  const cancelRes = await fetch(`${baseUrl}/api/booking/${validBooking._id}/cancel`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tokenUser2}`,
+    },
+    body: JSON.stringify({ reason: 'Rider Delay' }),
+  });
+  assert.equal(cancelRes.status, 200);
+  const cancelJson = await cancelRes.json();
+  assert.equal(cancelJson.booking.status, 'cancelled');
+  assert.equal(cancelJson.booking.cancelReason, 'Rider Delay');
+
+  const notif = await Notification.findOne({
+    userId: normalUser1._id,
+    type: 'BOOKING_CANCELLED',
+    'data.bookingId': String(validBooking._id),
+  });
+  assert.ok(notif, 'Provider notification must be persisted when seeker cancels');
+  assert.match(notif.body, /Rider Delay/);
+
+  await Booking.deleteMany({ _id: { $in: [orphanBooking._id, validBooking._id] } });
+  if (notif) await Notification.deleteOne({ _id: notif._id });
+});
+
+test('LOCATION PROXIES: Validates geocode, places, distance-matrix & snap-to-road bounds and preserves safe fallback', async () => {
+  // Missing auth -> 401
+  const unauthMatrix = await fetch(`${baseUrl}/api/location/distance-matrix?origins=12.9,77.5&destinations=12.95,77.55`);
+  assert.equal(unauthMatrix.status, 401);
+
+  // Invalid coords -> 400
+  const badMatrix = await fetch(`${baseUrl}/api/location/distance-matrix?origins=999,77.5&destinations=12.95,77.55`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(badMatrix.status, 400);
+
+  const badSnap = await fetch(`${baseUrl}/api/location/snap-to-road?points=12.9,77.5`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(badSnap.status, 400);
+
+  // Valid matrix request falls back to explicitly-attributed haversine estimate when Ola key is absent
+  const matrixRes = await fetch(`${baseUrl}/api/location/distance-matrix?origins=12.902,77.518&destinations=12.936,77.527`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(matrixRes.status, 200);
+  const matrixJson = await matrixRes.json();
+  assert.ok(Array.isArray(matrixJson.rows) && matrixJson.rows.length === 1);
+  assert.ok(matrixJson.rows[0][0].distanceKm > 0);
+  assert.equal(matrixJson.provider, 'haversine-matrix-estimate');
 });

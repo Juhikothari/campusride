@@ -15,7 +15,6 @@ import * as api from '../services/api';
 const SUGGESTIONS = [
   '🚗 How do I post or schedule a ride?',
   '🛡️ What documents are needed for KYC?',
-  '💰 How are fares & payments handled?',
   '📍 Check my active ride or bookings',
   '👩 How do women-only rides work?',
   '🆘 How does SOS safety work?',

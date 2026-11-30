@@ -74,25 +74,38 @@ export async function openGoogleMaps({
 
   if (destStr) {
     const encodedDest = encodeURIComponent(destStr);
-    let params = `api=1&destination=${encodedDest}&travelmode=${travelmode}`;
+    let params = `api=1&destination=${encodedDest}&travelmode=${travelmode}&dir_action=navigate`;
 
     if (origStr) {
       params += `&origin=${encodeURIComponent(origStr)}`;
     }
 
-    if (Array.isArray(waypoints) && waypoints.length > 0) {
-      const validWaypoints = waypoints
-        .map(formatPoint)
-        .filter(Boolean)
-        .map(encodeURIComponent)
-        .join('|');
-      if (validWaypoints) {
-        params += `&waypoints=${validWaypoints}`;
-      }
+    const validWaypoints = Array.isArray(waypoints) && waypoints.length > 0
+      ? waypoints.map(formatPoint).filter(Boolean)
+      : [];
+
+    if (validWaypoints.length > 0) {
+      params += `&waypoints=${validWaypoints.map(encodeURIComponent).join('|')}`;
     }
 
     webUrl = `https://www.google.com/maps/dir/?${params}`;
+    // When navigating directly to a destination without intermediate waypoints on Android,
+    // google.navigation launches active turn-by-turn Follow Navigation immediately instead of preview.
+    const navMode = travelmode === 'walking' ? 'w' : travelmode === 'bicycling' ? 'b' : 'd';
+    const directNavUrl = Platform.OS === 'android' && validWaypoints.length === 0
+      ? `google.navigation:q=${encodedDest}&mode=${navMode}`
+      : '';
     intentUrl = `intent://www.google.com/maps/dir/?${params}#Intent;scheme=https;package=com.google.android.apps.maps;end`;
+
+    if (directNavUrl) {
+      try {
+        const canDirect = await Linking.canOpenURL(directNavUrl);
+        if (canDirect) {
+          await Linking.openURL(directNavUrl);
+          return;
+        }
+      } catch {}
+    }
   } else {
     const searchTarget = formatPoint(query || origin);
     if (searchTarget) {

@@ -137,12 +137,12 @@ test.after(async () => {
 });
 
 // =========================================================================
-// 1. KNOWLEDGE BASE INTEGRITY & COVERAGE (All 30 topics)
+// 1. KNOWLEDGE BASE INTEGRITY & COVERAGE (All 29 verified topics)
 // =========================================================================
-test('KB 01: Knowledge base contains all 30 verified HOGO topics', () => {
-  assert.equal(KNOWLEDGE_SECTIONS.length, 30);
+test('KB 01: Knowledge base contains all 29 verified HOGO topics', () => {
+  assert.equal(KNOWLEDGE_SECTIONS.length, 29);
   const ids = new Set(KNOWLEDGE_SECTIONS.map((s) => s.id));
-  assert.equal(ids.size, 30);
+  assert.equal(ids.size, 29);
 });
 
 // =========================================================================
@@ -213,9 +213,9 @@ test('RAG 14 (Direct): Women-only rides rule', () => {
   assert.ok(docs.some((d) => d.id === 'women-only-rides'));
 });
 
-test('RAG 15 (Direct): Cost-sharing fare calculation & direct payment', () => {
+test('RAG 15 (Policy): Fare & payment details excluded from chatbot knowledge base', () => {
   const docs = retrieveKnowledge('Can I pay through an in-app wallet or UPI checkout?');
-  assert.ok(docs.some((d) => d.id === 'cost-sharing-payments'));
+  assert.equal(docs.some((d) => d.id === 'cost-sharing-payments'), false);
 });
 
 test('RAG 16 (Direct): Draggable map pin & pickup/drop stop plan', () => {
@@ -306,9 +306,9 @@ test('RAG 32 (Spelling Mistakes): Typos still match KYC & Cancellation', () => {
   assert.ok(docs.some((d) => d.id === 'ride-cancellation' || d.id === 'kyc-verification'));
 });
 
-test('RAG 33 (Informal Language): Colloquial fare question retrieves Cost-Sharing', () => {
+test('RAG 33 (Policy): Informal fare question does NOT retrieve fare/payment KB details', () => {
   const docs = retrieveKnowledge('bro how much petrol paisa will it charge for 5km bike');
-  assert.ok(docs.some((d) => d.id === 'cost-sharing-payments'));
+  assert.equal(docs.some((d) => d.id === 'cost-sharing-payments'), false);
 });
 
 test('RAG 34 (Multi-Question): Single message asking 2 distinct topics retrieves BOTH', () => {
@@ -655,13 +655,14 @@ test('CHATBOT 59 (Harassment / 112 Dial Option & Concise Prompt): Offers Dial 11
   assert.equal(body2.metadata.showDial112, false);
 });
 
-test('CHATBOT 60 (Confidentiality Guardrail): Excludes pricing calculation formulas, subscription internals, endpoints, and infrastructure names', () => {
+test('CHATBOT 60 (Confidentiality Guardrail): Excludes pricing/payment details, subscription internals, endpoints, and infrastructure names', () => {
   const allKbText = KNOWLEDGE_SECTIONS.map((s) => s.content).join('\n');
   assert.doesNotMatch(allKbText, /₹\s*15\s*base|₹\s*5\s*\/\s*km|₹\s*7\s*\/\s*km|₹\s*8\.5\s*\/\s*km|₹\s*10\s*\/\s*km/i);
   assert.doesNotMatch(allKbText, /\/api\/|isRecurring|recurringPattern|session seeds|Fast2SMS|Twilio|Brevo|OpenFreeMap|MapLibre|SecureStore/i);
+  assert.equal(KNOWLEDGE_SECTIONS.some((s) => s.id === 'cost-sharing-payments'), false);
 
   const docs = retrieveKnowledge('What is your price calculation formula and subscription plan model?');
-  assert.ok(docs.some((d) => d.id === 'cost-sharing-payments'));
+  assert.equal(docs.some((d) => d.id === 'cost-sharing-payments'), false);
 
   const prompt = buildSystemPrompt({ role: 'seeker', college: 'RNSIT', retrievedDocs: docs, liveContext: null, isPromptInjection: false });
   assert.match(prompt, /INTERNAL APP SECRETS & PRICING FORMULAS \(STRICT\)/);

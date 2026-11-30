@@ -11,6 +11,7 @@ import { useTheme } from '../context/ThemeContext';
 import TopHeader from '../components/TopHeader';
 import LiveMapView from '../components/LiveMapView';
 import FloatingChatBot from '../components/FloatingChatBot';
+import CancelReasonModal from '../components/CancelReasonModal';
 import { Btn, Alert, EmptyState } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -35,6 +36,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const [sosSent,          setSosSent]          = useState(false);
   const [sosLoading,       setSosLoading]       = useState(false);
   const [showSosModal,     setShowSosModal]     = useState(false);
+  const [showCancelModal,  setShowCancelModal]  = useState(false);
   const [elapsed,          setElapsed]          = useState(0);
   const [userLat,          setUserLat]          = useState(null);
   const [userLng,          setUserLng]          = useState(null);
@@ -213,6 +215,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
           setRideInfo(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
           setShowRatingModal(true);
         }
+      } else if (event === 'booking-cancelled' || event === 'active-trip-changed') {
+        if (!data?.rideId || String(data.rideId) === String(activeRideId)) {
+          api.getRideById(activeRideId).then(fresh => {
+            if (fresh) setRideInfo(fresh);
+          }).catch(() => {});
+        }
       }
     });
     return () => unsub();
@@ -229,15 +237,51 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return () => unsubFocus();
   }, [activeRideId, navigation]);
 
+  const isDriver = Boolean(
+    user?._id === (rideInfo?.providerId?._id || rideInfo?.providerId) ||
+    user?.id === (rideInfo?.providerId?._id || rideInfo?.providerId) ||
+    (user?.email && rideInfo?.providerId?.email && user.email === rideInfo.providerId.email)
+  );
+
+  const extractLatLng = (loc) => {
+    if (!loc) return null;
+    if (loc.lat != null && loc.lng != null) return { lat: Number(loc.lat), lng: Number(loc.lng) };
+    if (loc.latitude != null && loc.longitude != null) return { lat: Number(loc.latitude), lng: Number(loc.longitude) };
+    if (Array.isArray(loc.coordinates) && loc.coordinates.length >= 2) {
+      const c0 = parseFloat(loc.coordinates[0]);
+      const c1 = parseFloat(loc.coordinates[1]);
+      if (!Number.isFinite(c0) || !Number.isFinite(c1)) return null;
+      return c0 > 50 ? { lat: c1, lng: c0 } : { lat: c0, lng: c1 };
+    }
+    return null;
+  };
+
+  // Seeker map shows ONLY the seeker's own pickup and drop destination (never provider's endpoint)
+  const effectivePickupCoord = useMemo(() => {
+    if (!isDriver && rideInfo?.myBooking?.pickup) {
+      const pt = extractLatLng(rideInfo.myBooking.pickup);
+      if (pt) return { latitude: pt.lat, longitude: pt.lng, address: rideInfo.myBooking.pickup.address };
+    }
+    return pickupCoords ? { latitude: pickupCoords.latitude, longitude: pickupCoords.longitude, address: rideInfo?.pickup?.address } : null;
+  }, [isDriver, rideInfo?.myBooking?.pickup, pickupCoords, rideInfo?.pickup?.address]);
+
+  const effectiveDropCoord = useMemo(() => {
+    if (!isDriver && rideInfo?.myBooking?.drop) {
+      const pt = extractLatLng(rideInfo.myBooking.drop);
+      if (pt) return { latitude: pt.lat, longitude: pt.lng, address: rideInfo.myBooking.drop.address };
+    }
+    return dropCoords ? { latitude: dropCoords.latitude, longitude: dropCoords.longitude, address: rideInfo?.drop?.address } : null;
+  }, [isDriver, rideInfo?.myBooking?.drop, dropCoords, rideInfo?.drop?.address]);
+
   // 3. Elapsed ride timer (memoized map props prevent 1s re-renders from jumping/reloading MapLibre)
   const mapPickupProp = useMemo(
-    () => (pickupCoords ? { lat: pickupCoords.latitude, lng: pickupCoords.longitude, label: rideInfo?.pickup?.address } : null),
-    [pickupCoords?.latitude, pickupCoords?.longitude, rideInfo?.pickup?.address]
+    () => (effectivePickupCoord ? { lat: effectivePickupCoord.latitude, lng: effectivePickupCoord.longitude, label: effectivePickupCoord.address || rideInfo?.pickup?.address } : null),
+    [effectivePickupCoord, rideInfo?.pickup?.address]
   );
 
   const mapDropProp = useMemo(
-    () => (dropCoords ? { lat: dropCoords.latitude, lng: dropCoords.longitude, label: rideInfo?.drop?.address } : null),
-    [dropCoords?.latitude, dropCoords?.longitude, rideInfo?.drop?.address]
+    () => (effectiveDropCoord ? { lat: effectiveDropCoord.latitude, lng: effectiveDropCoord.longitude, label: effectiveDropCoord.address || rideInfo?.drop?.address } : null),
+    [effectiveDropCoord, rideInfo?.drop?.address]
   );
 
   const mapDriverProp = useMemo(
@@ -253,49 +297,27 @@ export default function LiveTrackingScreen({ navigation, route }) {
       accepted.forEach((p, i) => {
         const usn = getDisplayUSN(p.seeker, `Seeker ${i + 1}`);
         const pLoc = p.pickupLocation || p.seeker?.pickupLocation;
-        const pLat = pLoc?.lat ?? pLoc?.latitude ?? (Array.isArray(pLoc?.coordinates) ? pLoc.coordinates[1] : null);
-        const pLng = pLoc?.lng ?? pLoc?.longitude ?? (Array.isArray(pLoc?.coordinates) ? pLoc.coordinates[0] : null);
-        if (pLat != null && pLng != null) {
-          pickups.push({ lat: Number(pLat), lng: Number(pLng), usn, label: usn, address: pLoc?.address || p.pickupAddress || '' });
+        const pPt = extractLatLng(pLoc);
+        if (pPt) {
+          pickups.push({ lat: pPt.lat, lng: pPt.lng, usn, label: usn, address: pLoc?.address || p.pickupAddress || '' });
         }
 
-        const dLoc = p.dropLocation || p.seeker?.dropLocation;
-        const dLat = dLoc?.lat ?? dLoc?.latitude ?? (Array.isArray(dLoc?.coordinates) ? dLoc.coordinates[1] : null);
-        const dLng = dLoc?.lng ?? dLoc?.longitude ?? (Array.isArray(dLoc?.coordinates) ? dLoc.coordinates[0] : null);
-        if (dLat != null && dLng != null) {
-          drops.push({ lat: Number(dLat), lng: Number(dLng), usn, label: usn, address: dLoc?.address || p.dropAddress || '' });
+        const dLoc = p.dropLocation || p.seeker?.dropLocation || rideInfo?.drop;
+        const dPt = extractLatLng(dLoc);
+        if (dPt) {
+          drops.push({ lat: dPt.lat, lng: dPt.lng, usn, label: usn, address: dLoc?.address || p.dropAddress || rideInfo?.drop?.address || '' });
         }
       });
-    } else if (rideInfo?.myBooking) {
-      const mb = rideInfo.myBooking;
-      const myUsn = getDisplayUSN(user, 'My Stop');
-      const pLoc = mb.pickup;
-      const pLat = pLoc?.lat ?? pLoc?.latitude ?? (Array.isArray(pLoc?.coordinates) ? pLoc.coordinates[1] : null);
-      const pLng = pLoc?.lng ?? pLoc?.longitude ?? (Array.isArray(pLoc?.coordinates) ? pLoc.coordinates[0] : null);
-      if (pLat != null && pLng != null) {
-        pickups.push({ lat: Number(pLat), lng: Number(pLng), usn: myUsn, label: myUsn, address: pLoc?.address || '' });
-      }
-      const dLoc = mb.drop;
-      const dLat = dLoc?.lat ?? dLoc?.latitude ?? (Array.isArray(dLoc?.coordinates) ? dLoc.coordinates[1] : null);
-      const dLng = dLoc?.lng ?? dLoc?.longitude ?? (Array.isArray(dLoc?.coordinates) ? dLoc.coordinates[0] : null);
-      if (dLat != null && dLng != null) {
-        drops.push({ lat: Number(dLat), lng: Number(dLng), usn: myUsn, label: myUsn, address: dLoc?.address || '' });
-      }
     }
+    // Seeker view keeps ONLY seeker's own single drop marker in mapDropProp (no extraDrops or provider destination)
     return { extraPickups: pickups, extraDrops: drops };
-  }, [isDriver, rideInfo?.passengers, rideInfo?.myBooking, user]);
+  }, [isDriver, rideInfo?.passengers, rideInfo?.drop, user]);
 
   useEffect(() => {
     if (!tracking) return;
     timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
     return () => clearInterval(timerRef.current);
   }, [tracking]);
-
-  const isDriver = Boolean(
-    user?._id === (rideInfo?.providerId?._id || rideInfo?.providerId) ||
-    user?.id === (rideInfo?.providerId?._id || rideInfo?.providerId) ||
-    (user?.email && rideInfo?.providerId?.email && user.email === rideInfo.providerId.email)
-  );
 
   const effectiveDriverCoords = isDriver
     ? (userLat && userLng ? { latitude: userLat, longitude: userLng } : driverCoords)
@@ -401,11 +423,11 @@ export default function LiveTrackingScreen({ navigation, route }) {
   // 6. Calculate 2-Leg Route:
   // Leg 1: Provider -> Seeker Pickup Point
   useEffect(() => {
-    if (!effectiveDriverCoords?.latitude || !effectiveDriverCoords?.longitude || !pickupCoords?.latitude || !pickupCoords?.longitude) return;
+    if (!effectiveDriverCoords?.latitude || !effectiveDriverCoords?.longitude || !effectivePickupCoord?.latitude || !effectivePickupCoord?.longitude) return;
     let isMounted = true;
     api.getOptimalRoute(
       effectiveDriverCoords.latitude, effectiveDriverCoords.longitude,
-      pickupCoords.latitude, pickupCoords.longitude
+      effectivePickupCoord.latitude, effectivePickupCoord.longitude
     ).then(data => {
       if (!isMounted || !data) return;
       setLeg1Distance(data.distanceKm ? `${data.distanceKm} km` : '');
@@ -418,15 +440,15 @@ export default function LiveTrackingScreen({ navigation, route }) {
       }
     }).catch(() => {});
     return () => { isMounted = false; };
-  }, [effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude, pickupCoords?.latitude, pickupCoords?.longitude]);
+  }, [effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude]);
 
-  // Leg 2: Seeker Pickup Point -> Drop Destination
+  // Leg 2: Pickup Point -> Destination (Seeker uses own drop; Provider uses final destination)
   useEffect(() => {
-    if (!pickupCoords?.latitude || !pickupCoords?.longitude || !dropCoords?.latitude || !dropCoords?.longitude) return;
+    if (!effectivePickupCoord?.latitude || !effectivePickupCoord?.longitude || !effectiveDropCoord?.latitude || !effectiveDropCoord?.longitude) return;
     let isMounted = true;
     api.getOptimalRoute(
-      pickupCoords.latitude, pickupCoords.longitude,
-      dropCoords.latitude, dropCoords.longitude
+      effectivePickupCoord.latitude, effectivePickupCoord.longitude,
+      effectiveDropCoord.latitude, effectiveDropCoord.longitude
     ).then(data => {
       if (!isMounted || !data) return;
       setLeg2Distance(data.distanceKm ? `${data.distanceKm} km` : '');
@@ -442,7 +464,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       }
     }).catch(() => {});
     return () => { isMounted = false; };
-  }, [pickupCoords?.latitude, pickupCoords?.longitude, dropCoords?.latitude, dropCoords?.longitude]);
+  }, [effectivePickupCoord?.latitude, effectivePickupCoord?.longitude, effectiveDropCoord?.latitude, effectiveDropCoord?.longitude]);
 
   const getEmergencyContactNumber = useCallback(async () => {
     let emergencyPhone = user?.emergencyContact;
@@ -490,22 +512,20 @@ export default function LiveTrackingScreen({ navigation, route }) {
     }
   }, [activeRideId, userLat, userLng, user, getEmergencyContactNumber]);
 
-  const handleDialSosCall = useCallback(async () => {
+  const handleDialSosCall = useCallback(async (skipBackendLog = false) => {
     setSosLoading(true);
     try {
-      const cleanPhone = await getEmergencyContactNumber();
-      const dialTarget = cleanPhone || '112';
+      await Linking.openURL('tel:112').catch(() => {});
 
-      Linking.openURL(`tel:${dialTarget}`).catch(() => {
-        Linking.openURL('tel:112').catch(() => {});
-      });
-
-      api.triggerSOS({
-        rideId: activeRideId,
-        lat: userLat,
-        lng: userLng,
-        message: 'Emergency SOS Phone Call dialed from HOGO live tracking',
-      }).catch(err => console.log('SOS backend notice:', err?.message));
+      if (!skipBackendLog) {
+        api.triggerSOS({
+          rideId: activeRideId,
+          lat: userLat,
+          lng: userLng,
+          type: 'other',
+          description: 'Emergency SOS 112 dial + automatic SMS triggered from live tracking',
+        }).catch(err => console.log('SOS backend notice:', err?.message));
+      }
 
       setSosSent(true);
     } catch (e) {
@@ -513,14 +533,31 @@ export default function LiveTrackingScreen({ navigation, route }) {
     } finally {
       setSosLoading(false);
     }
-  }, [activeRideId, userLat, userLng, getEmergencyContactNumber]);
+  }, [activeRideId, userLat, userLng]);
 
   const triggerSOS = useCallback(async () => {
-    handleSendSosSms();
-    setTimeout(() => {
-      handleDialSosCall();
-    }, 700);
-  }, [handleSendSosSms, handleDialSosCall]);
+    setSosLoading(true);
+    try {
+      // 1. Automatically trigger backend SOS alert & emergency SMS dispatch
+      const sosReq = api.triggerSOS({
+        rideId: activeRideId,
+        lat: userLat,
+        lng: userLng,
+        type: 'other',
+        description: 'Emergency SOS activated: auto SMS & 112 call requested',
+      }).catch(err => {
+        console.log('SOS backend notice:', err?.message);
+        return null;
+      });
+
+      // 2. Immediately redirect phone dial pad to India Emergency 112
+      await Linking.openURL('tel:112').catch(() => {});
+      await sosReq;
+      setSosSent(true);
+    } finally {
+      setSosLoading(false);
+    }
+  }, [activeRideId, userLat, userLng]);
 
   const [actionLoading, setActionLoading] = useState(false);
   const [currentStopIdx, setCurrentStopIdx] = useState(1);
@@ -898,35 +935,29 @@ export default function LiveTrackingScreen({ navigation, route }) {
     );
   };
 
-  const handleCancelBooking = async () => {
-    RNAlert.alert(
-      'Cancel Booking',
-      'Are you sure you want to cancel your seat in this ride?',
-      [
-        { text: 'No', style: 'cancel' },
-        {
-          text: 'Yes, Cancel',
-          style: 'destructive',
-          onPress: async () => {
-            setActionLoading(true);
-            try {
-              const myBookings = await api.getMyBookings().catch(() => []);
-              const currentBooking = myBookings.find(b => (b.rideId?._id || b.rideId) === activeRideId && b.status !== 'cancelled');
-              if (currentBooking) {
-                await api.cancelBooking(currentBooking._id);
-              }
-              RNAlert.alert('Booking Cancelled', 'Your booking has been cancelled.', [
-                { text: 'OK', onPress: () => navigation.navigate('Home') }
-              ]);
-            } catch (err) {
-              RNAlert.alert('Error', err.message || 'Failed to cancel booking');
-            } finally {
-              setActionLoading(false);
-            }
-          }
-        }
-      ]
-    );
+  const handleCancelBooking = () => {
+    setShowCancelModal(true);
+  };
+
+  const confirmCancelBookingWithReason = async (finalReason) => {
+    setActionLoading(true);
+    try {
+      const myBookings = await api.getMyBookings().catch(() => []);
+      const currentBooking = (Array.isArray(myBookings) ? myBookings : []).find(
+        b => (b.rideId?._id || b.rideId) === activeRideId && b.status !== 'cancelled'
+      );
+      if (currentBooking) {
+        await api.cancelBooking(currentBooking._id, finalReason);
+      }
+      setShowCancelModal(false);
+      RNAlert.alert('Booking Cancelled', 'Your booking has been cancelled.', [
+        { text: 'OK', onPress: () => navigation.navigate('Home') }
+      ]);
+    } catch (err) {
+      RNAlert.alert('Error', err.message || 'Failed to cancel booking');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const isTripToDestination = rideInfo?.status === 'in-progress' || rideInfo?.status === 'completed';
@@ -1071,6 +1102,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             <LiveMapView
               pickup={mapPickupProp}
               drop={mapDropProp}
+              dropBadgeLabel={isDriver ? 'DESTINATION' : 'DROP'}
               driverLocation={mapDriverProp}
               followDriver={followDriver}
               onFollowChange={setFollowDriver}
@@ -1147,8 +1179,14 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   <Text style={{ fontSize: 16 }}>🏁</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>3. DROP-OFF DESTINATION</Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>{rideInfo?.drop?.address || 'Destination'}</Text>
+                  <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>
+                    {isDriver ? '3. FINAL DESTINATION' : '3. YOUR DROP-OFF POINT'}
+                  </Text>
+                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
+                    {isDriver
+                      ? (rideInfo?.drop?.address || 'Destination')
+                      : (rideInfo?.myBooking?.drop?.address || rideInfo?.drop?.address || 'Your Drop Destination')}
+                  </Text>
                 </View>
               </View>
             </View>
@@ -1402,21 +1440,19 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
           {sosSent && (
             <View style={styles.sosSentBanner}>
-              <Text style={styles.sosSentText}>🆘 Emergency SOS Activated! Emergency alert logged with admins and device SMS/Call composer launched.</Text>
+              <Text style={styles.sosSentText}>🆘 Emergency SOS Activated! Automatic SOS SMS/alert sent and 112 dial pad opened.</Text>
             </View>
           )}
 
           </>
           )}
 
-          {/* Emergency SOS Button (Clicking it automatically dispatches SOS & reveals SMS/Call inside) */}
+          {/* Emergency SOS Button (Redirects directly to 112 dial pad & triggers automatic SMS) */}
           {rideInfo.status !== 'completed' && rideInfo.status !== 'cancelled' && (
           <View style={{ marginTop: 8, marginBottom: 12 }}>
             <TouchableOpacity
               style={[styles.sosBtn, { paddingVertical: 14, paddingHorizontal: 16 }, sosSent && { opacity: 0.9 }]}
-              onPress={() => {
-                setShowSosModal(true);
-              }}
+              onPress={triggerSOS}
               disabled={sosLoading}
               activeOpacity={0.8}
             >
@@ -1571,6 +1607,15 @@ export default function LiveTrackingScreen({ navigation, route }) {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Seeker Cancellation Reason Modal */}
+      <CancelReasonModal
+        visible={showCancelModal}
+        title="Cancel Booking"
+        loading={actionLoading}
+        onClose={() => setShowCancelModal(false)}
+        onConfirm={confirmCancelBookingWithReason}
+      />
 
       {/* Floating HOGO AI Assistant Button */}
       <FloatingChatBot />

@@ -98,7 +98,7 @@ const KNOWLEDGE_SECTIONS = [
     topic: 'Booking Acceptance and Rejection',
     keywords: ['accept', 'reject', 'ride requests', 'provider bookings', 'confirmed', 'phone revealed'],
     content: `Booking Acceptance & Rejection (Menu > Ride Requests):
-• Providers inspect pending seeker requests showing seeker USN, requested seats, college, and calculated per-seat fare before accepting or rejecting.
+• Providers inspect pending seeker requests showing seeker USN, requested seats, and college before accepting or rejecting.
 • Phone numbers stay hidden while pending, are revealed for coordination once accepted, and are hidden again once the ride is completed for privacy.
 • On completed rides, confirmed ("accepted") buddies are displayed at the top of the Ride Requests summary.`
   },
@@ -126,14 +126,6 @@ const KNOWLEDGE_SECTIONS = [
     content: `Women-Only Rides:
 • Only female providers can enable the "Women Only" toggle when creating a ride.
 • In Find a Ride, only female students can toggle or view Women-Only rides for added comfort and campus safety.`
-  },
-  {
-    id: 'cost-sharing-payments',
-    topic: 'Cost-Sharing and Payments',
-    keywords: ['cost', 'fare', 'price', 'payment', 'pay', 'upi', 'cash', 'wallet', 'razorpay', 'split', 'subscription', 'plan', 'fee'],
-    content: `Cost-Sharing & Payments:
-• Estimated per-seat ride fares are automatically shown in the app before you post or book a ride (providers can also set a custom per-seat amount). Internal fare calculation formulas and business/subscription details are not shared.
-• Payment options: In-app wallets and online UPI checkout are NOT built inside HOGO—all fares are settled directly between rider and passenger via UPI or Cash upon arrival.`
   },
   {
     id: 'pickup-drop-locations',

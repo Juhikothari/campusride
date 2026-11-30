@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Alert as RNAlert } from 'react-native';
 import { View, Text, TouchableOpacity, TextInput, ActivityIndicator } from '../theme/themed';
-import { getRideStops, updateBookingStop } from '../services/api';
+import { getRideStops, updateBookingStop, startRide } from '../services/api';
 import { colors, radius } from '../theme';
 
 const LABEL = { start: 'Start', pickup: 'Pick up', drop: 'Drop', destination: 'Destination' };
@@ -23,6 +23,7 @@ export default function StopsPanel({ rideId, driverLocation, onPlan }) {
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [justPickedUp, setJustPickedUp] = useState(false);
   // OTP / pickupCode removed by user request
 
   const load = useCallback(async () => {
@@ -43,9 +44,27 @@ export default function StopsPanel({ rideId, driverLocation, onPlan }) {
     setBusyId(stop.bookingId);
     try {
       await updateBookingStop(stop.bookingId, action);
+      if (action === 'pickup') {
+        setJustPickedUp(true);
+      } else {
+        setJustPickedUp(false);
+      }
       await load();                       // order is recalculated from the new position
     } catch (e) {
       RNAlert.alert(action === 'pickup' ? 'Pickup' : 'Drop', e.message || 'Something went wrong');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleStartRide = async () => {
+    setBusyId('start-ride');
+    try {
+      await startRide(rideId);
+      setJustPickedUp(false);
+      await load();
+    } catch (e) {
+      RNAlert.alert('Start Ride', e.message || 'Could not start ride yet');
     } finally {
       setBusyId(null);
     }
@@ -85,6 +104,16 @@ export default function StopsPanel({ rideId, driverLocation, onPlan }) {
                 {LABEL[s.type]}{s.name ? ` · ${s.name}` : ''}
               </Text>
               {!!s.address && <Text style={{ color: colors.text2, fontSize: 11 }} numberOfLines={2}>{s.address}</Text>}
+
+              {justPickedUp && (
+                <TouchableOpacity
+                  disabled={busyId === 'start-ride'}
+                  onPress={handleStartRide}
+                  style={btn(colors.green)}
+                >
+                  <Text style={btnText}>{busyId === 'start-ride' ? '…' : '🚀 Start Ride'}</Text>
+                </TouchableOpacity>
+              )}
 
               {isNext && actionable && s.type === 'pickup' && (
                 <TouchableOpacity

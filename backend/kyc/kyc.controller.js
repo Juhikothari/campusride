@@ -793,32 +793,36 @@ exports.getDocumentImage = async (req, res) => {
       }
 
       const docRecord = await KycDocument.findOne({ storedRef: fileRef });
-      if (docRecord) {
-        if (docRecord.status === 'deleted') {
-          return res.status(404).json({ message: 'Document has been deleted' });
-        }
-        if (!['uploaded', 'attached'].includes(docRecord.status)) {
-          return res.status(403).json({
-            message: 'Document version is no longer active',
-            code: 'DOCUMENT_VERSION_INACTIVE'
-          });
-        }
-        if (!docRecord.ownerId || docRecord.ownerId.toString() !== userId.toString() || docRecord.docType !== docType) {
-          return res.status(403).json({
-            message: 'Document ownership or type binding mismatch detected',
-            code: 'DOCUMENT_OWNERSHIP_VIOLATION'
-          });
-        }
+      if (!docRecord) {
+        return res.status(403).json({
+          message: 'Document access denied: Active document registry record not found',
+          code: 'DOCUMENT_REGISTRY_MISSING'
+        });
+      }
+      if (docRecord.status === 'deleted') {
+        return res.status(404).json({ message: 'Document has been deleted' });
+      }
+      if (!['uploaded', 'attached'].includes(docRecord.status)) {
+        return res.status(403).json({
+          message: 'Document version is no longer active',
+          code: 'DOCUMENT_VERSION_INACTIVE'
+        });
+      }
+      if (String(docRecord.storedRef || '') !== String(fileRef)) {
+        return res.status(403).json({
+          message: 'Document storage reference mismatch detected',
+          code: 'DOCUMENT_STORAGE_REF_MISMATCH'
+        });
+      }
+      if (!docRecord.ownerId || docRecord.ownerId.toString() !== userId.toString() || docRecord.docType !== docType) {
+        return res.status(403).json({
+          message: 'Document ownership or type binding mismatch detected',
+          code: 'DOCUMENT_OWNERSHIP_VIOLATION'
+        });
       }
 
       if (req.viaSignedUrl) {
         const decoded = req.tokenDecoded;
-        if (!docRecord) {
-          return res.status(403).json({
-            message: 'Signed link denied: Active document registry record not found',
-            code: 'DOCUMENT_REGISTRY_MISSING'
-          });
-        }
         if (!decoded?.docId || String(decoded.docId) !== String(docRecord.docId)) {
           return res.status(403).json({
             message: 'Signed link denied: Document has been replaced or version mismatch',
@@ -838,14 +842,12 @@ exports.getDocumentImage = async (req, res) => {
       }
 
       const buffer = fs.readFileSync(safeCheck.filePath);
-      if (req.viaSignedUrl && docRecord) {
-        const diskSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-        if (diskSha256 !== docRecord.sha256) {
-          return res.status(403).json({
-            message: 'Signed link denied: Document content integrity check failed',
-            code: 'DOCUMENT_HASH_MISMATCH'
-          });
-        }
+      const diskSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      if (!docRecord.sha256 || diskSha256 !== String(docRecord.sha256)) {
+        return res.status(403).json({
+          message: 'Document access denied: Document content integrity check failed',
+          code: 'DOCUMENT_HASH_MISMATCH'
+        });
       }
       const sig = validateImageSignature(buffer);
       const contentType = sig.valid ? sig.mime : 'application/octet-stream';

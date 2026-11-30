@@ -1,14 +1,14 @@
 # HOGO (CampusRide) — Automated Security Test Report
 
 **Execution Timestamp:** 2026-11-30  
-**Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/chatbot.test.js`)  
+**Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 128 (68 Security + 60 HOGO AI Chatbot)  
-**Passed:** 128  
+**Total Tests:** 137 (71 Security + 60 HOGO AI Chatbot + 6 Ola Maps Provider)  
+**Passed:** 137  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 6,215.28 ms (`3,475.60 ms` Security + `2,739.68 ms` Chatbot)  
+**Total Execution Duration:** Latest run (`0` failed, `0` skipped)  
 
 ---
 

@@ -237,12 +237,33 @@ export const searchLocation    = (q, signal, bias) => {
   }
   return request(`/location/search?${params.toString()}`, signal ? { signal } : {});
 };
+export const forwardGeocode    = (address, signal) =>
+  request(`/location/geocode?address=${encodeURIComponent(address)}`, signal ? { signal } : {});
+export const searchPlaces      = (lat, lng, q = '', radius = 5000, types = '') => {
+  const params = new URLSearchParams({ lat: String(lat), lng: String(lng), radius: String(radius) });
+  if (q) params.set('q', q);
+  if (types) params.set('types', types);
+  return request(`/location/places?${params.toString()}`);
+};
 export const reverseGeocode    = (lat, lng, signal) => request(`/location/reverse?lat=${lat}&lng=${lng}`, signal ? { signal } : {});
 export const resolveMapsLink   = (url) => request('/location/resolve-maps-link', { method:'POST', body: JSON.stringify({ url }) });
-export const getOptimalRoute   = (fromLat, fromLng, toLat, toLng) =>
-  request(`/location/route?fromLat=${fromLat}&fromLng=${fromLng}&toLat=${toLat}&toLng=${toLng}`);
+export const getOptimalRoute   = (fromLat, fromLng, toLat, toLng, waypoints = []) => {
+  const wpParam = Array.isArray(waypoints) && waypoints.length
+    ? `&waypoints=${encodeURIComponent(waypoints.filter(w => w?.lat != null && w?.lng != null).map(w => `${w.lat},${w.lng}`).join('|'))}`
+    : '';
+  return request(`/location/route?fromLat=${fromLat}&fromLng=${fromLng}&toLat=${toLat}&toLng=${toLng}${wpParam}`);
+};
 export const getDistance       = (fromLat, fromLng, toLat, toLng) =>
   request(`/location/distance?fromLat=${fromLat}&fromLng=${fromLng}&toLat=${toLat}&toLng=${toLng}`);
+export const getDistanceMatrix = (origins = [], destinations = []) => {
+  const oStr = origins.map(o => `${o.lat},${o.lng}`).join('|');
+  const dStr = destinations.map(d => `${d.lat},${d.lng}`).join('|');
+  return request(`/location/distance-matrix?origins=${encodeURIComponent(oStr)}&destinations=${encodeURIComponent(dStr)}`);
+};
+export const snapToRoad        = (points = [], enhancePath = false) => {
+  const pStr = points.map(p => `${p.lat},${p.lng}`).join('|');
+  return request(`/location/snap-to-road?points=${encodeURIComponent(pStr)}&enhancePath=${enhancePath ? 'true' : 'false'}`);
+};
 
 // ── Rides ─────────────────────────────────────────────
 export const searchRides       = (params) => {
@@ -285,7 +306,7 @@ export const getRideRequests   = ()     => request('/booking/requests');
 export const getRideBookings   = (rideId) => request(`/booking/ride/${rideId}`);
 export const acceptBooking     = (id)   => request('/booking/respond', { method:'PUT', body: JSON.stringify({ bookingId: id, status: 'accepted' }) });
 export const rejectBooking     = (id)   => request('/booking/respond', { method:'PUT', body: JSON.stringify({ bookingId: id, status: 'rejected' }) });
-export const cancelBooking     = (id, reason) => request(`/booking/${id}/cancel`, { method:'DELETE', body: { reason } });
+export const cancelBooking     = (id, reason) => request(`/booking/${id}/cancel`, { method:'DELETE', body: JSON.stringify({ reason }) });
 
 // ── Ratings ───────────────────────────────────────────
 export const submitRating      = (body) => request('/ratings', { method:'POST', body: JSON.stringify(body) });
