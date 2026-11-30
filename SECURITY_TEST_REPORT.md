@@ -4,11 +4,11 @@
 **Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/chatbot.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 127 (67 Security + 60 HOGO AI Chatbot)  
-**Passed:** 127  
+**Total Tests:** 128 (68 Security + 60 HOGO AI Chatbot)  
+**Passed:** 128  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 6,286.94 ms (`3,619.69 ms` Security + `2,667.25 ms` Chatbot)  
+**Total Execution Duration:** 6,215.28 ms (`3,475.60 ms` Security + `2,739.68 ms` Chatbot)  
 
 ---
 
@@ -92,7 +92,7 @@
 | `HEALTH: /api/health/live confirms process liveness` | Verified | HTTP 200 `{ status: 'alive' }` | PASS |
 | `HEALTH: /api/health/ready verifies database connectivity` | Verified | HTTP 200 `{ status: 'ready', database: 'connected' }` | PASS |
 
-### Phase 1–5 & Final Release Gate Regressions (67 Security + 60 HOGO AI Chatbot = 127 Total)
+### Phase 1–5 & Final Release Gate Regressions (68 Security + 60 HOGO AI Chatbot = 128 Total)
 | Test Name | Result | Status |
 |---|---|---|
 | `RIDE SEARCH: Mandatory Drop Location enforcement` | Enforces `MISSING_DROP_LOCATION`, `MISSING_PICKUP_LOCATION`, `IDENTICAL_LOCATIONS` | PASS |
@@ -115,8 +115,9 @@
 | `FINAL GATE (Twilio Webhook Strict AccountSid & To)` | Rejects mismatched/missing `AccountSid` and missing `To` (`403`) | PASS |
 | `INCIDENT SEVERITY CLASSIFICATION` | Enforces `Critical` / `High` severity classification regardless of client-supplied downgrade | PASS |
 | `FINAL GATE (Atomic KYC Document Claim Concurrency)` (`137.61 ms`) | Two concurrent `Promise.all` registrations with same staging doc produce `[201, 409]` (`DOCUMENT_ALREADY_CLAIMED`); failed second-doc claim rolls back `ownerId: null, status: 'staging'` cleanly | PASS |
-| `COMMUNITY CHAT RELIABILITY` (`23.79 ms`) | `POST /api/community/chat/messages` persists & returns anonymous campus messages cleanly | PASS |
-| `HOGO AI Suite (backend/tests/chatbot.test.js — 60 tests)` (`2,667.25 ms`) | Verified 30-topic KB, RAG, emergency/Dial-112 disambiguation, appTools IDOR/privacy, Groq 400/403/404/429 handling, concise prompt rules & confidentiality guardrail (`CHATBOT 57–60`) | PASS |
+| `COMMUNITY CHAT RELIABILITY` (`36.06 ms`) | `POST /api/community/chat/messages` persists & returns anonymous campus messages cleanly | PASS |
+| `FINAL GATE (Signed KYC Version Binding)` (`168.34 ms`) | Verifies `docId` + `sha256` token claims, replacement/hash/owner/deletion invalidation, cross-user prohibition, and owner/admin Bearer access | PASS |
+| `HOGO AI Suite (backend/tests/chatbot.test.js — 60 tests)` (`2,739.68 ms`) | Verified 30-topic KB, RAG, emergency/Dial-112 disambiguation, appTools IDOR/privacy, Groq 400/403/404/429 handling, concise prompt rules & confidentiality guardrail (`CHATBOT 57–60`) | PASS |
 
 ---
 

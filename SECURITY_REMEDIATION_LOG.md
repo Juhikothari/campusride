@@ -2,7 +2,7 @@
 
 **Last Updated:** November 30, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Critical & High Vulnerabilities Addressed with Implemented & Verified Controls (127/127 Automated Tests Passing: 67 Security + 60 Chatbot)  
+**Status:** All Critical & High Vulnerabilities Addressed with Implemented & Verified Controls (128/128 Automated Tests Passing: 68 Security + 60 Chatbot)  
 
 ---
 
@@ -234,7 +234,7 @@
   - Fixed Incident Evidence IDOR (`POST /api/incidents/:id/evidence`), Alert Update Mass Assignment (`PUT /api/alerts/:id`), Cross-College Community Chat Read IDOR (`GET /api/community/chat/:college`), ReDoS regex escaping in admin search/broadcast/login, Multer 400 error mapping, and removed hardcoded client `'freewheel'` admin key string from `RegisterScreen.jsx`.
   - Fixed mobile session persistence (`AuthContext.jsx`), full-app `SuspendedAccountScreen` lockout with `ACCOUNT_SUSPENDED`/`ACCOUNT_BLOCKED` 403 codes, non-redirecting suspension/revocation notifications, draggable MapLibre `ViewAnnotation` pin, community-style selfie `ImageEditorModal`, custom "Other" college two-box highlight behavior, and completed-ride confirmed buddies ordering.
   - Upgraded HOGO AI Assistant with RAG over a 30-topic verified Knowledge Base, word-boundary emergency disambiguation, read-only user-scoped `appTools` with minimal PII, Groq retry/timeout handling, and a 56-case chatbot test suite.
-- **Status:** **VERIFIED** via `npm test` (previously `117 / 117` on Nov 26; now updated and verified at `127 / 127` as of Nov 30: `67` security + `60` chatbot), JSX validation (`62` files), and `expo-doctor` (`18/18`).
+- **Status:** **VERIFIED** via `npm test` (`128 / 128` as of Nov 30: `68` security + `60` chatbot), JSX validation (`62` files), and `expo-doctor` (`18/18`).
 
 ---
 
@@ -245,5 +245,16 @@
   - Added `releaseFailedRegistrationDocuments()` rollback and `try/catch` handling in `auth.controller.js` `register()` so failed multi-document bindings or duplicate `User` creations never leave orphaned `ownerId` attachments.
   - Hardened `.github/workflows/build-apk.yml` to assert `signingConfigs.release` on `buildTypes.release` after `expo prebuild`, extract expected keystore certificate digests cleanly without printing passwords, run `apksigner verify --verbose --print-certs` on `app-release.apk`, reject `CN=Android Debug`, and require exact SHA-256 and SHA-1 certificate fingerprint match before artifact/release upload.
   - Sanitized `backend/chatbot/knowledgeBase.js`, `rag.js`, and `chatbot.routes.js` system prompt to remove pricing formulas, API routes, database schema names, and internal vendor details; fixed authenticated College Chat delivery (`POST /api/community/chat/messages` + `getSharedSocket`) and anonymous icon (`🎭`); fixed image Rotate button visibility; enforced active-posted-ride seeker popup and cancel options on bookings/rides.
-- **Status:** **VERIFIED LOCALLY** via `npm test` (`127 / 127` passing: `67 / 67` security including concurrent atomic KYC claim & rollback + `60 / 60` chatbot), `62 / 62` JS/JSX AST parse, and `npx expo-doctor` (`18 / 18`). GitHub Actions CI & Android release signing certificate verification execute upon push to `main`.
+- **Status:** **VERIFIED** via `npm test` (`128 / 128` passing: `68 / 68` security + `60 / 60` chatbot), `62 / 62` JS/JSX AST parse, `npx expo-doctor` (`18 / 18`), and GitHub Actions release signing verification (`46309336138`, APK `v1.0.112`).
+
+---
+
+### [2026-11-30] REM-23: Signed KYC Link Exact Document Version & Integrity Binding (`docId` + `sha256`)
+- **Affected Components:** `backend/kyc/kyc.controller.js`, `backend/middleware/auth.js`, `backend/tests/security.test.js`
+- **Actions Taken:**
+  - Updated `getSignedDocumentUrl` to look up the active `KycDocument` registry record (`status IN ['uploaded', 'attached']`, matching `ownerId`, `docType`, `storedRef`), verify physical file presence, and embed authoritative `docId` and `sha256` claims inside the 15-minute signed JWT without exposing `sha256` or `storedRef` in JSON responses.
+  - Enforced `!decoded.docId || !decoded.sha256` in `auth.js` (`kycDocumentAuth`) for purpose-scoped signed links while preserving standard Bearer authentication (`authMiddleware` + `kycDocumentAuth` Bearer fallback).
+  - Updated `getDocumentImage` to verify `docRecord.docId === decoded.docId`, `docRecord.sha256 === decoded.sha256`, on-disk `sha256` integrity, `docRecord.status IN ['uploaded', 'attached']`, `docRecord.ownerId === userId`, `docRecord.docType === docType`, and `docRecord.storedRef === fileRef` before logging `'document_accessed'` and streaming bytes.
+  - Added 7-case regression coverage in `FINAL GATE (Signed KYC Version Binding)` verifying original signed read, invalidation on document replacement/hash tamper/owner change/deletion, cross-user isolation, and owner/admin Bearer access.
+- **Status:** **VERIFIED** via `npm test` (`68 / 68` Security + `60 / 60` Chatbot = `128 / 128` passing).
 

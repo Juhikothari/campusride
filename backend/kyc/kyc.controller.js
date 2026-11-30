@@ -671,12 +671,38 @@ exports.getSignedDocumentUrl = async (req, res) => {
       return res.status(404).json({ message: 'Document not found' });
     }
 
-    // Generate 15-minute expiring token bound to targetUserId, docType, operation & sessionSeed
+    const fileRef = targetUser.kycDocuments[docType];
+    if (!fileRef.startsWith('private://')) {
+      return res.status(400).json({
+        message: 'Document requires migration to private storage before signed links can be issued.',
+        code: 'LEGACY_DOCUMENT_UNMIGRATED'
+      });
+    }
+
+    const safeCheck = resolveSafePrivatePath(fileRef);
+    if (!safeCheck.valid || !fs.existsSync(safeCheck.filePath)) {
+      return res.status(404).json({ message: 'Private document file not found on disk' });
+    }
+
+    const docRecord = await KycDocument.findOne({ storedRef: fileRef });
+    if (!docRecord || !['uploaded', 'attached'].includes(docRecord.status)) {
+      return res.status(404).json({ message: 'Active document version record not found' });
+    }
+    if (!docRecord.ownerId || docRecord.ownerId.toString() !== userId.toString() || docRecord.docType !== docType) {
+      return res.status(403).json({
+        message: 'Document ownership or type binding mismatch detected',
+        code: 'DOCUMENT_OWNERSHIP_VIOLATION'
+      });
+    }
+
+    // Generate 15-minute expiring token bound to targetUserId, docType, docId, sha256, operation & sessionSeed
     const token = jwt.sign(
       {
         userId: requester._id.toString(),
         targetUserId: userId.toString(),
         docType,
+        docId: docRecord.docId,
+        sha256: docRecord.sha256,
         op: 'read',
         purpose: 'kyc_document_access',
         sessionSeed: requester.currentSessionSeed,
@@ -748,18 +774,6 @@ exports.getDocumentImage = async (req, res) => {
 
     const fileRef = targetUser.kycDocuments[docType];
 
-    // Log document access to audit trail
-    if (!targetUser.kycAuditLogs) targetUser.kycAuditLogs = [];
-    targetUser.kycAuditLogs.push({
-      action: 'document_accessed',
-      docType,
-      performedBy: requesterId,
-      timestamp: new Date(),
-      ip: req.ip,
-      notes: `Accessed by ${isReqAdmin ? 'Admin' : 'Owner'} via ${req.viaSignedUrl ? 'Signed URL' : 'Bearer Session'}`
-    });
-    await targetUser.save();
-
     // Reject legacy Cloudinary references (public redirects permanently removed)
     if (fileRef.startsWith('https://res.cloudinary.com/') || fileRef.startsWith('http://') || fileRef.startsWith('https://')) {
       return res.status(400).json({
@@ -768,7 +782,7 @@ exports.getDocumentImage = async (req, res) => {
       });
     }
 
-    // Serve from private storage with strict path traversal & ownership registry verification
+    // Serve from private storage with strict path traversal, ownership, and exact document version verification
     if (fileRef.startsWith('private://')) {
       const safeCheck = resolveSafePrivatePath(fileRef);
       if (!safeCheck.valid) {
@@ -783,10 +797,38 @@ exports.getDocumentImage = async (req, res) => {
         if (docRecord.status === 'deleted') {
           return res.status(404).json({ message: 'Document has been deleted' });
         }
-        if (docRecord.ownerId.toString() !== userId.toString() || docRecord.docType !== docType) {
+        if (!['uploaded', 'attached'].includes(docRecord.status)) {
+          return res.status(403).json({
+            message: 'Document version is no longer active',
+            code: 'DOCUMENT_VERSION_INACTIVE'
+          });
+        }
+        if (!docRecord.ownerId || docRecord.ownerId.toString() !== userId.toString() || docRecord.docType !== docType) {
           return res.status(403).json({
             message: 'Document ownership or type binding mismatch detected',
             code: 'DOCUMENT_OWNERSHIP_VIOLATION'
+          });
+        }
+      }
+
+      if (req.viaSignedUrl) {
+        const decoded = req.tokenDecoded;
+        if (!docRecord) {
+          return res.status(403).json({
+            message: 'Signed link denied: Active document registry record not found',
+            code: 'DOCUMENT_REGISTRY_MISSING'
+          });
+        }
+        if (!decoded?.docId || String(decoded.docId) !== String(docRecord.docId)) {
+          return res.status(403).json({
+            message: 'Signed link denied: Document has been replaced or version mismatch',
+            code: 'DOCUMENT_VERSION_MISMATCH'
+          });
+        }
+        if (!decoded?.sha256 || String(decoded.sha256) !== String(docRecord.sha256)) {
+          return res.status(403).json({
+            message: 'Signed link denied: Document integrity mismatch',
+            code: 'DOCUMENT_HASH_MISMATCH'
           });
         }
       }
@@ -796,8 +838,28 @@ exports.getDocumentImage = async (req, res) => {
       }
 
       const buffer = fs.readFileSync(safeCheck.filePath);
+      if (req.viaSignedUrl && docRecord) {
+        const diskSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+        if (diskSha256 !== docRecord.sha256) {
+          return res.status(403).json({
+            message: 'Signed link denied: Document content integrity check failed',
+            code: 'DOCUMENT_HASH_MISMATCH'
+          });
+        }
+      }
       const sig = validateImageSignature(buffer);
       const contentType = sig.valid ? sig.mime : 'application/octet-stream';
+
+      if (!targetUser.kycAuditLogs) targetUser.kycAuditLogs = [];
+      targetUser.kycAuditLogs.push({
+        action: 'document_accessed',
+        docType,
+        performedBy: requesterId,
+        timestamp: new Date(),
+        ip: req.ip,
+        notes: `Accessed by ${isReqAdmin ? 'Admin' : 'Owner'} via ${req.viaSignedUrl ? 'Signed URL' : 'Bearer Session'}`
+      });
+      await targetUser.save();
 
       res.set('Content-Type', contentType);
       res.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');

@@ -131,7 +131,7 @@ async function kycDocumentAuth(req, res, next) {
         code: 'INVALID_TOKEN_OP',
       });
     }
-    if (!decoded.exp || !decoded.sessionSeed || !decoded.targetUserId || !decoded.docType) {
+    if (!decoded.exp || !decoded.sessionSeed || !decoded.targetUserId || !decoded.docType || !decoded.docId || !decoded.sha256) {
       return res.status(403).json({
         message: 'Access denied: Signed document token missing required security bindings',
         code: 'INCOMPLETE_SIGNED_TOKEN',

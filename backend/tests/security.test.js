@@ -1144,9 +1144,20 @@ test('SANCTIONS: Revoking suspension restores warning count to 2 (NOT 0)', async
 });
 
 test('KYC SIGNED URL: Target user and document type claim binding', async () => {
-  // Restore document reference for normalUser2 (since previous deletion test removed it)
+  // Upload a valid PNG collegeIdCard for normalUser2 so a real KycDocument version record exists
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+  const form = new FormData();
+  form.append('docType', 'collegeIdCard');
+  form.append('document', new Blob([pngBytes], { type: 'image/png' }), 'claim_test.png');
+  const upRes = await fetch(`${baseUrl}/api/kyc/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenUser2}` },
+    body: form
+  });
+  assert.equal(upRes.status, 201);
+  const upData = await upRes.json();
   await User.findByIdAndUpdate(normalUser2._id, {
-    'kycDocuments.collegeIdCard': 'private://kyc_private/test_sample.png'
+    'kycDocuments.collegeIdCard': upData.storedRef
   });
 
   // Generate signed URL for normalUser2 collegeIdCard
@@ -1729,8 +1740,19 @@ test('AUTH & SOCKET HARDENING: Login safely handles regex metacharacters and Soc
 });
 
 test('FINAL GATE (KYC Query Token Isolation): Scoped KYC token & ?token= rejected on all non-document API routes', async () => {
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+  const form = new FormData();
+  form.append('docType', 'collegeIdCard');
+  form.append('document', new Blob([pngBytes], { type: 'image/png' }), 'isolation_test.png');
+  const upRes = await fetch(`${baseUrl}/api/kyc/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenUser2}` },
+    body: form
+  });
+  assert.equal(upRes.status, 201);
+  const upData = await upRes.json();
   await User.findByIdAndUpdate(normalUser2._id, {
-    'kycDocuments.collegeIdCard': 'private://kyc_private/test_sample.png'
+    'kycDocuments.collegeIdCard': upData.storedRef
   });
 
   const signRes = await fetch(`${baseUrl}/api/kyc/document/${normalUser2._id}/collegeIdCard/signed-url`, {
@@ -2061,4 +2083,127 @@ test('COMMUNITY CHAT RELIABILITY: Authenticated POST /api/community/chat/message
   assert.ok(list.some(m => String(m._id) === String(posted._id)));
 
   await ChatMsg.deleteOne({ _id: posted._id });
+});
+
+test('FINAL GATE (Signed KYC Version Binding): Verifies docId + sha256 binding, replacement/hash/owner/deletion invalidation, cross-user isolation, and Bearer access', async () => {
+  const KycDocument = require('../kyc/kycDocument.model');
+  const pngV1 = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+  const pngV2 = Buffer.from('89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d240000000e49444154789c63601805a360148c0200002c0001c6c8441e0000000049454e44ae426082', 'hex');
+
+  const ts = Date.now();
+  const stageForm = new FormData();
+  stageForm.append('docType', 'collegeIdCard');
+  stageForm.append('document', new Blob([pngV1], { type: 'image/png' }), 'v1.png');
+  const stageRes = await fetch(`${baseUrl}/api/kyc/register-upload`, { method: 'POST', body: stageForm }).then(r => r.json());
+
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Version Bind User',
+      email: `verbind.${ts}@rnsit.ac.in`,
+      password: 'Password123!',
+      phone: `96555${String(ts).slice(-5)}`,
+      role: 'seeker',
+      college: 'RNS Institute of Technology (RNSIT)',
+      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      collegeIdCard: stageRes.storedRef,
+      regUploadTokens: { collegeIdCard: stageRes.regUploadToken },
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const regJson = await regRes.json();
+  const ownerId = regJson.user.id;
+  const ownerToken = regJson.token;
+
+  // 1. Generate version-bound signed link (must bind docId + sha256 without exposing hash/ref in JSON response)
+  const signRes1 = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard/signed-url`, {
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  });
+  assert.equal(signRes1.status, 200);
+  const signJson1 = await signRes1.json();
+  assert.equal(signJson1.sha256, undefined);
+  assert.equal(signJson1.storedRef, undefined);
+  const tokenV1 = new URL(`http://localhost${signJson1.signedUrl}`).searchParams.get('token');
+  const decodedV1 = jwt.decode(tokenV1);
+  assert.ok(decodedV1.docId && decodedV1.sha256);
+
+  // Valid signed link streams original document
+  const okSignedRes = await fetch(`${baseUrl}${signJson1.signedUrl}`);
+  assert.equal(okSignedRes.status, 200);
+  assert.equal(okSignedRes.headers.get('content-type'), 'image/png');
+
+  // 7. Normal owner and admin Bearer access continues to work
+  const ownerBearerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  });
+  assert.equal(ownerBearerRes.status, 200);
+  const adminBearerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${tokenAdmin}` },
+  });
+  assert.equal(adminBearerRes.status, 200);
+
+  // 6. Cross-user access remains prohibited
+  const crossUserBearer = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(crossUserBearer.status, 403);
+  const crossUserSigned = await fetch(`${baseUrl}/api/kyc/document/${normalUser1._id}/collegeIdCard?token=${tokenV1}`);
+  assert.equal(crossUserSigned.status, 403);
+
+  // 2. Replacing document invalidates old signed link (tokenV1)
+  const v2DataUri = `data:image/png;base64,${pngV2.toString('base64')}`;
+  const selfieDataUri = `data:image/png;base64,${pngV1.toString('base64')}`;
+  const replaceRes = await fetch(`${baseUrl}/api/kyc/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
+    body: JSON.stringify({ collegeIdCardUrl: v2DataUri, selfieUrl: selfieDataUri }),
+  });
+  assert.equal(replaceRes.status, 200);
+
+  const oldLinkAfterReplace = await fetch(`${baseUrl}${signJson1.signedUrl}`);
+  assert.equal(oldLinkAfterReplace.status, 403);
+  const replaceErr = await oldLinkAfterReplace.json();
+  assert.equal(replaceErr.code, 'DOCUMENT_VERSION_MISMATCH');
+
+  // Issue fresh signed link for v2 (works cleanly)
+  const signJson2 = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard/signed-url`, {
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  }).then(r => r.json());
+  const v2ValidRes = await fetch(`${baseUrl}${signJson2.signedUrl}`);
+  assert.equal(v2ValidRes.status, 200);
+
+  const updatedOwner = await User.findById(ownerId).select('kycDocuments');
+  const v2Ref = updatedOwner.kycDocuments.collegeIdCard;
+  const v2DocRecord = await KycDocument.findOne({ storedRef: v2Ref });
+
+  // 3. Changing document hash invalidates signed link
+  const origSha = v2DocRecord.sha256;
+  await KycDocument.updateOne({ _id: v2DocRecord._id }, { $set: { sha256: '0'.repeat(64) } });
+  const tamperedHashRes = await fetch(`${baseUrl}${signJson2.signedUrl}`);
+  assert.equal(tamperedHashRes.status, 403);
+  const hashErr = await tamperedHashRes.json();
+  assert.equal(hashErr.code, 'DOCUMENT_HASH_MISMATCH');
+  await KycDocument.updateOne({ _id: v2DocRecord._id }, { $set: { sha256: origSha } });
+
+  // 4. Changing document owner invalidates signed link
+  await KycDocument.updateOne({ _id: v2DocRecord._id }, { $set: { ownerId: normalUser1._id } });
+  const changedOwnerRes = await fetch(`${baseUrl}${signJson2.signedUrl}`);
+  assert.equal(changedOwnerRes.status, 403);
+  const ownerErr = await changedOwnerRes.json();
+  assert.equal(ownerErr.code, 'DOCUMENT_OWNERSHIP_VIOLATION');
+  await KycDocument.updateOne({ _id: v2DocRecord._id }, { $set: { ownerId } });
+
+  // 5. Deleting document rejects signed access (and normal access) with 404
+  const delRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  });
+  assert.equal(delRes.status, 200);
+  const deletedAccessRes = await fetch(`${baseUrl}${signJson2.signedUrl}`);
+  assert.equal(deletedAccessRes.status, 404);
+
+  await KycDocument.deleteMany({ ownerId: { $in: [ownerId, null] }, docId: { $in: [decodedV1.docId, v2DocRecord.docId] } });
+  await KycDocument.deleteMany({ storedRef: { $in: [updatedOwner.kycDocuments.selfie, v2Ref] } });
+  await User.deleteOne({ _id: ownerId });
 });
