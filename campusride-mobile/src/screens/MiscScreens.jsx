@@ -836,29 +836,44 @@ export function WalkTogetherScreen({ navigation }) {
     fetchWalks();
   }, []);
 
-  const [walkDayOffset, setWalkDayOffset] = useState(0); // 0 = Today, 1 = Tomorrow
+  const [walkMode, setWalkMode] = useState('now'); // 'now' | 'schedule'
 
-  const computeScheduledAt = (timeStr, dayOffset) => {
+  const computeScheduledAt = (timeStr, mode) => {
+    if (mode === 'now') return { date: new Date(), isTomorrow: false };
     const parts = String(timeStr || '').split(':');
     const h = parseInt(parts[0], 10);
     const m = parseInt(parts[1], 10) || 0;
     if (Number.isNaN(h)) return null;
-    const d = new Date();
-    d.setSeconds(0, 0);
-    if (dayOffset > 0) d.setDate(d.getDate() + dayOffset);
+    const nowLocal = new Date();
+    const d = new Date(nowLocal);
     d.setHours(h, m, 0, 0);
-    return d;
+    let isTomorrow = false;
+    // If chosen schedule time is already >15 min in the past today, schedule for tomorrow
+    if (d.getTime() < nowLocal.getTime() - 15 * 60 * 1000) {
+      d.setDate(d.getDate() + 1);
+      isTomorrow = true;
+    }
+    return { date: d, isTomorrow };
   };
 
   const postWalk = async () => {
-    if (!from.trim() || !to.trim() || !time.trim()) return;
+    if (!from.trim() || !to.trim()) return;
+    if (walkMode === 'schedule' && !time.trim()) return;
     setPosting(true);
     try {
       const womenTag = womenOnly ? ' 👩 Women only.' : '';
-      const displayTime = formatTime12(time);
-      const dayTag = walkDayOffset === 1 ? ' (Tomorrow)' : '';
-      const scheduledDate = computeScheduledAt(time, walkDayOffset);
-      const content = `🚶 Walking from ${from.trim()} → ${to.trim()} at ${displayTime}${dayTag}. Anyone joining?${womenTag}`;
+      let scheduledDate = null;
+      let content = '';
+      if (walkMode === 'now') {
+        scheduledDate = new Date();
+        content = `🚶 Walking now from ${from.trim()} → ${to.trim()}. Anyone joining?${womenTag}`;
+      } else {
+        const displayTime = formatTime12(time);
+        const sched = computeScheduledAt(time, 'schedule');
+        scheduledDate = sched?.date || null;
+        const dayTag = sched?.isTomorrow ? ' (Tomorrow)' : '';
+        content = `🚶 Walking from ${from.trim()} → ${to.trim()} at ${displayTime}${dayTag}. Anyone joining?${womenTag}`;
+      }
       const post = await api.createCommunityPost({
         content,
         type: 'walk',
@@ -866,7 +881,7 @@ export function WalkTogetherScreen({ navigation }) {
         ...(scheduledDate ? { scheduledAt: scheduledDate.toISOString() } : {}),
       });
       setPosts(prev => [post, ...prev]);
-      setFrom(''); setTo(''); setTime(''); setWalkDayOffset(0);
+      setFrom(''); setTo(''); setTime(''); setWalkMode('now');
     } catch (e) { RNAlert.alert('Error', e.message || 'Failed to post'); }
     finally { setPosting(false); }
   };
@@ -922,21 +937,20 @@ export function WalkTogetherScreen({ navigation }) {
           <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '800', letterSpacing: 0.8, marginBottom: 10 }}>
             📢 POST A WALK COMPANION REQUEST
           </Text>
-          {renderWalkInputs(from, setFrom, to, setTo, time, () => setShowTimePicker(true), isDark)}
 
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
             {[
-              { offset: 0, label: 'Today' },
-              { offset: 1, label: 'Tomorrow' },
+              { mode: 'now', label: '🚶 Walk Now' },
+              { mode: 'schedule', label: '🗓️ Schedule' },
             ].map(opt => {
-              const sel = walkDayOffset === opt.offset;
+              const sel = walkMode === opt.mode;
               return (
                 <TouchableOpacity
-                  key={opt.offset}
-                  onPress={() => setWalkDayOffset(opt.offset)}
+                  key={opt.mode}
+                  onPress={() => setWalkMode(opt.mode)}
                   style={{
                     flex: 1,
-                    paddingVertical: 8,
+                    paddingVertical: 9,
                     borderRadius: radius.md,
                     borderWidth: 1.5,
                     borderColor: sel ? colors.accent : (isDark ? colors.border : '#cbd5e1'),
@@ -944,13 +958,15 @@ export function WalkTogetherScreen({ navigation }) {
                     alignItems: 'center',
                   }}
                 >
-                  <Text style={{ color: sel ? colors.accent : (isDark ? colors.text2 : '#475569'), fontSize: 12.5, fontWeight: '700' }}>
-                    📅 {opt.label}
+                  <Text style={{ color: sel ? colors.accent : (isDark ? colors.text2 : '#475569'), fontSize: 13, fontWeight: '700' }}>
+                    {opt.label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
+
+          {renderWalkInputs(from, setFrom, to, setTo, time, () => setShowTimePicker(true), isDark, walkMode === 'schedule')}
 
           <TimePickerModal
             visible={showTimePicker}
@@ -979,8 +995,8 @@ export function WalkTogetherScreen({ navigation }) {
 
           <TouchableOpacity
             onPress={postWalk}
-            disabled={posting || !from.trim() || !to.trim() || !time.trim()}
-            style={[styles.btn, (!from.trim() || !to.trim() || !time.trim() || posting) && { opacity: 0.5 }]}
+            disabled={posting || !from.trim() || !to.trim() || (walkMode === 'schedule' && !time.trim())}
+            style={[styles.btn, (!from.trim() || !to.trim() || (walkMode === 'schedule' && !time.trim()) || posting) && { opacity: 0.5 }]}
           >
             <Text style={styles.btnText}>{posting ? 'Posting…' : '🚶 Post Walk Request'}</Text>
           </TouchableOpacity>
@@ -1261,7 +1277,7 @@ const formatTime12 = (t) => {
   return t;
 };
 
-function renderWalkInputs(from, setFrom, to, setTo, time, onOpenTimePicker, isDark = true) {
+function renderWalkInputs(from, setFrom, to, setTo, time, onOpenTimePicker, isDark = true, showTime = true) {
   const { TextInput, StyleSheet: RNStyleSheet } = require('react-native');
   const s = RNStyleSheet.create({
     inp: {
@@ -1305,26 +1321,28 @@ function renderWalkInputs(from, setFrom, to, setTo, time, onOpenTimePicker, isDa
         placeholder="To (e.g. Library, Canteen)"
         placeholderTextColor={isDark ? colors.text3 : '#64748b'}
       />
-      <TouchableOpacity style={s.timeBtn} onPress={onOpenTimePicker} activeOpacity={0.8}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginRight: 8 }}>
-          <Text style={{ fontSize: 16 }}>⏰</Text>
-          <Text
-            style={{
-              color: time ? (isDark ? colors.text : '#0f172a') : (isDark ? colors.text3 : '#64748b'),
-              fontSize: 13.5,
-              fontWeight: time ? '700' : '500',
-              flex: 1,
-            }}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {time ? `Departure: ${formatTime12(time)}` : 'Select Departure Time'}
+      {showTime && (
+        <TouchableOpacity style={s.timeBtn} onPress={onOpenTimePicker} activeOpacity={0.8}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginRight: 8 }}>
+            <Text style={{ fontSize: 16 }}>⏰</Text>
+            <Text
+              style={{
+                color: time ? (isDark ? colors.text : '#0f172a') : (isDark ? colors.text3 : '#64748b'),
+                fontSize: 13.5,
+                fontWeight: time ? '700' : '500',
+                flex: 1,
+              }}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {time ? `Departure: ${formatTime12(time)}` : 'Select Departure Time'}
+            </Text>
+          </View>
+          <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '700' }}>
+            {time ? 'Change' : 'Pick Time ▾'}
           </Text>
-        </View>
-        <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '700' }}>
-          {time ? 'Change' : 'Pick Time ▾'}
-        </Text>
-      </TouchableOpacity>
+        </TouchableOpacity>
+      )}
     </>
   );
 }

@@ -67,7 +67,30 @@ export default function MyBookingsScreen({ navigation }) {
   const [customReason, setCustomReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const toggleDetails = (id) => setExpandedBookings(prev => (prev[id] ? {} : { [id]: true }));
+  const isActiveBookingItem = (b) => {
+    const ride = b?.rideId && typeof b.rideId === 'object' ? b.rideId : null;
+    const isDone =
+      b?.status === 'completed' ||
+      b?.status === 'finished' ||
+      b?.status === 'cancelled' ||
+      b?.status === 'rejected' ||
+      ride?.status === 'completed' ||
+      ride?.status === 'finished' ||
+      ride?.status === 'cancelled';
+    return ['pending', 'accepted'].includes(b?.status) && !isDone;
+  };
+
+  const mergeInitialExpanded = (prev, list) => {
+    const next = { ...prev };
+    for (const item of list) {
+      if (item?._id && next[item._id] === undefined && isActiveBookingItem(item)) {
+        next[item._id] = true;
+      }
+    }
+    return next;
+  };
+
+  const toggleDetails = (id) => setExpandedBookings(prev => ({ ...prev, [id]: !prev[id] }));
 
   const openCancelModal = (b) => {
     setCancelModalBooking(b);
@@ -105,6 +128,7 @@ export default function MyBookingsScreen({ navigation }) {
       const rawList = Array.isArray(data) ? data : data?.bookings || [];
       const list = filterValidBookings(rawList);
       setBookings(list);
+      setExpandedBookings(prev => mergeInitialExpanded(prev, list));
       AsyncStorage.setItem(cacheKey, JSON.stringify(list)).catch(() => {});
       setError('');
     } catch (e) {
@@ -127,6 +151,7 @@ export default function MyBookingsScreen({ navigation }) {
             const parsed = filterValidBookings(JSON.parse(raw));
             if (parsed.length > 0) {
               setBookings(parsed);
+              setExpandedBookings(prev => mergeInitialExpanded(prev, parsed));
               setLoading(false);
             }
           } catch (_) {}

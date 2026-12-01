@@ -8,8 +8,9 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/security.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js",
+    "test": "node tests/security.test.js && node tests/registrationOtp.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js",
     "test:security": "node tests/security.test.js",
+    "test:otp": "node tests/registrationOtp.test.js",
     "test:chatbot": "node tests/chatbot.test.js",
     "test:location": "node tests/olaMaps.test.js",
     "build": "echo 'No build step'",

@@ -14,9 +14,12 @@
 | `PORT` | **YES** | `10000` (Render) / `5000` | Port for Express HTTP/WebSocket server. |
 | `MONGODB_URI` | **YES** | `mongodb+srv://user:pass@cluster.mongodb.net/hogo?retryWrites=true&w=majority` | Production database connection string. Must start with `mongodb://` or `mongodb+srv://`. If absent in production, server fails closed immediately. |
 | `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for HS256 JWT signing and short-lived signed URLs. Minimum 32 bytes of cryptographic entropy. |
-| `BREVO_API_KEY` | **YES** | `xkeysib-...` | Required for sending 6-digit campus OTP verification emails via Brevo HTTPS API. |
+| `BREVO_API_KEY` | **YES** | `xkeysib-...` | Required for sending 6-digit registration/reset OTP verification emails via Brevo HTTPS API. |
 | `BREVO_SENDER_EMAIL`| **YES** | `noreply@hogoapp.com` | Verified transactional email sender address in Brevo. |
+| `REQUIRE_REGISTRATION_OTP` | **YES (Prod)** | `true` | Backend fails closed and mandates email + phone OTP verification for every non-admin registration in `NODE_ENV=production` even if unset. OTP challenges & single-use verification tokens are stored hashed in MongoDB (`OtpChallenge`). |
+| `SMS_PROVIDER` | **YES (Phone OTP & SOS)** | `twilio` or `fast2sms` | Required for backend Phone OTP SMS dispatch (`/api/auth/register/send-phone-otp`) and automated SOS SMS alerts. Returns `503 SMS_GATEWAY_NOT_CONFIGURED` until configured. |
 | `KYC_STORAGE_DIR` | **YES (Prod)** | `/data/uploads/kyc_private` | Persistent disk mount path for private KYC files (`render.yaml`). Single-instance durable; multi-instance requires S3/R2. |
+| `OLA_MAPS_API_KEY` / `OLA_MAPS_CLIENT_ID` / `OLA_MAPS_CLIENT_SECRET` | Recommended | Backend secrets only | Server-side Ola Maps credentials for Indian autocomplete, geocoding, directions, matrix & nearby search. |
 | `FRONTEND_URL` | Optional | `https://campusride.app` | Production web application URL for CORS allowlisting. |
 | `PHOTON_URL` / `NOMINATIM_URL` / `OSRM_URL` | Optional | `https://photon.komoot.io` / `https://router.project-osrm.org` | Self-hosted or public OpenStreetMap geocoding and routing backends. |
 | `GEOAPIFY_API_KEY` | Optional | `your_geoapify_key` | Optional fallback geocoding provider when Photon/Nominatim are degraded. |
@@ -26,10 +29,10 @@
 
 ---
 
-## 2. Optional Third-Party Service Credentials
+## 2. Third-Party Service Credentials (SMS, Storage)
 
-### SMS Gateway (Emergency SOS)
-By default, if unconfigured, the backend safely returns `status: 'client_action_required'` and provider `NOT_CONFIGURED`, prompting the mobile client to dispatch via native SMS composer.
+### SMS Gateway (Registration Phone OTP & Emergency SOS)
+Registration Phone OTP (`/api/auth/register/send-phone-otp`) requires a configured SMS provider (`SMS_PROVIDER` + provider credentials). If unconfigured, phone OTP returns HTTP `503` (`SMS_GATEWAY_NOT_CONFIGURED`) and SOS safely returns `status: 'client_action_required'` prompting native SMS composer.
 
 To enable backend-automated SMS dispatch:
 

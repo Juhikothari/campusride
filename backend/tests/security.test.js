@@ -2553,7 +2553,8 @@ test('REGISTRATION OTP: Phone & Email OTP flow issues tokens cleanly and rejects
     assert.equal(badRegRes.status, 400);
     assert.equal((await badRegRes.json()).code, 'PHONE_OTP_INVALID');
 
-    authCtrl.__otpStoreForTesting.delete(`reg-pv:${okVerJson.phoneVerificationToken}`);
+    const OtpChallenge = require('../auth/otp.model');
+    await OtpChallenge.deleteMany({ target: testPhone });
   } finally {
     smsService.setProvider(null);
   }
