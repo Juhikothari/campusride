@@ -11,6 +11,7 @@ import { useTheme } from '../context/ThemeContext';
 import { Alert, EmptyState, Btn } from '../components/UI';
 import TopHeader from '../components/TopHeader';
 import FloatingChatBot from '../components/FloatingChatBot';
+import CancelReasonModal from '../components/CancelReasonModal';
 // PickupCodeBox removed
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -136,13 +137,13 @@ export default function MyBookingsScreen({ navigation }) {
   }, [canViewBookings, cacheKey]);
 
   if (!canViewBookings) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <EmptyState icon="🚫" title="Sign In Required" subtitle="Please sign in to view your bookings." action={() => navigation.goBack()} actionLabel="Go Back" />
     </SafeAreaView>
   );
 
   if (loading) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />
     </SafeAreaView>
   );
@@ -286,91 +287,32 @@ export default function MyBookingsScreen({ navigation }) {
         )}
       </ScrollView>
 
-      {/* ── Cancellation Reason Modal ── */}
-      <Modal
+      {/* ── Scrollable Cancellation Reason Modal ── */}
+      <CancelReasonModal
         visible={!!cancelModalBooking}
-        transparent
-        animationType="fade"
-        onRequestClose={() => { if (!cancelling) setCancelModalBooking(null); }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: isDark ? '#141a24' : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0' }]}>
-            <Text style={[styles.modalTitle, { color: isDark ? colors.text : '#0f172a' }]}>Reason for Cancellation</Text>
-            <Text style={[styles.modalSubtitle, { color: isDark ? colors.text2 : '#64748b' }]}>
-              Please select why you are cancelling this booking:
-            </Text>
-
-            <ScrollView style={{ maxHeight: 260, marginVertical: 10 }}>
-              {CANCELLATION_REASONS.map((reason) => {
-                const isSel = selectedReason === reason;
-                return (
-                  <TouchableOpacity
-                    key={reason}
-                    style={[
-                      styles.reasonOption,
-                      {
-                        backgroundColor: isSel
-                          ? (isDark ? 'rgba(245,166,35,0.15)' : '#fffbeb')
-                          : (isDark ? colors.surface2 : '#f8fafc'),
-                        borderColor: isSel ? colors.accent : (isDark ? colors.border : '#e2e8f0'),
-                      }
-                    ]}
-                    onPress={() => setSelectedReason(reason)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.radioCircle, { borderColor: isSel ? colors.accent : '#94a3b8' }]}>
-                      {isSel && <View style={styles.radioDot} />}
-                    </View>
-                    <Text style={[styles.reasonText, { color: isSel ? (isDark ? colors.accent : '#b45309') : (isDark ? colors.text : '#1e293b'), fontWeight: isSel ? '700' : '500' }]}>
-                      {reason}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            {selectedReason === 'Other Reason' && (
-              <TextInput
-                style={[
-                  styles.customReasonInput,
-                  {
-                    color: isDark ? colors.text : '#0f172a',
-                    backgroundColor: isDark ? colors.surface2 : '#f1f5f9',
-                    borderColor: isDark ? colors.border : '#cbd5e1',
-                  }
-                ]}
-                placeholder="Enter specific cancellation reason..."
-                placeholderTextColor={isDark ? colors.text3 : '#94a3b8'}
-                value={customReason}
-                onChangeText={setCustomReason}
-                multiline
-                numberOfLines={2}
-              />
-            )}
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-              <TouchableOpacity
-                style={[styles.modalBtnCancel, { borderColor: isDark ? colors.border : '#cbd5e1' }]}
-                onPress={() => setCancelModalBooking(null)}
-                disabled={cancelling}
-              >
-                <Text style={{ color: isDark ? colors.text2 : '#475569', fontWeight: '700' }}>Keep Booking</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtnConfirm, cancelling && { opacity: 0.6 }]}
-                onPress={confirmCancel}
-                disabled={cancelling}
-              >
-                {cancelling ? (
-                  <ActivityIndicator color="#fff" size="small" />
-                ) : (
-                  <Text style={{ color: '#fff', fontWeight: '800' }}>Confirm Cancel</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        title="Reason for Cancellation"
+        confirmLabel="Confirm Cancel"
+        loading={cancelling}
+        onClose={() => { if (!cancelling) setCancelModalBooking(null); }}
+        onConfirm={async (finalReason) => {
+          if (!cancelModalBooking) return;
+          setCancelling(true);
+          try {
+            const rid = cancelModalBooking.rideId?._id || cancelModalBooking.rideId;
+            await api.cancelBooking(cancelModalBooking._id, finalReason);
+            if (rid) {
+              DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId: rid, status: 'cancelled' });
+            }
+            setCancelModalBooking(null);
+            loadData(true);
+            RNAlert.alert('Cancelled', 'Your booking has been cancelled cleanly.');
+          } catch (e) {
+            RNAlert.alert('Error', e.message || 'Could not cancel booking');
+          } finally {
+            setCancelling(false);
+          }
+        }}
+      />
 
       {/* Floating HOGO AI Assistant Button */}
       <FloatingChatBot />

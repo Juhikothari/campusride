@@ -278,3 +278,162 @@ test('OLA MAPS RESILIENCE: Classifies 401/429/503/HTML/timeout cleanly without l
     (err) => err.status === 502 && err.category === 'provider_error'
   );
 });
+
+test('OLA MAPS OAUTH: Uses https://api.olamaps.io/auth/v1/token, caches token, sends Bearer header, and handles failure safely', async () => {
+  olaMaps.resetOAuthCacheForTesting();
+  assert.equal(olaMaps.OLA_DEFAULT_TOKEN_URL, 'https://api.olamaps.io/auth/v1/token');
+
+  let tokenCalls = 0;
+  let capturedTokenUrl = '';
+  let capturedTokenBody = '';
+  let capturedApiHeaders = null;
+
+  const mockOAuthFetch = async (url, init = {}) => {
+    if (url.includes('/auth/v1/token')) {
+      tokenCalls += 1;
+      capturedTokenUrl = url;
+      capturedTokenBody = init.body;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'ola_bearer_tok_123', expires_in: 1800 }),
+      };
+    }
+    capturedApiHeaders = init.headers;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        predictions: [
+          {
+            description: 'RNSIT Gate, Bengaluru',
+            structured_formatting: { main_text: 'RNSIT Gate' },
+            geometry: { location: { lat: 12.902, lng: 77.518 } },
+          },
+        ],
+      }),
+    };
+  };
+
+  // Call 1 -> fetches OAuth token + uses Authorization: Bearer
+  const res1 = await olaMaps.autocomplete(
+    { query: 'rnsit', lat: 12.9, lng: 77.5 },
+    { clientId: 'cid_1', clientSecret: 'csec_super_secret', fetchImpl: mockOAuthFetch }
+  );
+  assert.equal(res1.length, 1);
+  assert.equal(tokenCalls, 1);
+  assert.equal(capturedTokenUrl, 'https://api.olamaps.io/auth/v1/token');
+  assert.match(capturedTokenBody, /grant_type=client_credentials/);
+  assert.match(capturedTokenBody, /scope=openid/);
+  assert.match(capturedTokenBody, /client_id=cid_1/);
+  assert.match(capturedTokenBody, /client_secret=csec_super_secret/);
+  assert.equal(capturedApiHeaders.Authorization, 'Bearer ola_bearer_tok_123');
+
+  // Call 2 -> reuses cached OAuth token (no second token POST)
+  const res2 = await olaMaps.autocomplete(
+    { query: 'rnsit gate', lat: 12.9, lng: 77.5 },
+    { clientId: 'cid_1', clientSecret: 'csec_super_secret', fetchImpl: mockOAuthFetch }
+  );
+  assert.equal(res2.length, 1);
+  assert.equal(tokenCalls, 1);
+
+  // Override token URL & failed OAuth response -> throws auth_error without leaking clientSecret
+  olaMaps.resetOAuthCacheForTesting();
+  await assert.rejects(
+    () => olaMaps.autocomplete(
+      { query: 'rnsit', lat: 12.9, lng: 77.5 },
+      {
+        clientId: 'cid_bad',
+        clientSecret: 'very_secret_never_leak',
+        tokenUrl: 'https://custom-ola.example/auth/v1/token',
+        fetchImpl: async (url) => {
+          assert.equal(url, 'https://custom-ola.example/auth/v1/token');
+          return { ok: false, status: 401, json: async () => ({}) };
+        },
+      }
+    ),
+    (err) => err.status === 401 && err.category === 'auth_error' && !String(err.message).includes('very_secret_never_leak')
+  );
+});
+
+test('OLA MAPS LIMITS: Distance Matrix enforces max 50 pairs (5x10 passes, 51 & 10x10 reject 400) & Directions max 25 waypoints', async () => {
+  const mkPts = (n, baseLat = 12.9) => Array.from({ length: n }, (_, i) => ({ lat: baseLat + i * 0.001, lng: 77.5 + i * 0.001 }));
+  let upstreamCalled = false;
+
+  const mockOkFetch = async (url) => {
+    upstreamCalled = true;
+    if (url.includes('/routing/v1/distanceMatrix')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          rows: Array.from({ length: 5 }, () => ({
+            elements: Array.from({ length: 10 }, () => ({ status: 'OK', distance: { value: 1200 }, duration: { value: 180 } })),
+          })),
+        }),
+      };
+    }
+    if (url.includes('/routing/v1/directions')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          routes: [{
+            overview_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+            legs: [{ distance: { value: 5000 }, duration: { value: 600 }, steps: [] }],
+          }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  // 1. Distance Matrix: 5 x 10 = 50 pairs SUCCEEDS
+  const okMatrix = await olaMaps.distanceMatrix(
+    { origins: mkPts(5), destinations: mkPts(10, 12.95) },
+    { apiKey: 'k', fetchImpl: mockOkFetch }
+  );
+  assert.equal(okMatrix.rows.length, 5);
+  assert.equal(okMatrix.rows[0].length, 10);
+
+  // 2. Distance Matrix: 1 x 51 = 51 pairs REJECTED 400 without upstream call
+  upstreamCalled = false;
+  await assert.rejects(
+    () => olaMaps.distanceMatrix({ origins: mkPts(1), destinations: mkPts(51, 12.95) }, { apiKey: 'k', fetchImpl: mockOkFetch }),
+    (err) => err.status === 400 && /50/.test(err.message)
+  );
+  assert.equal(upstreamCalled, false);
+
+  // 3. Distance Matrix: 10 x 10 = 100 pairs REJECTED 400 without upstream call
+  await assert.rejects(
+    () => olaMaps.distanceMatrix({ origins: mkPts(10), destinations: mkPts(10, 12.95) }, { apiKey: 'k', fetchImpl: mockOkFetch }),
+    (err) => err.status === 400 && /50/.test(err.message)
+  );
+  assert.equal(upstreamCalled, false);
+
+  // 4. Directions: 25 waypoints SUCCEEDS & preserves ordering
+  let capturedDirUrl = '';
+  const dirOk = await olaMaps.directions(
+    { origin: { lat: 12.9, lng: 77.5 }, destination: { lat: 12.99, lng: 77.59 }, waypoints: mkPts(25, 12.91) },
+    {
+      apiKey: 'k',
+      fetchImpl: async (url, init) => {
+        capturedDirUrl = url;
+        return mockOkFetch(url, init);
+      },
+    }
+  );
+  assert.equal(dirOk.routeAvailable, true);
+  assert.match(capturedDirUrl, /12\.91.*12\.934/);
+
+  // 5. Directions: 26 waypoints REJECTED 400 without upstream call
+  upstreamCalled = false;
+  await assert.rejects(
+    () => olaMaps.directions(
+      { origin: { lat: 12.9, lng: 77.5 }, destination: { lat: 12.99, lng: 77.59 }, waypoints: mkPts(26, 12.91) },
+      { apiKey: 'k', fetchImpl: mockOkFetch }
+    ),
+    (err) => err.status === 400 && /25/.test(err.message)
+  );
+  assert.equal(upstreamCalled, false);
+});

@@ -7,14 +7,17 @@
 // mobile clients continue using HOGO_MAP_STYLE (OpenFreeMap) inside MapLibre GL.
 
 const OLA_BASE_URL = (process.env.OLA_MAPS_BASE_URL || 'https://api.olamaps.io').replace(/\/$/, '');
-const OLA_TOKEN_URL =
-  process.env.OLA_MAPS_TOKEN_URL ||
-  'https://account.olamaps.io/realms/olamaps/protocol/openid-connect/token';
+const OLA_DEFAULT_TOKEN_URL = 'https://api.olamaps.io/auth/v1/token';
+const OLA_TOKEN_URL = (process.env.OLA_MAPS_TOKEN_URL || OLA_DEFAULT_TOKEN_URL).trim();
 
 const DEFAULT_TIMEOUT_MS = 5500;
+const MAX_DIRECTIONS_WAYPOINTS = 25;
+const MAX_DISTANCE_MATRIX_PAIRS = 50;
+const MAX_DISTANCE_MATRIX_DIM = 10;
 
 let cachedOAuthToken = null;
 let cachedOAuthExpiresAt = 0;
+let cachedOAuthKey = null;
 
 function getCredentials(overrides = {}) {
   const apiKey = (overrides.apiKey ?? process.env.OLA_MAPS_API_KEY ?? '').trim();
@@ -116,23 +119,29 @@ function buildNormalizedFeature({ name, displayName, lat, lng, category, source,
   };
 }
 
-async function resolveAuth({ apiKey, clientId, clientSecret, fetchImpl = fetch } = {}) {
+async function resolveAuth({ apiKey, clientId, clientSecret, tokenUrl, fetchImpl = fetch } = {}) {
   if (apiKey) {
     return { mode: 'api_key', apiKey };
   }
   if (!clientId || !clientSecret) {
     return null;
   }
-  if (cachedOAuthToken && Date.now() < cachedOAuthExpiresAt) {
+  const effectiveTokenUrl = (tokenUrl || process.env.OLA_MAPS_TOKEN_URL || OLA_DEFAULT_TOKEN_URL).trim();
+  const cacheIdentity = `${effectiveTokenUrl}|${clientId}`;
+  if (cachedOAuthToken && cachedOAuthKey === cacheIdentity && Date.now() < cachedOAuthExpiresAt) {
     return { mode: 'oauth', token: cachedOAuthToken };
   }
+  cachedOAuthToken = null;
+  cachedOAuthExpiresAt = 0;
+  cachedOAuthKey = null;
+
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
     scope: 'openid',
     client_id: clientId,
     client_secret: clientSecret,
   });
-  const resp = await fetchImpl(OLA_TOKEN_URL, {
+  const resp = await fetchImpl(effectiveTokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
@@ -146,10 +155,14 @@ async function resolveAuth({ apiKey, clientId, clientSecret, fetchImpl = fetch }
   }
   const tokenJson = await resp.json();
   if (!tokenJson?.access_token) {
-    throw new Error('Ola OAuth token response missing access_token');
+    const err = new Error('Ola OAuth token response missing access_token');
+    err.status = 502;
+    err.category = 'provider_error';
+    throw err;
   }
   const ttlSec = Math.max(60, Number(tokenJson.expires_in) || 1800);
   cachedOAuthToken = tokenJson.access_token;
+  cachedOAuthKey = cacheIdentity;
   cachedOAuthExpiresAt = Date.now() + (ttlSec - 45) * 1000;
   return { mode: 'oauth', token: cachedOAuthToken };
 }
@@ -168,7 +181,7 @@ async function olaRequest(endpointPath, { method = 'GET', query = {}, body = nul
   const creds = getCredentials(options);
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = Number(options.timeoutMs) || DEFAULT_TIMEOUT_MS;
-  const authInfo = await resolveAuth({ ...creds, fetchImpl });
+  const authInfo = await resolveAuth({ ...creds, tokenUrl: options.tokenUrl, fetchImpl });
   if (!authInfo) {
     return null;
   }
@@ -395,7 +408,23 @@ async function directions({ origin, destination, waypoints = [], overview = 'ful
   if (!origin || !destination || !isValidCoord(origin.lat, origin.lng) || !isValidCoord(destination.lat, destination.lng)) {
     throw classifyHttpError(400, 'Valid origin and destination coordinates are required');
   }
-  if (!isConfigured(options) && !options.apiKey && !options.clientId) return null;
+
+  let validatedWps = [];
+  if (Array.isArray(waypoints) && waypoints.length > 0) {
+    if (waypoints.length > MAX_DIRECTIONS_WAYPOINTS) {
+      throw classifyHttpError(400, `Maximum ${MAX_DIRECTIONS_WAYPOINTS} waypoints allowed per Directions request`);
+    }
+    for (const w of waypoints) {
+      if (!w || !isValidCoord(Number(w.lat), Number(w.lng))) {
+        throw classifyHttpError(400, 'Every waypoint must contain valid lat and lng coordinates');
+      }
+      validatedWps.push({ lat: Number(w.lat), lng: Number(w.lng) });
+    }
+  } else if (waypoints !== undefined && waypoints !== null && !Array.isArray(waypoints)) {
+    throw classifyHttpError(400, 'waypoints must be an array of coordinates');
+  }
+
+  if (!isConfigured(options) && !options.apiKey && !(options.clientId && options.clientSecret)) return null;
 
   const queryParams = {
     origin: `${origin.lat},${origin.lng}`,
@@ -404,11 +433,8 @@ async function directions({ origin, destination, waypoints = [], overview = 'ful
     steps: steps ? 'true' : 'false',
   };
 
-  if (Array.isArray(waypoints) && waypoints.length > 0) {
-    const validWps = waypoints.filter((w) => w && isValidCoord(w.lat, w.lng));
-    if (validWps.length > 0) {
-      queryParams.waypoints = validWps.map((w) => `${w.lat},${w.lng}`).join('|');
-    }
+  if (validatedWps.length > 0) {
+    queryParams.waypoints = validatedWps.map((w) => `${w.lat},${w.lng}`).join('|');
   }
 
   const data = await olaRequest('/routing/v1/directions', {
@@ -486,12 +512,40 @@ async function directions({ origin, destination, waypoints = [], overview = 'ful
  * 6. Distance Matrix API (GET /routing/v1/distanceMatrix)
  */
 async function distanceMatrix({ origins = [], destinations = [], mode = 'driving' } = {}, options = {}) {
-  const validOrigins = origins.filter((o) => o && isValidCoord(o.lat, o.lng));
-  const validDests = destinations.filter((d) => d && isValidCoord(d.lat, d.lng));
-  if (!validOrigins.length || !validDests.length) {
+  if (!Array.isArray(origins) || !Array.isArray(destinations) || origins.length === 0 || destinations.length === 0) {
     throw classifyHttpError(400, 'At least one valid origin and destination coordinate pair is required');
   }
-  if (!isConfigured(options) && !options.apiKey && !options.clientId) return null;
+
+  const validOrigins = [];
+  for (const o of origins) {
+    if (!o || !isValidCoord(Number(o.lat), Number(o.lng))) {
+      throw classifyHttpError(400, 'Every origin must contain valid lat and lng coordinates');
+    }
+    validOrigins.push({ lat: Number(o.lat), lng: Number(o.lng) });
+  }
+
+  const validDests = [];
+  for (const d of destinations) {
+    if (!d || !isValidCoord(Number(d.lat), Number(d.lng))) {
+      throw classifyHttpError(400, 'Every destination must contain valid lat and lng coordinates');
+    }
+    validDests.push({ lat: Number(d.lat), lng: Number(d.lng) });
+  }
+
+  if (validOrigins.length * validDests.length > MAX_DISTANCE_MATRIX_PAIRS) {
+    throw classifyHttpError(
+      400,
+      `Maximum ${MAX_DISTANCE_MATRIX_PAIRS} origin-destination pairs allowed per Distance Matrix request`
+    );
+  }
+  if (validOrigins.length > MAX_DISTANCE_MATRIX_DIM || validDests.length > MAX_DISTANCE_MATRIX_DIM) {
+    throw classifyHttpError(
+      400,
+      `Maximum ${MAX_DISTANCE_MATRIX_DIM} origins and ${MAX_DISTANCE_MATRIX_DIM} destinations allowed per Distance Matrix request`
+    );
+  }
+
+  if (!isConfigured(options) && !options.apiKey && !(options.clientId && options.clientSecret)) return null;
 
   const data = await olaRequest('/routing/v1/distanceMatrix', {
     query: {
@@ -588,9 +642,15 @@ async function snapToRoad({ points = [], enhancePath = false } = {}, options = {
 function resetOAuthCacheForTesting() {
   cachedOAuthToken = null;
   cachedOAuthExpiresAt = 0;
+  cachedOAuthKey = null;
 }
 
 module.exports = {
+  OLA_DEFAULT_TOKEN_URL,
+  OLA_TOKEN_URL,
+  MAX_DIRECTIONS_WAYPOINTS,
+  MAX_DISTANCE_MATRIX_PAIRS,
+  MAX_DISTANCE_MATRIX_DIM,
   isConfigured,
   isValidCoord,
   decodePolyline,

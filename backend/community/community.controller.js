@@ -12,17 +12,25 @@ exports.getPosts = async (req, res) => {
     const normalizedCollege = user.college.trim().toLowerCase();
     const queryFilter = { college: normalizedCollege };
 
-    // If 'walk' requested, filter to walk only; if not specified or 'community', exclude walk posts
+    // If 'walk' requested, filter to walk only; visible until (scheduledAt || createdAt) + 4 hours
     if (req.query.type === 'walk') {
       queryFilter.type = 'walk';
-      // Automatically purge walks older than 4 hours
       const fourHoursAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
       try {
-        await Post.deleteMany({ type: 'walk', createdAt: { $lt: fourHoursAgo } });
+        await Post.deleteMany({
+          type: 'walk',
+          $or: [
+            { scheduledAt: { $ne: null, $lt: fourHoursAgo } },
+            { scheduledAt: null, createdAt: { $lt: fourHoursAgo } },
+          ],
+        });
       } catch (delErr) {
         console.error('[WalkPurge] Error auto-deleting stale walks:', delErr?.message);
       }
-      queryFilter.createdAt = { $gte: fourHoursAgo };
+      queryFilter.$or = [
+        { scheduledAt: { $gte: fourHoursAgo } },
+        { scheduledAt: null, createdAt: { $gte: fourHoursAgo } },
+      ];
     } else if (req.query.type !== 'all') {
       queryFilter.type = { $ne: 'walk' };
     }
@@ -42,7 +50,7 @@ exports.getPosts = async (req, res) => {
 // POST /api/community  — create a post, store college on it
 exports.createPost = async (req, res) => {
   try {
-    const { content, type, anonymous, attachments } = req.body;
+    const { content, type, anonymous, attachments, scheduledAt } = req.body;
     if (!content?.trim()) return res.status(400).json({ message: 'Content is required' });
 
     const user = await User.findById(req.user.userId).select('college');
@@ -52,6 +60,12 @@ exports.createPost = async (req, res) => {
     const allowed = ['tip', 'landmark', 'alert', 'walk', 'general', 'question'];
     if (!allowed.includes(cleanType)) cleanType = 'tip';
 
+    let parsedScheduledAt = null;
+    if (cleanType === 'walk' && scheduledAt) {
+      const d = new Date(scheduledAt);
+      if (!Number.isNaN(d.getTime())) parsedScheduledAt = d;
+    }
+
     const post = new Post({
       author:      req.user.userId,
       college:     user.college.trim().toLowerCase(),
@@ -59,6 +73,7 @@ exports.createPost = async (req, res) => {
       type:        cleanType,
       anonymous:   !!anonymous,
       attachments: attachments || [],
+      ...(parsedScheduledAt ? { scheduledAt: parsedScheduledAt } : {}),
     });
 
     await post.save();

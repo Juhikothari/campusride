@@ -68,7 +68,7 @@ export default function SuspendedAccountScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
       <View style={styles.center}>
         <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? 'rgba(239,68,68,0.4)' : '#fca5a5' }]}>
           <View style={styles.iconWrap}>

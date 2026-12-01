@@ -62,6 +62,33 @@ export default function RegisterScreen({ navigation }) {
   const [error,     setError]     = useState('');
   const [loading,   setLoading]   = useState(false);
 
+  // Account creation Email & Phone OTP verification state
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [phoneVerifToken, setPhoneVerifToken] = useState('');
+  const [phoneOtpBusy, setPhoneOtpBusy] = useState(false);
+  const [phoneCooldown, setPhoneCooldown] = useState(0);
+
+  const [emailOtp, setEmailOtp] = useState('');
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerifToken, setEmailVerifToken] = useState('');
+  const [emailOtpBusy, setEmailOtpBusy] = useState(false);
+  const [emailCooldown, setEmailCooldown] = useState(0);
+
+  useEffect(() => {
+    if (phoneCooldown <= 0) return;
+    const t = setTimeout(() => setPhoneCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phoneCooldown]);
+
+  useEffect(() => {
+    if (emailCooldown <= 0) return;
+    const t = setTimeout(() => setEmailCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [emailCooldown]);
+
   const isProvider = role === 'provider' || role === 'both';
 
   const [remoteColleges, setRemoteColleges] = useState(null);
@@ -207,11 +234,97 @@ export default function RegisterScreen({ navigation }) {
     );
   };
 
+  const handleSendPhoneOtp = async () => {
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      setError('Enter a valid 10-digit mobile number first');
+      return;
+    }
+    setError('');
+    setPhoneOtpBusy(true);
+    try {
+      const res = await api.sendRegPhoneOtp(cleanPhone);
+      setPhoneOtpSent(true);
+      setPhoneCooldown(res?.cooldownSec || 60);
+      RNAlert.alert('OTP Sent', res?.message || 'Phone verification OTP sent via SMS.');
+    } catch (err) {
+      setError(err.message || 'Could not send phone OTP');
+    } finally {
+      setPhoneOtpBusy(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    if (phoneOtp.trim().length < 4) {
+      setError('Enter the OTP received on your phone');
+      return;
+    }
+    setError('');
+    setPhoneOtpBusy(true);
+    try {
+      const res = await api.verifyRegPhoneOtp(phone.replace(/\D/g, ''), phoneOtp.trim());
+      if (res?.verified && res?.phoneVerificationToken) {
+        setPhoneVerified(true);
+        setPhoneVerifToken(res.phoneVerificationToken);
+      } else {
+        setError('Phone OTP verification failed');
+      }
+    } catch (err) {
+      setError(err.message || 'Invalid phone OTP');
+    } finally {
+      setPhoneOtpBusy(false);
+    }
+  };
+
+  const handleSendEmailOtp = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/\S+@\S+\.\S+/.test(cleanEmail)) {
+      setError('Enter a valid college email first');
+      return;
+    }
+    setError('');
+    setEmailOtpBusy(true);
+    try {
+      const res = await api.sendRegEmailOtp(cleanEmail, college.trim(), role);
+      setEmailOtpSent(true);
+      setEmailCooldown(res?.cooldownSec || 60);
+      RNAlert.alert('OTP Sent', res?.message || 'Email verification OTP sent to your college email.');
+    } catch (err) {
+      setError(err.message || 'Could not send email OTP');
+    } finally {
+      setEmailOtpBusy(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    if (emailOtp.trim().length < 4) {
+      setError('Enter the OTP received on your email');
+      return;
+    }
+    setError('');
+    setEmailOtpBusy(true);
+    try {
+      const res = await api.verifyRegEmailOtp(email.trim().toLowerCase(), emailOtp.trim());
+      if (res?.verified && res?.emailVerificationToken) {
+        setEmailVerified(true);
+        setEmailVerifToken(res.emailVerificationToken);
+      } else {
+        setError('Email OTP verification failed');
+      }
+    } catch (err) {
+      setError(err.message || 'Invalid email OTP');
+    } finally {
+      setEmailOtpBusy(false);
+    }
+  };
+
   const validateStep1 = () => {
     if (!name.trim())     return 'Full name is required';
     if (!phone.trim())    return 'Phone number is required';
+    if (!phoneVerified || !phoneVerifToken) return 'Please verify your phone number with OTP before creating account';
     if (!email.trim())    return 'College email is required';
     if (!/\S+@\S+\.\S+/.test(email)) return 'Enter a valid college email';
+    if (!emailVerified || !emailVerifToken) return 'Please verify your college email with OTP before creating account';
     if (!college.trim() && role !== 'admin') return 'College / University is required';
     if (password.length < 6) return 'Password must be at least 6 characters';
     if (password !== confirm) return 'Passwords do not match';
@@ -281,6 +394,8 @@ export default function RegisterScreen({ navigation }) {
         drivingLicense: uploadedDocs.drivingLicense || null,
         collegeIdCard:  uploadedDocs.collegeIdCard || null,
         regUploadTokens,
+        emailVerificationToken: emailVerifToken,
+        phoneVerificationToken: phoneVerifToken,
       });
 
       await AsyncStorage.setItem('@show_onboarding_carousel', 'true').catch(() => {});
@@ -301,7 +416,7 @@ export default function RegisterScreen({ navigation }) {
 
   // ── Step 1: Basic Info (Pixel-perfect matching Image 1) ──────
   if (step === 1) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginBottom: 14 }}>
@@ -347,7 +462,7 @@ export default function RegisterScreen({ navigation }) {
 
           <Alert message={error} />
 
-          {/* Row 1: Full Name & Phone */}
+          {/* Row 1: Full Name & Phone + OTP Verification */}
           <View style={styles.twoColRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>FULL NAME *</Text>
@@ -363,9 +478,15 @@ export default function RegisterScreen({ navigation }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>PHONE *</Text>
               <TextInput
-                style={styles.textInput}
+                style={[styles.textInput, phoneVerified && { borderColor: colors.green }]}
                 value={phone}
-                onChangeText={t => setPhone(t.replace(/\D/g, ''))}
+                onChangeText={t => {
+                  setPhone(t.replace(/\D/g, ''));
+                  setPhoneVerified(false);
+                  setPhoneVerifToken('');
+                  setPhoneOtpSent(false);
+                  setPhoneOtp('');
+                }}
                 placeholder="10-digit mobile number"
                 placeholderTextColor={colors.text3}
                 keyboardType="phone-pad"
@@ -374,14 +495,60 @@ export default function RegisterScreen({ navigation }) {
             </View>
           </View>
 
+          {/* Phone OTP Verification Bar */}
+          <View style={{ marginBottom: 12, backgroundColor: '#111620', borderRadius: radius.md, borderWidth: 1, borderColor: phoneVerified ? colors.green : '#262d3d', padding: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ color: phoneVerified ? colors.green : colors.text2, fontSize: 12, fontWeight: '700', flex: 1 }}>
+                {phoneVerified ? '✓ Phone Number Verified via OTP' : '📱 Verify Phone Number via SMS OTP'}
+              </Text>
+              {!phoneVerified && (
+                <TouchableOpacity
+                  onPress={handleSendPhoneOtp}
+                  disabled={phoneOtpBusy || phoneCooldown > 0}
+                  style={{ backgroundColor: phoneCooldown > 0 ? '#1f2937' : colors.accent, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm }}
+                >
+                  <Text style={{ color: phoneCooldown > 0 ? colors.text3 : '#000', fontSize: 11, fontWeight: '800' }}>
+                    {phoneCooldown > 0 ? `Resend (${phoneCooldown}s)` : (phoneOtpSent ? 'Resend OTP' : 'Send OTP')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {phoneOtpSent && !phoneVerified && (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.textInput, { flex: 1, paddingVertical: 8 }]}
+                  value={phoneOtp}
+                  onChangeText={t => setPhoneOtp(t.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit SMS OTP"
+                  placeholderTextColor={colors.text3}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+                <TouchableOpacity
+                  onPress={handleVerifyPhoneOtp}
+                  disabled={phoneOtpBusy}
+                  style={{ backgroundColor: colors.green, paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.md }}
+                >
+                  <Text style={{ color: '#000', fontSize: 12, fontWeight: '800' }}>Verify</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+
           {/* Row 2: College Email & College USN */}
           <View style={styles.twoColRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>COLLEGE EMAIL *</Text>
               <TextInput
-                style={styles.textInput}
+                style={[styles.textInput, emailVerified && { borderColor: colors.green }]}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={t => {
+                  setEmail(t);
+                  setEmailVerified(false);
+                  setEmailVerifToken('');
+                  setEmailOtpSent(false);
+                  setEmailOtp('');
+                }}
                 placeholder="you@college.edu"
                 placeholderTextColor={colors.text3}
                 keyboardType="email-address"
@@ -400,6 +567,46 @@ export default function RegisterScreen({ navigation }) {
                 maxLength={15}
               />
             </View>
+          </View>
+
+          {/* College Email OTP Verification Bar */}
+          <View style={{ marginBottom: 12, backgroundColor: '#111620', borderRadius: radius.md, borderWidth: 1, borderColor: emailVerified ? colors.green : '#262d3d', padding: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ color: emailVerified ? colors.green : colors.text2, fontSize: 12, fontWeight: '700', flex: 1 }}>
+                {emailVerified ? '✓ College Email Verified via OTP' : '📧 Verify College Email via OTP'}
+              </Text>
+              {!emailVerified && (
+                <TouchableOpacity
+                  onPress={handleSendEmailOtp}
+                  disabled={emailOtpBusy || emailCooldown > 0}
+                  style={{ backgroundColor: emailCooldown > 0 ? '#1f2937' : colors.accent, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm }}
+                >
+                  <Text style={{ color: emailCooldown > 0 ? colors.text3 : '#000', fontSize: 11, fontWeight: '800' }}>
+                    {emailCooldown > 0 ? `Resend (${emailCooldown}s)` : (emailOtpSent ? 'Resend OTP' : 'Send OTP')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {emailOtpSent && !emailVerified && (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <TextInput
+                  style={[styles.textInput, { flex: 1, paddingVertical: 8 }]}
+                  value={emailOtp}
+                  onChangeText={t => setEmailOtp(t.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit Email OTP"
+                  placeholderTextColor={colors.text3}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+                <TouchableOpacity
+                  onPress={handleVerifyEmailOtp}
+                  disabled={emailOtpBusy}
+                  style={{ backgroundColor: colors.green, paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.md }}
+                >
+                  <Text style={{ color: '#000', fontSize: 12, fontWeight: '800' }}>Verify</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Row 3: College / University Dropdown & Emergency Contact */}
@@ -704,7 +911,7 @@ export default function RegisterScreen({ navigation }) {
 
   // ── Step 2: Provider Vehicles & KYC Docs ──────────────────────
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <TouchableOpacity onPress={() => setStep(1)} style={{ marginBottom: 16 }}>

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal, View, Text, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet,
+  KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
 import { colors, radius } from '../theme';
 import { useTheme } from '../context/ThemeContext';
@@ -25,6 +26,7 @@ export default function CancelReasonModal({
   onConfirm,
 }) {
   const { isDark } = useTheme();
+  const scrollRef = useRef(null);
   const [selectedReason, setSelectedReason] = useState(CANCELLATION_REASONS[0]);
   const [customReason, setCustomReason] = useState('');
 
@@ -45,78 +47,99 @@ export default function CancelReasonModal({
 
   return (
     <Modal visible={Boolean(visible)} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-          <Text style={[styles.title, { color: isDark ? colors.text : '#0f172a' }]}>{title}</Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
-
-          {CANCELLATION_REASONS.map(reason => {
-            const active = selectedReason === reason;
-            return (
-              <TouchableOpacity
-                key={reason}
-                onPress={() => setSelectedReason(reason)}
-                style={[styles.optionRow, {
-                  backgroundColor: active ? 'rgba(248,113,113,0.12)' : (isDark ? '#1a202c' : '#f8fafc'),
-                  borderColor: active ? colors.red : (isDark ? colors.border : '#cbd5e1'),
-                }]}
-                activeOpacity={0.75}
-              >
-                <View style={[styles.radio, {
-                  borderColor: active ? colors.red : colors.text3,
-                  backgroundColor: active ? colors.red : 'transparent',
-                }]}>
-                  {active && <View style={styles.radioInner} />}
-                </View>
-                <Text style={[styles.optionText, {
-                  color: isDark ? colors.text : '#0f172a',
-                  fontWeight: active ? '700' : '500',
-                }]}>
-                  {reason}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          {selectedReason === 'Other Reason' && (
-            <TextInput
-              placeholder="Write brief reason..."
-              placeholderTextColor={colors.text3}
-              value={customReason}
-              onChangeText={setCustomReason}
-              style={[styles.input, {
-                backgroundColor: isDark ? '#0d1117' : '#f1f5f9',
-                borderColor: isDark ? colors.border : '#cbd5e1',
-                color: isDark ? colors.text : '#0f172a',
-              }]}
-              multiline
-              maxLength={120}
-            />
-          )}
-
-          <View style={styles.btnRow}>
-            <TouchableOpacity
-              onPress={onClose}
-              disabled={loading}
-              style={[styles.keepBtn, { borderColor: isDark ? colors.border : '#cbd5e1' }]}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <View style={styles.backdrop}>
+          <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
+            <ScrollView
+              ref={scrollRef}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={true}
+              style={{ maxHeight: 440 }}
+              contentContainerStyle={{ paddingBottom: 6 }}
             >
-              <Text style={[styles.keepBtnText, { color: isDark ? colors.text : '#0f172a' }]}>Keep Ride</Text>
-            </TouchableOpacity>
+              <Text style={[styles.title, { color: isDark ? colors.text : '#0f172a' }]}>{title}</Text>
+              <Text style={styles.subtitle}>{subtitle}</Text>
 
-            <TouchableOpacity
-              onPress={handleConfirm}
-              disabled={loading}
-              style={styles.confirmBtn}
-            >
-              {loading ? (
-                <ActivityIndicator color="#ffffff" size="small" />
-              ) : (
-                <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
+              {CANCELLATION_REASONS.map(reason => {
+                const active = selectedReason === reason;
+                return (
+                  <TouchableOpacity
+                    key={reason}
+                    onPress={() => {
+                      setSelectedReason(reason);
+                      if (reason === 'Other Reason') {
+                        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
+                      }
+                    }}
+                    style={[styles.optionRow, {
+                      backgroundColor: active ? 'rgba(248,113,113,0.12)' : (isDark ? '#1a202c' : '#f8fafc'),
+                      borderColor: active ? colors.red : (isDark ? colors.border : '#cbd5e1'),
+                    }]}
+                    activeOpacity={0.75}
+                  >
+                    <View style={[styles.radio, {
+                      borderColor: active ? colors.red : colors.text3,
+                      backgroundColor: active ? colors.red : 'transparent',
+                    }]}>
+                      {active && <View style={styles.radioInner} />}
+                    </View>
+                    <Text style={[styles.optionText, {
+                      color: isDark ? colors.text : '#0f172a',
+                      fontWeight: active ? '700' : '500',
+                    }]}>
+                      {reason}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              {selectedReason === 'Other Reason' && (
+                <TextInput
+                  placeholder="Write brief reason..."
+                  placeholderTextColor={colors.text3}
+                  value={customReason}
+                  onChangeText={setCustomReason}
+                  onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150)}
+                  style={[styles.input, {
+                    backgroundColor: isDark ? '#0d1117' : '#f1f5f9',
+                    borderColor: isDark ? colors.border : '#cbd5e1',
+                    color: isDark ? colors.text : '#0f172a',
+                  }]}
+                  multiline
+                  numberOfLines={3}
+                  maxLength={160}
+                  textAlignVertical="top"
+                />
               )}
-            </TouchableOpacity>
+
+              <View style={styles.btnRow}>
+                <TouchableOpacity
+                  onPress={onClose}
+                  disabled={loading}
+                  style={[styles.keepBtn, { borderColor: isDark ? colors.border : '#cbd5e1' }]}
+                >
+                  <Text style={[styles.keepBtnText, { color: isDark ? colors.text : '#0f172a' }]}>Keep Ride</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleConfirm}
+                  disabled={loading}
+                  style={styles.confirmBtn}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Text style={styles.confirmBtnText}>{confirmLabel}</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

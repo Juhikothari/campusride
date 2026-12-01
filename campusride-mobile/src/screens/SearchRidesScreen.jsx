@@ -206,7 +206,7 @@ export default function SearchRidesScreen({ navigation }) {
   }, []);
 
   if (!isSeeker) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <EmptyState icon="🚫" title="Access Denied" subtitle="Only seekers can search for rides." action={() => navigation.goBack()} actionLabel="Go Back" />
     </SafeAreaView>
   );

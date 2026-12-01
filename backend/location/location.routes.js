@@ -503,6 +503,11 @@ router.get('/route', auth, async (req, res) => {
       if (parsedWps === null) {
         return res.status(400).json({ message: 'Invalid waypoints coordinate format (expected lat,lng|...)' });
       }
+      if (parsedWps.length > olaMaps.MAX_DIRECTIONS_WAYPOINTS) {
+        return res.status(400).json({
+          message: `Maximum ${olaMaps.MAX_DIRECTIONS_WAYPOINTS} waypoints allowed per Directions request`,
+        });
+      }
       waypoints = parsedWps;
     }
 
@@ -773,8 +778,15 @@ router.get('/distance-matrix', auth, async (req, res) => {
     if (!origins || !destinations || origins.length === 0 || destinations.length === 0) {
       return res.status(400).json({ message: 'Valid pipe-separated origins and destinations coordinates are required' });
     }
-    if (origins.length > 10 || destinations.length > 10) {
-      return res.status(400).json({ message: 'Maximum 10 origins and 10 destinations per matrix request' });
+    if (origins.length * destinations.length > olaMaps.MAX_DISTANCE_MATRIX_PAIRS) {
+      return res.status(400).json({
+        message: `Maximum ${olaMaps.MAX_DISTANCE_MATRIX_PAIRS} origin-destination pairs allowed per Distance Matrix request`,
+      });
+    }
+    if (origins.length > olaMaps.MAX_DISTANCE_MATRIX_DIM || destinations.length > olaMaps.MAX_DISTANCE_MATRIX_DIM) {
+      return res.status(400).json({
+        message: `Maximum ${olaMaps.MAX_DISTANCE_MATRIX_DIM} origins and ${olaMaps.MAX_DISTANCE_MATRIX_DIM} destinations per matrix request`,
+      });
     }
 
     const cacheKey = `matrix:${req.query.origins}->${req.query.destinations}`;

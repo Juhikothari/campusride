@@ -32,6 +32,16 @@ class UnconfiguredSMSProvider extends BaseSMSProvider {
   }
 }
 
+function formatE164Phone(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('+')) return '+' + s.slice(1).replace(/\D/g, '');
+  const digits = s.replace(/\D/g, '');
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  return digits.startsWith('0') && digits.length === 11 ? `+91${digits.slice(1)}` : (digits ? `+${digits}` : '');
+}
+
 /**
  * Twilio SMS Provider (REST API)
  */
@@ -45,8 +55,9 @@ class TwilioSMSProvider extends BaseSMSProvider {
   }
 
   async sendSMS({ to, message }) {
+    const formattedTo = formatE164Phone(to);
     const bodyParams = {
-      To: to,
+      To: formattedTo || to,
       From: this.fromNumber,
       Body: message
     };
@@ -153,8 +164,9 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
   }
 
   async sendSMS({ to, message }) {
-    // Sanitize phone number (strip +91 if present for Indian numbers)
-    const cleanNumber = to.replace(/^\+91/, '').replace(/\D/g, '');
+    // Sanitize phone number to trailing 10 digits for Indian Fast2SMS gateway
+    const digits = String(to || '').replace(/\D/g, '');
+    const cleanNumber = digits.length > 10 ? digits.slice(-10) : digits;
     const postData = JSON.stringify({
       route: 'v3',
       sender_id: this.senderId,
@@ -287,12 +299,17 @@ class MockSMSProvider extends BaseSMSProvider {
  */
 class SMSService {
   constructor() {
+    this.customProvider = null;
     this.provider = this._resolveProvider();
   }
 
   _resolveProvider() {
-    const providerName = (process.env.SMS_PROVIDER || '').toLowerCase();
-    
+    const providerName = (process.env.SMS_PROVIDER || '').toLowerCase().trim();
+    const sid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
+    const token = (process.env.TWILIO_AUTH_TOKEN || '').trim();
+    const from = (process.env.TWILIO_PHONE_NUMBER || '').trim();
+    const fastKey = (process.env.FAST2SMS_API_KEY || '').trim();
+
     if (providerName === 'mock') {
       return new MockSMSProvider(
         process.env.MOCK_SMS_FAIL === 'true',
@@ -301,9 +318,6 @@ class SMSService {
     }
 
     if (providerName === 'twilio') {
-      const sid = process.env.TWILIO_ACCOUNT_SID;
-      const token = process.env.TWILIO_AUTH_TOKEN;
-      const from = process.env.TWILIO_PHONE_NUMBER;
       if (sid && token && from) {
         return new TwilioSMSProvider(sid, token, from);
       }
@@ -311,11 +325,20 @@ class SMSService {
     }
 
     if (providerName === 'fast2sms') {
-      const apiKey = process.env.FAST2SMS_API_KEY;
-      if (apiKey) {
-        return new Fast2SMSSMSProvider(apiKey);
+      if (fastKey) {
+        return new Fast2SMSSMSProvider(fastKey);
       }
       return new UnconfiguredSMSProvider('Fast2SMS provider selected but FAST2SMS_API_KEY missing.');
+    }
+
+    // Auto-detect configured gateway even if SMS_PROVIDER env var was not explicitly set
+    if (!providerName) {
+      if (sid && token && from) {
+        return new TwilioSMSProvider(sid, token, from);
+      }
+      if (fastKey) {
+        return new Fast2SMSSMSProvider(fastKey);
+      }
     }
 
     // Default: Unconfigured provider
@@ -326,7 +349,8 @@ class SMSService {
    * Set custom provider (useful for testing)
    */
   setProvider(provider) {
-    this.provider = provider;
+    this.customProvider = provider || null;
+    this.provider = provider || this._resolveProvider();
   }
 
   /**
@@ -337,16 +361,18 @@ class SMSService {
   async sendSMS({ to, message, idempotencyKey, maxRetries = 2 }) {
     let attempts = 0;
     let lastResult = null;
+    const activeProvider = this.customProvider || this._resolveProvider();
+    this.provider = activeProvider;
 
     // Unconfigured provider doesn't need retries
-    if (this.provider instanceof UnconfiguredSMSProvider) {
-      return await this.provider.sendSMS({ to, message, idempotencyKey });
+    if (activeProvider instanceof UnconfiguredSMSProvider) {
+      return await activeProvider.sendSMS({ to, message, idempotencyKey });
     }
 
     while (attempts <= maxRetries) {
       attempts++;
       try {
-        lastResult = await this.provider.sendSMS({ to, message, idempotencyKey });
+        lastResult = await activeProvider.sendSMS({ to, message, idempotencyKey });
         lastResult.attempts = attempts;
         if (lastResult.success || lastResult.status === 'client_action_required') {
           return lastResult;
@@ -355,7 +381,7 @@ class SMSService {
         lastResult = {
           success: false,
           status: 'failed',
-          provider: this.provider.name,
+          provider: activeProvider.name,
           messageId: null,
           error: err.message,
           attempts

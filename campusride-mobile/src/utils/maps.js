@@ -74,7 +74,7 @@ export async function openGoogleMaps({
 
   if (destStr) {
     const encodedDest = encodeURIComponent(destStr);
-    let params = `api=1&destination=${encodedDest}&travelmode=${travelmode}&dir_action=navigate`;
+    let params = `api=1&destination=${encodedDest}&travelmode=${travelmode}`;
 
     if (origStr) {
       params += `&origin=${encodeURIComponent(origStr)}`;
@@ -88,24 +88,10 @@ export async function openGoogleMaps({
       params += `&waypoints=${validWaypoints.map(encodeURIComponent).join('|')}`;
     }
 
+    // Standard Google Maps Directions URL opens the route overview with the Start navigation button
+    // (omitting fixed origin lets Google Maps use current GPS as starting location for live tracking).
     webUrl = `https://www.google.com/maps/dir/?${params}`;
-    // When navigating directly to a destination without intermediate waypoints on Android,
-    // google.navigation launches active turn-by-turn Follow Navigation immediately instead of preview.
-    const navMode = travelmode === 'walking' ? 'w' : travelmode === 'bicycling' ? 'b' : 'd';
-    const directNavUrl = Platform.OS === 'android' && validWaypoints.length === 0
-      ? `google.navigation:q=${encodedDest}&mode=${navMode}`
-      : '';
     intentUrl = `intent://www.google.com/maps/dir/?${params}#Intent;scheme=https;package=com.google.android.apps.maps;end`;
-
-    if (directNavUrl) {
-      try {
-        const canDirect = await Linking.canOpenURL(directNavUrl);
-        if (canDirect) {
-          await Linking.openURL(directNavUrl);
-          return;
-        }
-      } catch {}
-    }
   } else {
     const searchTarget = formatPoint(query || origin);
     if (searchTarget) {

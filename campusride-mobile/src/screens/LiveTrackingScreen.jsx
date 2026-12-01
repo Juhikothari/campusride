@@ -256,11 +256,15 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return null;
   };
 
-  // Seeker map shows ONLY the seeker's own pickup and drop destination (never provider's endpoint)
+  // Seeker map shows ONLY the seeker's own pickup and drop destination (never provider's start point as pickup)
   const effectivePickupCoord = useMemo(() => {
-    if (!isDriver && rideInfo?.myBooking?.pickup) {
-      const pt = extractLatLng(rideInfo.myBooking.pickup);
-      if (pt) return { latitude: pt.lat, longitude: pt.lng, address: rideInfo.myBooking.pickup.address };
+    if (!isDriver) {
+      const mbPickup = rideInfo?.myBooking?.pickup;
+      if (mbPickup) {
+        const pt = extractLatLng(mbPickup);
+        if (pt) return { latitude: pt.lat, longitude: pt.lng, address: mbPickup.address };
+      }
+      return null;
     }
     return pickupCoords ? { latitude: pickupCoords.latitude, longitude: pickupCoords.longitude, address: rideInfo?.pickup?.address } : null;
   }, [isDriver, rideInfo?.myBooking?.pickup, pickupCoords, rideInfo?.pickup?.address]);
@@ -512,6 +516,23 @@ export default function LiveTrackingScreen({ navigation, route }) {
     }
   }, [activeRideId, userLat, userLng, user, getEmergencyContactNumber]);
 
+  const [sosFallbackPhone, setSosFallbackPhone] = useState('');
+  const [sosNeedsDeviceSms, setSosNeedsDeviceSms] = useState(false);
+
+  const openDeviceSosSms = useCallback(async (phoneOverride = '') => {
+    const cleanPhone = phoneOverride || sosFallbackPhone || (await getEmergencyContactNumber());
+    const mapUrl = (userLat && userLng) ? `https://maps.google.com/?q=${userLat},${userLng}` : '';
+    const userName = user?.name || user?.usn || 'Campus Commuter';
+    const smsMsg = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on HOGO!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Active on ride route'}`;
+    const smsBody = encodeURIComponent(smsMsg);
+    if (cleanPhone) {
+      Linking.openURL(Platform.OS === 'ios' ? `sms:${cleanPhone}&body=${smsBody}` : `sms:${cleanPhone}?body=${smsBody}`)
+        .catch(() => Linking.openURL(`sms:${cleanPhone}`).catch(() => {}));
+    } else {
+      Linking.openURL(Platform.OS === 'ios' ? `sms:&body=${smsBody}` : `sms:?body=${smsBody}`).catch(() => {});
+    }
+  }, [sosFallbackPhone, getEmergencyContactNumber, userLat, userLng, user]);
+
   const handleDialSosCall = useCallback(async (skipBackendLog = false) => {
     setSosLoading(true);
     try {
@@ -520,6 +541,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       if (!skipBackendLog) {
         api.triggerSOS({
           rideId: activeRideId,
+          location: { lat: Number(userLat || 0), lng: Number(userLng || 0) },
           lat: userLat,
           lng: userLng,
           type: 'other',
@@ -538,9 +560,10 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const triggerSOS = useCallback(async () => {
     setSosLoading(true);
     try {
-      // 1. Automatically trigger backend SOS alert & emergency SMS dispatch
+      // 1. Automatically trigger backend SOS alert & emergency SMS dispatch with exact coordinates
       const sosReq = api.triggerSOS({
         rideId: activeRideId,
+        location: { lat: Number(userLat || 0), lng: Number(userLng || 0) },
         lat: userLat,
         lng: userLng,
         type: 'other',
@@ -552,7 +575,17 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
       // 2. Immediately redirect phone dial pad to India Emergency 112
       await Linking.openURL('tel:112').catch(() => {});
-      await sosReq;
+
+      // Inspect backend SMS delivery status & provide instant fallback if gateway not active
+      const sosRes = await Promise.race([
+        sosReq,
+        new Promise(resolve => setTimeout(() => resolve(null), 3500)),
+      ]);
+      const needsDevice = Boolean(!sosRes || sosRes?.smsDelivery?.mode === 'client_action_required');
+      setSosNeedsDeviceSms(needsDevice);
+      if (sosRes?.smsDelivery?.targetPhone) {
+        setSosFallbackPhone(sosRes.smsDelivery.targetPhone);
+      }
       setSosSent(true);
     } finally {
       setSosLoading(false);
@@ -820,12 +853,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
       dropWaypoints.push(loc);
     }
 
-    // One single common commute route directly in Google Maps:
-    // Provider Start -> all Seekers' unique pickups -> all Seekers' unique drops -> Provider Destination
+    // One single common commute route directly in Google Maps with Start option enabled:
+    // Omit fixed static origin so Google Maps routes from Current Location ("Your Location") with Start navigation
     const orderedWaypoints = [...pickupWaypoints, ...dropWaypoints];
 
     openGoogleMaps({
-      origin,
+      origin: null,
       destination,
       waypoints: orderedWaypoints,
       travelmode: 'driving',
@@ -1155,8 +1188,14 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   <Text style={{ fontSize: 16 }}>🟢</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>2. SEEKER PICKUP POINT</Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>{rideInfo?.pickup?.address || 'Pickup Location'}</Text>
+                  <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>
+                    {isDriver ? '2. SEEKER PICKUP POINT' : '2. YOUR PICKUP POINT'}
+                  </Text>
+                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
+                    {isDriver
+                      ? (rideInfo?.pickup?.address || 'Pickup Location')
+                      : (rideInfo?.myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Your Pickup Location')}
+                  </Text>
                 </View>
               </View>
 
@@ -1440,7 +1479,19 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
           {sosSent && (
             <View style={styles.sosSentBanner}>
-              <Text style={styles.sosSentText}>🆘 Emergency SOS Activated! Automatic SOS SMS/alert sent and 112 dial pad opened.</Text>
+              <Text style={styles.sosSentText}>
+                {sosNeedsDeviceSms
+                  ? '🆘 112 Dial Pad opened & SOS logged. Automatic gateway SMS unavailable—tap below to send SMS directly from your phone:'
+                  : '🆘 Emergency SOS Activated! Automatic SOS SMS dispatched to emergency contact & 112 dial pad opened.'}
+              </Text>
+              {sosNeedsDeviceSms && (
+                <TouchableOpacity
+                  onPress={() => openDeviceSosSms()}
+                  style={{ marginTop: 8, backgroundColor: '#f5a623', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#000', fontSize: 12.5, fontWeight: '800' }}>📩 Send Emergency SMS Now →</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
 

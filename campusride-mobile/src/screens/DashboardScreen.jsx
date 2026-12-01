@@ -14,7 +14,7 @@ import { RatingModal } from './ExtraScreens';
 import LiveMapView from '../components/LiveMapView';
 import FloatingChatBot from '../components/FloatingChatBot';
 import CancelReasonModal from '../components/CancelReasonModal';
-import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications } from '../hooks/useSocket';
+import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications, syncCollegeChatUnread } from '../hooks/useSocket';
 import { Btn } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -523,6 +523,23 @@ export default function DashboardScreen({ navigation }) {
 
   useEffect(() => {
     fetchActiveTrip();
+    // Sync unread college chat messages on mount so count badge is accurate even after offline periods
+    const uid = String(user?._id || user?.userId || user?.id || '');
+    if (user?.college && uid) {
+      AsyncStorage.getItem(`@college_chat_last_seen_${uid}`)
+        .then(async (rawTs) => {
+          const lastSeen = Number(rawTs) || 0;
+          const msgs = await api.getChatMessages(user.college).catch(() => []);
+          if (!Array.isArray(msgs)) return;
+          const unread = msgs.filter(m => {
+            const sender = String(m.senderId?._id || m.senderId || '');
+            const createdMs = m.createdAt ? new Date(m.createdAt).getTime() : 0;
+            return sender && sender !== uid && createdMs > lastSeen;
+          }).length;
+          if (unread > 0) syncCollegeChatUnread(unread);
+        })
+        .catch(() => {});
+    }
     const interval = setInterval(fetchActiveTrip, 15000);
     const unsubSocket = subscribeToNotifications((event, data) => {
       if (event === 'rider-arrived' || event === 'riderArrivedAtSeeker') {
@@ -540,7 +557,7 @@ export default function DashboardScreen({ navigation }) {
       clearInterval(interval);
       unsubSocket();
     };
-  }, [fetchActiveTrip]);
+  }, [fetchActiveTrip, user?.college, user?._id, user?.userId, user?.id]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
@@ -739,7 +756,20 @@ export default function DashboardScreen({ navigation }) {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Text style={[styles.serviceTitle, { color: isDark ? colors.text : '#0f172a' }]}>{item.title}</Text>
                       {item.key === 'Community' && unreadCommunityCount > 0 && (
-                        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#f5a623', marginLeft: 4 }} />
+                        <View style={{
+                          backgroundColor: '#f5a623',
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 10,
+                          minWidth: 20,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginLeft: 4,
+                        }}>
+                          <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>
+                            {unreadCommunityCount > 99 ? '99+' : unreadCommunityCount}
+                          </Text>
+                        </View>
                       )}
                     </View>
                     <Text style={[styles.serviceSub, { color: isDark ? colors.text2 : '#475569' }]}>{item.sub}</Text>
@@ -993,7 +1023,7 @@ export default function DashboardScreen({ navigation }) {
                       📍 TRIP STOPS
                     </Text>
 
-                    {/* Sequential Stop Action in sync */}
+                    {/* Sequential Stop Action in sync: Picked Up (USN) BEFORE Start Ride */}
                     {activeTrip.status !== 'in-progress' ? (
                       <View style={{ gap: 8 }}>
                         {!activeTrip.riderReachedSeeker ? (
@@ -1010,7 +1040,7 @@ export default function DashboardScreen({ navigation }) {
                               try {
                                 await api.markArrivedAtSeeker(rId);
                                 setActiveTrip(prev => prev ? ({ ...prev, riderReachedSeeker: true }) : prev);
-                                RNAlert.alert('📍 Arrived at Seeker', 'Arrival confirmed! Your buddy has been notified to complete their safety checklist before departure.');
+                                RNAlert.alert('📍 Arrived at Seeker', 'Arrival confirmed! Your buddy has been notified to complete their safety checklist.');
                               } catch (err) {
                                 RNAlert.alert('Error', err.message || 'Failed to update arrival status');
                               }
@@ -1025,9 +1055,29 @@ export default function DashboardScreen({ navigation }) {
                           <View style={{ backgroundColor: 'rgba(245,166,35,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
                             <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>⏳ Waiting for Buddy Checklist</Text>
                             <Text style={{ color: isDark ? colors.text2 : '#64748b', fontSize: 11, textAlign: 'center', marginTop: 2 }}>
-                              Buddy is completing pre-ride checklist. Departure unlocks automatically.
+                              Buddy is completing pre-ride checklist before pickup.
                             </Text>
                           </View>
+                        ) : !pendingStartAfterPickup ? (
+                          <TouchableOpacity
+                            style={{
+                              backgroundColor: colors.accent,
+                              borderRadius: radius.md,
+                              paddingVertical: 12,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                            onPress={() => {
+                              const safeIdx = Math.min(driverStopIdx, Math.max(0, tripStops.length - 1));
+                              advanceDriverStop(safeIdx + 1);
+                              setPendingStartAfterPickup(true);
+                            }}
+                            activeOpacity={0.85}
+                          >
+                            <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
+                              ✓ Picked Up (USN: {activeTrip.passengersList?.[0]?.usn || activeTrip.matchedPassengerName || 'Buddy'})
+                            </Text>
+                          </TouchableOpacity>
                         ) : (
                           <TouchableOpacity
                             style={{
@@ -1042,6 +1092,7 @@ export default function DashboardScreen({ navigation }) {
                               try {
                                 await api.startRide(rId);
                                 setActiveTrip(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
+                                setPendingStartAfterPickup(false);
                                 navigation.navigate('LiveTracking', { rideId: rId });
                               } catch (err) {
                                 RNAlert.alert('Cannot Start Ride', err.message || 'Wait for buddy to complete safety checklist.');
@@ -1050,7 +1101,7 @@ export default function DashboardScreen({ navigation }) {
                             activeOpacity={0.85}
                           >
                             <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
-                              🚀 Start Ride (Checklist Verified ✓)
+                              🚀 Start Ride
                             </Text>
                           </TouchableOpacity>
                         )}

@@ -356,7 +356,7 @@ export default function ProfileScreen({ navigation }) {
   };
 
   if (loading) return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.bg }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.bg }]} edges={['top']}>
       <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />
     </SafeAreaView>
   );

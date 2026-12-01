@@ -32,6 +32,7 @@ const postSchema = new mongoose.Schema({
   }],
   replies:     [replySchema],
   joinedUsers: [joinedUserSchema],
+  scheduledAt: { type: Date, default: null, index: true },
 }, { timestamps: true });
 
 module.exports = mongoose.model('CommunityPost', postSchema);

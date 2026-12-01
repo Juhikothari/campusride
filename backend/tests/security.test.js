@@ -2450,13 +2450,179 @@ test('LOCATION PROXIES: Validates geocode, places, distance-matrix & snap-to-roa
   });
   assert.equal(badSnap.status, 400);
 
-  // Valid matrix request falls back to explicitly-attributed haversine estimate when Ola key is absent
-  const matrixRes = await fetch(`${baseUrl}/api/location/distance-matrix?origins=12.902,77.518&destinations=12.936,77.527`, {
+  // Valid matrix request (5x10 = 50 pairs) falls back cleanly to haversine estimate
+  const origins5 = Array.from({ length: 5 }, (_, i) => `${12.9 + i * 0.002},${77.5 + i * 0.002}`).join('|');
+  const dests10 = Array.from({ length: 10 }, (_, i) => `${12.94 + i * 0.002},${77.54 + i * 0.002}`).join('|');
+  const matrix50Res = await fetch(
+    `${baseUrl}/api/location/distance-matrix?origins=${encodeURIComponent(origins5)}&destinations=${encodeURIComponent(dests10)}`,
+    { headers: { Authorization: `Bearer ${tokenUser1}` } }
+  );
+  assert.equal(matrix50Res.status, 200);
+  const matrix50Json = await matrix50Res.json();
+  assert.equal(matrix50Json.rows.length, 5);
+  assert.equal(matrix50Json.rows[0].length, 10);
+  assert.equal(matrix50Json.provider, 'haversine-matrix-estimate');
+
+  // Oversized matrix requests: 1x51 (51 pairs) & 10x10 (100 pairs) -> HTTP 400
+  const dests51 = Array.from({ length: 51 }, (_, i) => `${12.94 + i * 0.001},${77.54 + i * 0.001}`).join('|');
+  const matrix51Res = await fetch(
+    `${baseUrl}/api/location/distance-matrix?origins=${encodeURIComponent('12.9,77.5')}&destinations=${encodeURIComponent(dests51)}`,
+    { headers: { Authorization: `Bearer ${tokenUser1}` } }
+  );
+  assert.equal(matrix51Res.status, 400);
+
+  const origins10 = Array.from({ length: 10 }, (_, i) => `${12.9 + i * 0.002},${77.5 + i * 0.002}`).join('|');
+  const matrix100Res = await fetch(
+    `${baseUrl}/api/location/distance-matrix?origins=${encodeURIComponent(origins10)}&destinations=${encodeURIComponent(dests10)}`,
+    { headers: { Authorization: `Bearer ${tokenUser1}` } }
+  );
+  assert.equal(matrix100Res.status, 400);
+
+  // Directions > 25 waypoints -> HTTP 400
+  const wps26 = Array.from({ length: 26 }, (_, i) => `${12.91 + i * 0.001},${77.51 + i * 0.001}`).join('|');
+  const route26Res = await fetch(
+    `${baseUrl}/api/location/route?fromLat=12.9&fromLng=77.5&toLat=12.99&toLng=77.59&waypoints=${encodeURIComponent(wps26)}`,
+    { headers: { Authorization: `Bearer ${tokenUser1}` } }
+  );
+  assert.equal(route26Res.status, 400);
+});
+
+test('REGISTRATION OTP: Phone & Email OTP flow issues tokens cleanly and rejects forged/mismatched verification tokens', async () => {
+  const { smsService, MockSMSProvider } = require('../services/sms/sms.service');
+  const authCtrl = require('../auth/auth.controller');
+  const testPhone = '9845098450';
+
+  // 1. Unconfigured SMS gateway fails closed on phone OTP send (503)
+  const noSmsRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: testPhone }),
+  });
+  assert.equal(noSmsRes.status, 503);
+  assert.equal((await noSmsRes.json()).code, 'SMS_GATEWAY_NOT_CONFIGURED');
+
+  // 2. With active Mock SMS provider, phone OTP dispatches, verifies, and rejects forged tokens
+  const mockSms = new MockSMSProvider();
+  smsService.setProvider(mockSms);
+  try {
+    const sendRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: testPhone }),
+    });
+    assert.equal(sendRes.status, 200);
+    assert.equal(mockSms.sentLog.length, 1);
+    const otpMatch = mockSms.sentLog[0].message.match(/\b(\d{6})\b/);
+    assert.ok(otpMatch, '6-digit phone OTP must be sent');
+
+    // Wrong OTP fails with 400
+    const badVerRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: testPhone, otp: '000000' }),
+    });
+    assert.equal(badVerRes.status, 400);
+
+    // Valid OTP returns phoneVerificationToken
+    const okVerRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: testPhone, otp: otpMatch[1] }),
+    });
+    assert.equal(okVerRes.status, 200);
+    const okVerJson = await okVerRes.json();
+    assert.equal(okVerJson.verified, true);
+    assert.ok(okVerJson.phoneVerificationToken);
+
+    // Registering with forged emailVerificationToken or phoneVerificationToken fails 400
+    const badRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'OTP Check User',
+        email: `otpcheck_${Date.now()}@rnsit.ac.in`,
+        password: 'Password123!',
+        phone: testPhone,
+        role: 'seeker',
+        college: 'RNS Institute of Technology (RNSIT)',
+        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+        collegeIdCard: 'https://res.cloudinary.com/demo/image/upload/id.jpg',
+        phoneVerificationToken: 'forged_token_abc',
+      }),
+    });
+    assert.equal(badRegRes.status, 400);
+    assert.equal((await badRegRes.json()).code, 'PHONE_OTP_INVALID');
+
+    authCtrl.__otpStoreForTesting.delete(`reg-pv:${okVerJson.phoneVerificationToken}`);
+  } finally {
+    smsService.setProvider(null);
+  }
+});
+
+test('WALK TOGETHER & SOS LOCATION: Scheduled walk remains visible until scheduledAt+4h even if posted hours earlier; SOS maps top-level lat/lng', async () => {
+  const Post = require('../community/community.model');
+  const nowMs = Date.now();
+  const futureSched = new Date(nowMs + 8.5 * 60 * 60 * 1000); // Tonight 8:30pm posted from morning
+  const expiredSched = new Date(nowMs - 5 * 60 * 60 * 1000);  // Scheduled 5h ago (expired >4h)
+
+  // Future-scheduled walk posted 10h ago (createdAt > 4h ago!) must STILL remain visible!
+  const nightWalk = await Post.create({
+    author: normalUser1._id,
+    college: normalUser1.college.toLowerCase(),
+    content: 'Walk from Campus Gate to Metro at 8:30 PM',
+    type: 'walk',
+    scheduledAt: futureSched,
+    createdAt: new Date(nowMs - 10 * 60 * 60 * 1000),
+  });
+
+  // Expired walk scheduled 5h ago must be excluded/purged
+  const oldWalk = await Post.create({
+    author: normalUser1._id,
+    college: normalUser1.college.toLowerCase(),
+    content: 'Expired walk from earlier',
+    type: 'walk',
+    scheduledAt: expiredSched,
+    createdAt: new Date(nowMs - 6 * 60 * 60 * 1000),
+  });
+
+  const walkRes = await fetch(`${baseUrl}/api/community?type=walk`, {
     headers: { Authorization: `Bearer ${tokenUser1}` },
   });
-  assert.equal(matrixRes.status, 200);
-  const matrixJson = await matrixRes.json();
-  assert.ok(Array.isArray(matrixJson.rows) && matrixJson.rows.length === 1);
-  assert.ok(matrixJson.rows[0][0].distanceKm > 0);
-  assert.equal(matrixJson.provider, 'haversine-matrix-estimate');
+  assert.equal(walkRes.status, 200);
+  const walks = await walkRes.json();
+  assert.equal(walks.some(w => String(w._id) === String(nightWalk._id)), true, 'Scheduled night walk posted in morning must stay visible');
+  assert.equal(walks.some(w => String(w._id) === String(oldWalk._id)), false, 'Expired walk (>4h past schedule) must be purged');
+
+  // Verify SOS accepts top-level lat/lng cleanly when location object is omitted
+  const { smsService, MockSMSProvider } = require('../services/sms/sms.service');
+  const mockSms = new MockSMSProvider();
+  smsService.setProvider(mockSms);
+  let sosIdCreated = null;
+  try {
+    await User.findByIdAndUpdate(normalUser1._id, { emergencyContact: '9876501234' });
+    const sosRes = await fetch(`${baseUrl}/api/sos/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({
+        rideId: testRide._id.toString(),
+        lat: 12.9081,
+        lng: 77.5218,
+        type: 'other',
+        description: 'Top-level coord & SMS test',
+      }),
+    });
+    assert.equal(sosRes.status, 201);
+    const sosJson = await sosRes.json();
+    sosIdCreated = sosJson.sos._id;
+    assert.equal(sosJson.sos.location.lat, 12.9081);
+    assert.equal(sosJson.sos.location.lng, 77.5218);
+    assert.equal(sosJson.smsDelivery.mode, 'gateway');
+    assert.equal(mockSms.sentLog.length, 1);
+    assert.match(mockSms.sentLog[0].message, /12\.9081,77\.5218/);
+  } finally {
+    smsService.setProvider(null);
+    if (sosIdCreated) await SOS.deleteOne({ _id: sosIdCreated });
+  }
+
+  await Post.deleteMany({ _id: { $in: [nightWalk._id, oldWalk._id] } });
 });

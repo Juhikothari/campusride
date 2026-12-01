@@ -101,6 +101,12 @@ exports.triggerSOS = async (req, res) => {
       return res.status(403).json({ message: 'Account is restricted from triggering SOS' });
     }
     
+    const parsedLocation = (location && typeof location === 'object' && location.lat != null && location.lng != null)
+      ? { lat: Number(location.lat), lng: Number(location.lng), ...(location.address ? { address: location.address } : {}) }
+      : (req.body.lat != null && req.body.lng != null
+        ? { lat: Number(req.body.lat), lng: Number(req.body.lng) }
+        : { lat: 0, lng: 0 });
+
     // Create SOS record
     const sos = new SOS({
       rideId,
@@ -109,7 +115,7 @@ exports.triggerSOS = async (req, res) => {
         userId,
         role: isProvider ? 'provider' : 'seeker'
       },
-      location: location || { lat: 0, lng: 0 },
+      location: parsedLocation,
       type: type || 'other',
       description,
       status: 'active',
@@ -253,10 +259,22 @@ exports.triggerSOS = async (req, res) => {
       priority: 'critical',
     }).catch(e => console.log('Admin SOS notif error:', e));
     
+    const anyClientRequired = sos.emergencyContacts.length === 0 ||
+      sos.emergencyContacts.some(c => c.deliveryStatus === 'client_action_required' || c.deliveryStatus === 'failed');
+    const sentOrAcceptedCount = sos.emergencyContacts.filter(c =>
+      ['delivered', 'sent', 'provider_accepted', 'queued'].includes(c.deliveryStatus)
+    ).length;
+
     res.status(201).json({
       message: 'SOS triggered successfully',
       sos,
       emergencyContactsNotified: confirmedNotifiedCount,
+      smsDelivery: {
+        mode: sentOrAcceptedCount > 0 ? 'gateway' : 'client_action_required',
+        sentOrAcceptedCount,
+        clientActionRequired: anyClientRequired,
+        targetPhone: rawContacts[0]?.phone || null,
+      },
       emergencyContactsStatus: sos.emergencyContacts.map(c => ({
         name: c.name,
         phone: c.phone,

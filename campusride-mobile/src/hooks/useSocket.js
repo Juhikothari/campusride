@@ -24,9 +24,15 @@ export const resetTabUnread = (tabName) => {
     unreadPostsCount = 0;
   } else if (tabName === 'chat') {
     unreadChatCount = 0;
+    if (activeUserId) {
+      AsyncStorage.setItem(`@college_chat_last_seen_${activeUserId}`, String(Date.now())).catch(() => {});
+    }
   } else {
     unreadPostsCount = 0;
     unreadChatCount = 0;
+    if (activeUserId) {
+      AsyncStorage.setItem(`@college_chat_last_seen_${activeUserId}`, String(Date.now())).catch(() => {});
+    }
   }
   communityUnreadCount = unreadPostsCount + unreadChatCount;
   if (activeUserId) {
@@ -36,6 +42,20 @@ export const resetTabUnread = (tabName) => {
   }
   communityUnreadSubscribers.forEach(cb => { try { cb(communityUnreadCount); } catch (e) {} });
   tabUnreadSubscribers.forEach(cb => { try { cb({ unreadPosts: unreadPostsCount, unreadChat: unreadChatCount }); } catch (e) {} });
+};
+
+export const syncCollegeChatUnread = (unreadCount) => {
+  const clean = Math.max(0, Number(unreadCount) || 0);
+  if (clean > unreadChatCount) {
+    unreadChatCount = clean;
+    communityUnreadCount = unreadPostsCount + unreadChatCount;
+    if (activeUserId) {
+      AsyncStorage.setItem(`@unread_chat_${activeUserId}`, String(unreadChatCount)).catch(() => {});
+      AsyncStorage.setItem(`@unread_community_${activeUserId}`, String(communityUnreadCount)).catch(() => {});
+    }
+    communityUnreadSubscribers.forEach(cb => { try { cb(communityUnreadCount); } catch (e) {} });
+    tabUnreadSubscribers.forEach(cb => { try { cb({ unreadPosts: unreadPostsCount, unreadChat: unreadChatCount }); } catch (e) {} });
+  }
 };
 
 export const disconnectGlobalSocket = () => {

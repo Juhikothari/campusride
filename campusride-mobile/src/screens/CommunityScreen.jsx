@@ -15,7 +15,8 @@ import CropView from '../components/CropView';
 import { DarkScope } from '../theme/themed';
 import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage } from '../services/api';
 import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
-import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread } from '../hooks/useSocket';
+import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread, syncCollegeChatUnread } from '../hooks/useSocket';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, radius } from '../theme';
 import { Btn, Alert } from '../components/UI';
 import { getDisplayUSN } from '../utils/usn';
@@ -754,7 +755,7 @@ function PostsTab({ user }) {
         animationType="fade"
         onRequestClose={() => setPreviewPhotoUrl(null)}
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.96)', justifyContent: 'center', alignItems: 'center' }}>
+        <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.96)', justifyContent: 'center', alignItems: 'center' }}>
           <TouchableOpacity
             style={{
               position: 'absolute',
@@ -1364,6 +1365,26 @@ export default function CommunityScreen({ navigation }) {
     });
     return () => unsub();
   }, [activeTab]);
+
+  // Count unread college chat messages received while user was away
+  useEffect(() => {
+    if (!user?.college || activeTab === 1) return;
+    const uid = String(user?._id || user?.userId || '');
+    if (!uid) return;
+    AsyncStorage.getItem(`@college_chat_last_seen_${uid}`)
+      .then(async (rawTs) => {
+        const lastSeen = Number(rawTs) || 0;
+        const msgs = await getChatMessages(user.college).catch(() => []);
+        if (!Array.isArray(msgs)) return;
+        const unread = msgs.filter(m => {
+          const sender = String(m.senderId?._id || m.senderId || '');
+          const createdMs = m.createdAt ? new Date(m.createdAt).getTime() : 0;
+          return sender && sender !== uid && createdMs > lastSeen;
+        }).length;
+        if (unread > 0) syncCollegeChatUnread(unread);
+      })
+      .catch(() => {});
+  }, [user?.college, user?._id, user?.userId, activeTab]);
 
   const handleTabPress = (idx) => {
     setActiveTab(idx);

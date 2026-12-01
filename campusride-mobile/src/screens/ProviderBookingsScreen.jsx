@@ -59,7 +59,7 @@ export default function ProviderBookingsScreen({ navigation }) {
   const { socket, notifications } = useSocket(user?._id || user?.userId, 'provider');
 
   if (!isProvider) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <EmptyState icon="🚫" title="Access Denied" subtitle="Only providers can view ride requests." action={() => navigation.goBack()} actionLabel="Go Back" />
     </SafeAreaView>
   );

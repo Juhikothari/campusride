@@ -204,7 +204,7 @@ export default function KYCScreen({ navigation }) {
   };
 
   if (loading) return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />
     </SafeAreaView>
   );

@@ -233,10 +233,10 @@ function buildGoogleMapsUrl(stops) {
     /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(String(addr).trim());
 
   const f = (s) => (s.address && !isGeneric(s.address)) ? String(s.address).trim() : `${s.lat},${s.lng}`;
-  const origin = f(stops[0]);
   const destination = f(stops[stops.length - 1]);
   const waypoints = stops.slice(1, -1).map(f).join('|');
-  let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}` +
+  // Omit static origin so Google Maps starts from current GPS ("Your Location") with Start navigation enabled
+  let url = `https://www.google.com/maps/dir/?api=1` +
     `&destination=${encodeURIComponent(destination)}&travelmode=driving`;
   if (waypoints) url += `&waypoints=${encodeURIComponent(waypoints)}`;
   return url;

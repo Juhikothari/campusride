@@ -172,7 +172,7 @@ export function RideDetailScreen({ navigation, route }) {
     );
   };
 
-  if (loading) return <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]}><ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} /></SafeAreaView>;
+  if (loading) return <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}><ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} /></SafeAreaView>;
 
   const myId = user?._id ? String(user._id) : (user?.userId ? String(user.userId) : null);
   const provId = ride?.providerId?._id ? String(ride.providerId._id) : (ride?.providerId ? String(ride.providerId) : (ride?.provider?._id ? String(ride.provider._id) : null));
@@ -836,16 +836,37 @@ export function WalkTogetherScreen({ navigation }) {
     fetchWalks();
   }, []);
 
+  const [walkDayOffset, setWalkDayOffset] = useState(0); // 0 = Today, 1 = Tomorrow
+
+  const computeScheduledAt = (timeStr, dayOffset) => {
+    const parts = String(timeStr || '').split(':');
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) || 0;
+    if (Number.isNaN(h)) return null;
+    const d = new Date();
+    d.setSeconds(0, 0);
+    if (dayOffset > 0) d.setDate(d.getDate() + dayOffset);
+    d.setHours(h, m, 0, 0);
+    return d;
+  };
+
   const postWalk = async () => {
     if (!from.trim() || !to.trim() || !time.trim()) return;
     setPosting(true);
     try {
       const womenTag = womenOnly ? ' 👩 Women only.' : '';
       const displayTime = formatTime12(time);
-      const content = `🚶 Walking from ${from.trim()} → ${to.trim()} at ${displayTime}. Anyone joining?${womenTag}`;
-      const post = await api.createCommunityPost({ content, type: 'walk', anonymous: false });
+      const dayTag = walkDayOffset === 1 ? ' (Tomorrow)' : '';
+      const scheduledDate = computeScheduledAt(time, walkDayOffset);
+      const content = `🚶 Walking from ${from.trim()} → ${to.trim()} at ${displayTime}${dayTag}. Anyone joining?${womenTag}`;
+      const post = await api.createCommunityPost({
+        content,
+        type: 'walk',
+        anonymous: false,
+        ...(scheduledDate ? { scheduledAt: scheduledDate.toISOString() } : {}),
+      });
       setPosts(prev => [post, ...prev]);
-      setFrom(''); setTo(''); setTime('');
+      setFrom(''); setTo(''); setTime(''); setWalkDayOffset(0);
     } catch (e) { RNAlert.alert('Error', e.message || 'Failed to post'); }
     finally { setPosting(false); }
   };
@@ -883,9 +904,12 @@ export function WalkTogetherScreen({ navigation }) {
 
   const currentUserId = (user?._id || user?.userId || '').toString();
   const now = Date.now();
-  const isWalkActive = (p) => (now - new Date(p.createdAt).getTime()) < 4 * 60 * 60 * 1000;
+  // Visible from posting through 4 hours AFTER the scheduled walk time (or createdAt if unscheduled)
+  const isWalkActive = (p) => {
+    const anchorMs = new Date(p.scheduledAt || p.createdAt).getTime();
+    return Number.isFinite(anchorMs) && now < (anchorMs + 4 * 60 * 60 * 1000);
+  };
 
-  // Past rides disappear after 24 hrs - only show active walks within 24h
   const activeWalks = posts.filter(isWalkActive);
 
   return (
@@ -899,6 +923,34 @@ export function WalkTogetherScreen({ navigation }) {
             📢 POST A WALK COMPANION REQUEST
           </Text>
           {renderWalkInputs(from, setFrom, to, setTo, time, () => setShowTimePicker(true), isDark)}
+
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+            {[
+              { offset: 0, label: 'Today' },
+              { offset: 1, label: 'Tomorrow' },
+            ].map(opt => {
+              const sel = walkDayOffset === opt.offset;
+              return (
+                <TouchableOpacity
+                  key={opt.offset}
+                  onPress={() => setWalkDayOffset(opt.offset)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: radius.md,
+                    borderWidth: 1.5,
+                    borderColor: sel ? colors.accent : (isDark ? colors.border : '#cbd5e1'),
+                    backgroundColor: sel ? 'rgba(245,166,35,0.14)' : (isDark ? '#141923' : '#f8fafc'),
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: sel ? colors.accent : (isDark ? colors.text2 : '#475569'), fontSize: 12.5, fontWeight: '700' }}>
+                    📅 {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <TimePickerModal
             visible={showTimePicker}

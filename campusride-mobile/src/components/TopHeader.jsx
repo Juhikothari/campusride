@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
-  ScrollView, Alert as RNAlert, DeviceEventEmitter,
+  ScrollView, Alert as RNAlert, DeviceEventEmitter, Platform, StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
@@ -35,6 +36,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
   const navigation = useNavigation();
   const { user, logout } = useAuth();
   const { isDark, toggleTheme, colors: tc } = useTheme();
+  const insets = useSafeAreaInsets();
   const [modalVisible, setModalVisible] = useState(false);
   const [unreadCount, setUnreadCount]   = useState(0);
 
@@ -42,6 +44,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
   const displayNotification = showNotification !== undefined ? showNotification : !isForgotOrReset;
 
   const isProvider = user?.role === 'provider' || user?.role === 'both';
+  const isSeeker   = !user?.role || user?.role === 'seeker' || user?.role === 'both';
   const isAdmin    = user?.role === 'admin';
 
   useEffect(() => {
@@ -146,9 +149,13 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
   const canGoBack = showBack === false || isDashboard ? false : (showBack === true ? true : (navigation?.canGoBack ? navigation.canGoBack() : false));
   const emoji = getHeaderEmoji(title);
 
+  const fallbackTopPad = !(insets?.top > 0)
+    ? (Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44)
+    : 0;
+
   return (
     <>
-      <View style={[styles.header, { backgroundColor: isDark ? colors.surface : "#ffffff", borderBottomColor: isDark ? colors.border : "#e2e8f0" }]}>
+      <View style={[styles.header, { backgroundColor: isDark ? colors.surface : "#ffffff", borderBottomColor: isDark ? colors.border : "#e2e8f0" }, fallbackTopPad > 0 && { paddingTop: 10 + fallbackTopPad }]}>
         {/* Brand with Back Button */}
         <View style={styles.brandContainer}>
           {canGoBack && (
@@ -231,7 +238,10 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
         onRequestClose={() => setModalVisible(false)}
       >
         <TouchableOpacity
-          style={styles.modalOverlay}
+          style={[
+            styles.modalOverlay,
+            { paddingTop: Math.max(65, (insets?.top || (Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) : 44)) + 52) },
+          ]}
           activeOpacity={1}
           onPress={() => setModalVisible(false)}
         >
@@ -273,7 +283,9 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
               <Text style={[styles.menuHeader, { color: isDark ? colors.text3 : '#64748b' }]}>QUICK ACCESS</Text>
 
               <MenuItem icon="👤" label="My Profile" onPress={() => navTo('Profile')} isDark={isDark} />
-              <MenuItem icon="📋" label="My Bookings" onPress={() => navTo('MyBookings')} isDark={isDark} />
+              {isSeeker && (
+                <MenuItem icon="📋" label="My Bookings" onPress={() => navTo('MyBookings')} isDark={isDark} />
+              )}
               {isProvider && (
                 <MenuItem icon="📬" label="Ride Requests" onPress={() => navTo('ProviderBookings')} isDark={isDark} />
               )}

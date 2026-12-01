@@ -379,13 +379,13 @@ export default function CreateRideScreen({ navigation }) {
   }, [schedMode]);
 
   if (!isProvider) return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
       <EmptyState icon="🚫" title="Access Denied" subtitle="Only providers can create rides." action={() => navigation.goBack()} actionLabel="Go Back" />
     </SafeAreaView>
   );
 
   if (user?.kycStatus !== 'approved') return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
       <TopHeader title="Need a Ride" subtitle="Campus Verification" />
       <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
         <Text style={{ fontSize: 44, marginBottom: 12 }}>🛡️</Text>
@@ -535,7 +535,7 @@ export default function CreateRideScreen({ navigation }) {
   };
 
   if (success) return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }} edges={['top']}>
       <Text style={{ fontSize: 60, marginBottom: 16 }}>🎉</Text>
       <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' }}>Ride Posted Successfully!</Text>
       <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14, textAlign: 'center', marginBottom: 32, lineHeight: 20 }}>
