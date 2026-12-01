@@ -61,36 +61,32 @@ export default function MyBookingsScreen({ navigation }) {
   const [loading,     setLoading]     = useState(true);
   const [refreshing,  setRefreshing]  = useState(false);
   const [error,       setError]       = useState('');
+  const [selectedBookingId, setSelectedBookingId] = useState(null);
   const [expandedBookings, setExpandedBookings] = useState({});
+  const [showAllBookings, setShowAllBookings] = useState(false);
   const [cancelModalBooking, setCancelModalBooking] = useState(null);
   const [selectedReason, setSelectedReason] = useState(CANCELLATION_REASONS[0]);
   const [customReason, setCustomReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const isActiveBookingItem = (b) => {
+  const bookingPriority = (b) => {
     const ride = b?.rideId && typeof b.rideId === 'object' ? b.rideId : null;
-    const isDone =
-      b?.status === 'completed' ||
-      b?.status === 'finished' ||
-      b?.status === 'cancelled' ||
-      b?.status === 'rejected' ||
-      ride?.status === 'completed' ||
-      ride?.status === 'finished' ||
-      ride?.status === 'cancelled';
-    return ['pending', 'accepted'].includes(b?.status) && !isDone;
+    const isCancelled = b?.status === 'cancelled' || b?.status === 'rejected' || ride?.status === 'cancelled';
+    const isCompleted = b?.status === 'completed' || b?.status === 'finished' || ride?.status === 'completed' || ride?.status === 'finished';
+    if (isCancelled) return 3;
+    if (isCompleted) return 2;
+    if (b?.status === 'accepted') return 0;
+    if (b?.status === 'pending') return 1;
+    return 4;
   };
 
-  const mergeInitialExpanded = (prev, list) => {
-    const next = { ...prev };
-    for (const item of list) {
-      if (item?._id && next[item._id] === undefined && isActiveBookingItem(item)) {
-        next[item._id] = true;
-      }
-    }
-    return next;
-  };
+  const sortBookings = (list) => [...list].sort((a, b) => bookingPriority(a) - bookingPriority(b));
 
-  const toggleDetails = (id) => setExpandedBookings(prev => ({ ...prev, [id]: !prev[id] }));
+  // Single-open accordion matching Ride Requests: opening one card collapses all others
+  const toggleDetails = (id) => {
+    setSelectedBookingId(id);
+    setExpandedBookings(prev => (prev[id] ? {} : { [id]: true }));
+  };
 
   const openCancelModal = (b) => {
     setCancelModalBooking(b);
@@ -106,7 +102,7 @@ export default function MyBookingsScreen({ navigation }) {
       await api.cancelBooking(cancelModalBooking._id, finalReason);
       const rId = cancelModalBooking.rideId?._id || cancelModalBooking.rideId;
       if (rId) DeviceEventEmitter.emit('BOOKING_STATUS_CHANGED', { rideId: rId, status: 'cancelled' });
-      setBookings(prev => prev.map(b => b._id === cancelModalBooking._id ? { ...b, status: 'cancelled', cancelReason: finalReason } : b));
+      setBookings(prev => sortBookings(prev.map(b => b._id === cancelModalBooking._id ? { ...b, status: 'cancelled', cancelReason: finalReason } : b)));
       setCancelModalBooking(null);
     } catch (e) {
       RNAlert.alert('Error', e.message || 'Failed to cancel');
@@ -126,10 +122,16 @@ export default function MyBookingsScreen({ navigation }) {
       if (!isBackground) setError('');
       const data = await api.getMyBookings();
       const rawList = Array.isArray(data) ? data : data?.bookings || [];
-      const list = filterValidBookings(rawList);
-      setBookings(list);
-      setExpandedBookings(prev => mergeInitialExpanded(prev, list));
-      AsyncStorage.setItem(cacheKey, JSON.stringify(list)).catch(() => {});
+      const sorted = sortBookings(filterValidBookings(rawList));
+      setBookings(sorted);
+      if (sorted.length > 0) {
+        const keepSelected = sorted.some(item => item._id === selectedBookingId);
+        if (!keepSelected) {
+          setSelectedBookingId(sorted[0]._id);
+          setExpandedBookings({ [sorted[0]._id]: true });
+        }
+      }
+      AsyncStorage.setItem(cacheKey, JSON.stringify(sorted)).catch(() => {});
       setError('');
     } catch (e) {
       // If we already have cached bookings loaded, do not display full-screen error banner
@@ -148,10 +150,11 @@ export default function MyBookingsScreen({ navigation }) {
       AsyncStorage.getItem(cacheKey).then(raw => {
         if (raw) {
           try {
-            const parsed = filterValidBookings(JSON.parse(raw));
+            const parsed = sortBookings(filterValidBookings(JSON.parse(raw)));
             if (parsed.length > 0) {
               setBookings(parsed);
-              setExpandedBookings(prev => mergeInitialExpanded(prev, parsed));
+              setSelectedBookingId(prev => prev || parsed[0]._id);
+              setExpandedBookings(prev => (Object.keys(prev).length > 0 ? prev : { [parsed[0]._id]: true }));
               setLoading(false);
             }
           } catch (_) {}
@@ -187,128 +190,192 @@ export default function MyBookingsScreen({ navigation }) {
         {bookings.length === 0 ? (
           <EmptyState icon="📭" title="No bookings yet" subtitle="Search for a ride and book a seat to get started." action={() => navigation.navigate('SearchRides')} actionLabel="Find a Ride →" />
         ) : (
-          bookings.map(b => {
-            const ride = b.rideId && typeof b.rideId === 'object' ? b.rideId : null;
-            const rideIdStr = ride?._id || (typeof b.rideId === 'string' ? b.rideId : '');
-            const isCompleted = b.status === 'completed' || b.status === 'finished' || ride?.status === 'completed' || ride?.status === 'finished';
-            const isCancelled = b.status === 'cancelled' || b.status === 'rejected' || ride?.status === 'cancelled';
-            const canCancel   = ['pending', 'accepted'].includes(b.status) && !isCancelled && !isCompleted;
-            const isChecklistDone = b.checklistCompleted || ride?.seekerChecklistCompleted;
-            const canTrack    = b.status === 'accepted' && (!ride || (ride.status !== 'cancelled' && ride.status !== 'completed')) && !isCompleted;
-            const provider    = ride?.providerId;
+          <>
+            <Text style={styles.sectionLabel}>YOUR BOOKED RIDES</Text>
+            <View style={{ gap: 10, marginBottom: spacing.md }}>
+              {(showAllBookings ? bookings : bookings.slice(0, 3)).map(b => {
+                const ride = b.rideId && typeof b.rideId === 'object' ? b.rideId : null;
+                const rideIdStr = ride?._id || (typeof b.rideId === 'string' ? b.rideId : '');
+                const isCompleted = b.status === 'completed' || b.status === 'finished' || ride?.status === 'completed' || ride?.status === 'finished';
+                const isCancelled = b.status === 'cancelled' || b.status === 'rejected' || ride?.status === 'cancelled';
+                const canCancel   = ['pending', 'accepted'].includes(b.status) && !isCancelled && !isCompleted;
+                const isSelected  = selectedBookingId === b._id;
+                const isExpanded  = Boolean(expandedBookings[b._id]);
+                const provider    = ride?.providerId;
+                const vType       = ride?.vehicleType || 'car';
+                const seatCount   = b.seatsBooked || b.seats || 1;
+                const statusLabel = isCompleted ? 'completed' : b.status;
 
-            const isExpanded = Boolean(expandedBookings[b._id]);
-
-            return (
-              <View key={b._id} style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0' }, isCancelled && styles.cardCancelled]}>
-                {/* Clickable Summary Header */}
-                <TouchableOpacity
-                  onPress={() => toggleDetails(b._id)}
-                  activeOpacity={0.75}
-                  style={styles.cardHeader}
-                >
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <Text style={[styles.bookingId, { color: isDark ? colors.text : '#0f172a' }]}>Booking #{b._id.slice(-6).toUpperCase()}</Text>
-                      <View style={{
-                        backgroundColor: isDark ? 'rgba(245,166,35,0.15)' : '#fef3c7',
-                        paddingHorizontal: 7,
-                        paddingVertical: 2,
-                        borderRadius: radius.full,
-                        borderWidth: 0.8,
-                        borderColor: colors.accent,
-                      }}>
-                        <Text style={{ fontSize: 10, fontWeight: '800', color: colors.accent }}>
+                return (
+                  <View
+                    key={b._id}
+                    style={[
+                      styles.verticalRideCard,
+                      {
+                        backgroundColor: isDark ? colors.surface : '#ffffff',
+                        borderColor: isSelected ? colors.accent : (isDark ? colors.border : '#cbd5e1'),
+                      },
+                      isSelected && { borderWidth: 1.5 },
+                      isCancelled && styles.cardCancelled,
+                    ]}
+                  >
+                    {/* Collapsible Header (Matches Ride Requests display architecture) */}
+                    <TouchableOpacity
+                      style={styles.verticalRideHeader}
+                      onPress={() => toggleDetails(b._id)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? colors.text : '#0f172a') }]}>
+                            {ride ? `${fmtDate(ride.date)} · ${ride.time || '—'}` : `Booking #${b._id.slice(-6).toUpperCase()}`}
+                          </Text>
+                          <Text style={[styles.statusBadgeText, { color: STATUS_COLOR[b.status] || colors.text2 }]}>
+                            {STATUS_ICON[b.status] || '•'} {statusLabel}
+                          </Text>
+                        </View>
+                        <Text style={[styles.verticalRideRoute, { color: isDark ? colors.text2 : '#64748b' }]} numberOfLines={1}>
+                          {getAddr(b.pickup || ride?.pickup)} → {getAddr(b.drop || ride?.drop)}
+                        </Text>
+                      </View>
+                      <View style={[styles.dropdownToggleBadge, { backgroundColor: isDark ? 'rgba(245,166,35,0.12)' : '#fffbeb' }]}>
+                        <Text style={[styles.dropdownToggleText, { color: colors.accent }]}>
                           {isExpanded ? '▲ Hide' : '▼ Details'}
                         </Text>
                       </View>
-                    </View>
-                    {ride && (
-                      <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 11, fontWeight: '600', marginTop: 3 }}>
-                        🗓 {fmtDate(ride.date)} · ⏰ {ride.time || '—'}
-                      </Text>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontSize: 14 }}>{STATUS_ICON[b.status] || '•'}</Text>
-                    <Text style={[styles.statusText, { color: STATUS_COLOR[b.status] || colors.text2 }]}>{b.status}</Text>
-                  </View>
-                </TouchableOpacity>
+                    </TouchableOpacity>
 
-                {/* Route — Seeker's chosen pickup and drop address */}
-                {ride && (
-                  <View style={styles.route}>
-                    <View style={styles.routeRow}>
-                      <View style={[styles.dot, { backgroundColor: colors.green }]} />
-                      <Text style={[styles.routeText, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={isExpanded ? 3 : 1}>{getAddr(b.pickup || ride.pickup)}</Text>
-                    </View>
-                    <View style={styles.routeLineDot} />
-                    <View style={styles.routeRow}>
-                      <View style={[styles.dot, { backgroundColor: colors.red }]} />
-                      <Text style={[styles.routeText, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={isExpanded ? 3 : 1}>{getAddr(b.drop || ride.drop)}</Text>
-                    </View>
-                  </View>
-                )}
+                    {/* Collapsible Details Dropdown (Matches Ride Requests architecture) */}
+                    {isExpanded && (
+                      <View style={[styles.verticalRideDetails, { borderTopColor: isDark ? colors.border : '#f1f5f9' }]}>
+                        {/* Vehicle, Plate & Full View Banner */}
+                        {ride && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                            <Text style={{ fontSize: 24 }}>
+                              {VEHICLE_ICON[vType] || (vType === 'bike' ? '🏍️' : '🚗')}
+                            </Text>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 15, fontWeight: '800' }}>
+                                {ride.vehicleName || 'Campus Ride'}
+                              </Text>
+                              <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700', marginTop: 1 }}>
+                                {ride.vehicleNumber ? `Reg: ${ride.vehicleNumber}` : (provider?.name || 'Verified Campus Ride')}
+                              </Text>
+                            </View>
+                            {rideIdStr && !isCancelled && !isCompleted && (
+                              <TouchableOpacity
+                                onPress={() => navigation.navigate('RideDetail', { rideId: rideIdStr })}
+                                style={styles.viewDetailBadge}
+                              >
+                                <Text style={styles.viewDetailText}>Full View ↗</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        )}
 
-                {/* Collapsible Details Dropdown */}
-                {isExpanded && (
-                  <>
-                    {/* Meta grid */}
-                    {ride && (
-                      <View style={styles.metaGrid}>
-                        <MetaItem isDark={isDark} label="DATE"    value={fmtDate(ride.date)} />
-                        <MetaItem isDark={isDark} label="TIME"    value={ride.time || '—'} />
-                        <MetaItem isDark={isDark} label="COST"    value={`₹${b.fare || ride.costPerSeat || 35}/seat`} accent />
-                        <MetaItem isDark={isDark} label="VEHICLE" value={`${VEHICLE_ICON[ride.vehicleType] || '🚗'} ${ride.vehicleType || '—'}`} />
+                        {/* Route Box */}
+                        {ride && (
+                          <View style={[styles.routeBox, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', marginBottom: 10 }]}>
+                            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                              <Text style={{ fontSize: 13, marginTop: 2, color: colors.green, fontWeight: '800' }}>📍</Text>
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10, fontWeight: '700' }}>PICKUP</Text>
+                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600' }}>{getAddr(b.pickup || ride.pickup)}</Text>
+                              </View>
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                              <Text style={{ fontSize: 13, marginTop: 2, color: colors.red, fontWeight: '800' }}>🏁</Text>
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10, fontWeight: '700' }}>DROP</Text>
+                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600' }}>{getAddr(b.drop || ride.drop)}</Text>
+                              </View>
+                            </View>
+                          </View>
+                        )}
+
+                        {/* Metadata Pills */}
+                        {ride && (
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>🗓 {fmtDate(ride.date)}</Text>
+                            </View>
+                            <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>⏰ {ride.time || '—'}</Text>
+                            </View>
+                            <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
+                              <Text style={[styles.metaChipText, { color: colors.accent }]}>💰 ₹{b.fare || ride.costPerSeat || 35}/seat</Text>
+                            </View>
+                            <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>💺 {seatCount} seat{seatCount > 1 ? 's' : ''}</Text>
+                            </View>
+                          </View>
+                        )}
+
+                        {/* Actions & Status Details */}
+                        <View style={{ gap: 8, marginTop: 12 }}>
+                          {isCompleted && (
+                            <View style={{
+                              backgroundColor: isDark ? 'rgba(245, 166, 35, 0.08)' : '#fefce8',
+                              borderWidth: 1,
+                              borderColor: isDark ? 'rgba(245, 166, 35, 0.25)' : '#fde047',
+                              borderRadius: radius.md,
+                              padding: 12,
+                              alignItems: 'center'
+                            }}>
+                              <Text style={{ color: isDark ? colors.accent : '#b45309', fontSize: 13, fontWeight: '800' }}>🏁 Ride Completed</Text>
+                              <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, textAlign: 'center', marginTop: 2 }}>
+                                This trip has ended. Thank you for commuting with HOGO!
+                              </Text>
+                            </View>
+                          )}
+                          {b.status === 'pending' && (
+                            <Alert message="⏳ Booking request submitted. Ride starts once provider accepts." />
+                          )}
+                          {rideIdStr && !isCancelled && !isCompleted && (
+                            <Btn
+                              label="View Ride Details"
+                              onPress={() => navigation.navigate('RideDetail', { rideId: rideIdStr })}
+                              variant="outline"
+                              style={{ borderColor: isDark ? colors.border : '#cbd5e1' }}
+                              textStyle={{ color: isDark ? colors.text : '#0f172a', fontWeight: '700' }}
+                            />
+                          )}
+                          {canCancel && (
+                            <Btn label="✕ Cancel Booking" onPress={() => openCancelModal(b)} variant="danger" />
+                          )}
+                          {isCancelled && (
+                            <Alert message={`Ride cancelled${ride?.cancelReason ? `. Reason: ${ride.cancelReason}` : ''}`} />
+                          )}
+                          {b.status === 'rejected' && (
+                            <Alert message="Booking rejected. Try searching for another ride." />
+                          )}
+                        </View>
                       </View>
                     )}
+                  </View>
+                );
+              })}
 
-                    {/* Actions */}
-                    <View style={{ gap: 8, marginTop: 12 }}>
-                      {isCompleted && (
-                        <View style={{
-                          backgroundColor: isDark ? 'rgba(245, 166, 35, 0.08)' : '#fefce8',
-                          borderWidth: 1,
-                          borderColor: isDark ? 'rgba(245, 166, 35, 0.25)' : '#fde047',
-                          borderRadius: radius.md,
-                          padding: 12,
-                          alignItems: 'center'
-                        }}>
-                          <Text style={{ color: isDark ? colors.accent : '#b45309', fontSize: 13, fontWeight: '800' }}>🏁 Ride Completed</Text>
-                          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, textAlign: 'center', marginTop: 2 }}>
-                            This trip has ended. Thank you for commuting with HOGO!
-                          </Text>
-                        </View>
-                      )}
-                      {b.status === 'pending' && (
-                        <Alert message="⏳ Booking request submitted. Ride starts once provider accepts." />
-                      )}
-                      {rideIdStr && !isCancelled && !isCompleted && (
-                        <View style={{ marginTop: 4 }}>
-                          <Btn
-                            label="View Ride Details"
-                            onPress={() => navigation.navigate('RideDetail', { rideId: rideIdStr })}
-                            variant="outline"
-                            style={{ borderColor: isDark ? colors.border : '#cbd5e1' }}
-                            textStyle={{ color: isDark ? colors.text : '#0f172a', fontWeight: '700' }}
-                          />
-                        </View>
-                      )}
-                      {canCancel && (
-                        <Btn label="✕ Cancel Booking" onPress={() => openCancelModal(b)} variant="danger" />
-                      )}
-                      {isCancelled && (
-                        <Alert message={`Ride cancelled${ride?.cancelReason ? `. Reason: ${ride.cancelReason}` : ''}`} />
-                      )}
-                      {b.status === 'rejected' && (
-                        <Alert message="Booking rejected. Try searching for another ride." />
-                      )}
-                    </View>
-                  </>
-                )}
-              </View>
-            );
-          })
+              {bookings.length > 3 && (
+                <TouchableOpacity
+                  onPress={() => setShowAllBookings(prev => !prev)}
+                  activeOpacity={0.75}
+                  style={{
+                    alignItems: 'center',
+                    paddingVertical: 10,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: isDark ? colors.border : '#cbd5e1',
+                    backgroundColor: isDark ? colors.surface2 : '#f8fafc',
+                  }}
+                >
+                  <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
+                    {showAllBookings ? '▲ Show Fewer Bookings' : `▼ See More (${bookings.length - 3} older bookings)`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </>
         )}
       </ScrollView>
 
@@ -362,6 +429,77 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface, borderRadius: radius.xl,
     borderWidth: 1, borderColor: colors.border, padding: spacing.md, marginBottom: 14,
+  },
+  sectionLabel: { color: colors.text3, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 8, marginTop: 4 },
+  verticalRideCard: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  verticalRideHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+  },
+  verticalRideDate: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  verticalRideRoute: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'capitalize',
+  },
+  dropdownToggleBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.md,
+  },
+  dropdownToggleText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  verticalRideDetails: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  viewDetailBadge: {
+    backgroundColor: colors.accentDim,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.accent + '66',
+  },
+  viewDetailText: {
+    color: colors.accent,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  routeBox: {
+    backgroundColor: colors.surface2,
+    borderRadius: radius.lg,
+    padding: 10,
+    gap: 6,
+  },
+  metaChip: {
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  metaChipText: {
+    color: colors.text2,
+    fontSize: 11,
+    fontWeight: '600',
   },
   cardCancelled: { opacity: 0.65 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },

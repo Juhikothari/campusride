@@ -153,7 +153,7 @@ class TwilioSMSProvider extends BaseSMSProvider {
 }
 
 /**
- * Fast2SMS Provider (Indian SMS Gateway)
+ * Fast2SMS Provider (Indian SMS Gateway — Quick SMS 'q' or DLT 'dlt')
  */
 class Fast2SMSSMSProvider extends BaseSMSProvider {
   constructor(apiKey, senderId = 'TXTIND') {
@@ -161,20 +161,29 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
     this.name = 'FAST2SMS';
     this.apiKey = apiKey;
     this.senderId = senderId;
+    this.route = (process.env.FAST2SMS_ROUTE || 'q').trim().toLowerCase();
   }
 
   async sendSMS({ to, message }) {
     // Sanitize phone number to trailing 10 digits for Indian Fast2SMS gateway
     const digits = String(to || '').replace(/\D/g, '');
     const cleanNumber = digits.length > 10 ? digits.slice(-10) : digits;
-    const postData = JSON.stringify({
-      route: 'v3',
-      sender_id: this.senderId,
-      message: message,
-      language: 'english',
-      flash: 0,
-      numbers: cleanNumber
-    });
+    const payload =
+      this.route === 'dlt'
+        ? {
+            route: 'dlt',
+            sender_id: this.senderId,
+            message,
+            flash: 0,
+            numbers: cleanNumber,
+          }
+        : {
+            route: this.route || 'q',
+            message,
+            flash: 0,
+            numbers: cleanNumber,
+          };
+    const postData = JSON.stringify(payload);
 
     return new Promise((resolve) => {
       const req = https.request({
@@ -194,6 +203,9 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
         res.on('end', () => {
           try {
             const parsed = JSON.parse(data);
+            const msgText = Array.isArray(parsed.message)
+              ? parsed.message.join(', ')
+              : (parsed.message || '');
             if (parsed.return === true) {
               resolve({
                 success: true,
@@ -201,7 +213,7 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
                 provider: 'FAST2SMS',
                 messageId: parsed.request_id || null,
                 error: null,
-                notes: (parsed.message || []).join(', ') || 'Fast2SMS gateway accepted request'
+                notes: msgText || 'Fast2SMS gateway accepted request'
               });
             } else {
               resolve({
@@ -209,7 +221,7 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
                 status: 'failed',
                 provider: 'FAST2SMS',
                 messageId: null,
-                error: (parsed.message || ['Fast2SMS request failed']).join(', ')
+                error: msgText || 'Fast2SMS request failed'
               });
             }
           } catch (e) {
