@@ -164,6 +164,8 @@ await booking.save();
         title: '🚗 New Ride Request!',
         body: `A buddy has requested to join your ride from ${ride.pickup?.name || 'pickup'} to ${ride.drop?.name || 'drop'}`,
         data: {
+          type: 'BOOKING_REQUEST',
+          screen: 'ProviderBookings',
           bookingId: booking._id,
           rideId: ride._id,
           seekerId: seekerId,
@@ -180,7 +182,7 @@ await booking.save();
       sendPushToUser(ride.providerId._id || ride.providerId, {
         title: '🚗 New Ride Request!',
         body: providerNotification.body,
-        data: { screen: 'ProviderBookings', rideId: String(ride._id), bookingId: String(booking._id) }
+        data: { type: 'BOOKING_REQUEST', screen: 'ProviderBookings', rideId: String(ride._id), bookingId: String(booking._id) }
       }).catch(() => {});
 
       // Real-time socket notification

@@ -87,6 +87,17 @@ const userSchema = new mongoose.Schema({
   }],
 
   emergencyContact: { type: String, default: '' },
+  emergencyContacts: [{
+    name:           { type: String, required: true, trim: true, maxlength: 60 },
+    phone:          { type: String, required: true, trim: true },
+    relation:       { type: String, default: 'Emergency', trim: true, maxlength: 40 },
+    isPrimary:      { type: Boolean, default: false },
+    verified:       { type: Boolean, default: false },
+    verifiedAt:     { type: Date, default: null },
+    consentGiven:   { type: Boolean, default: false },
+    consentGivenAt: { type: Date, default: null },
+    addedAt:        { type: Date, default: Date.now },
+  }],
   pushToken:        { type: String, default: null },
   pushPlatform:     { type: String, default: null },
 

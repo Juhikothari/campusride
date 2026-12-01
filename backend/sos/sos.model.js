@@ -4,21 +4,31 @@ const sosSchema = new mongoose.Schema({
   rideId: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Ride', 
-    required: true 
+    required: false,
+    default: null,
   },
   
   // Who triggered
   triggeredBy: {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    role: { type: String, enum: ['provider', 'seeker'], required: true }
+    role: { type: String, enum: ['provider', 'seeker', 'user'], required: true }
   },
   
-  // Location when triggered
+  // Location when triggered (live GPS, last known, or explicit unavailable marker)
   location: {
+    lat: { type: Number, required: true, default: 0 },
+    lng: { type: Number, required: true, default: 0 },
+    address: { type: String },
+    source: { type: String, enum: ['live_gps', 'last_known', 'unavailable'], default: 'live_gps' },
+  },
+  activatedAt: { type: Date, default: Date.now },
+  lastLocationSmsAt: { type: Date, default: null },
+  locationHistory: [{
     lat: { type: Number, required: true },
     lng: { type: Number, required: true },
-    address: { type: String }
-  },
+    address: { type: String },
+    updatedAt: { type: Date, default: Date.now },
+  }],
   
   // SOS details
   type: { 
@@ -75,7 +85,7 @@ const sosSchema = new mongoose.Schema({
     relation: { type: String },
     deliveryStatus: { 
       type: String, 
-      enum: ['pending', 'queued', 'provider_accepted', 'sent', 'delivered', 'failed', 'client_action_required'],
+      enum: ['pending', 'queued', 'provider_accepted', 'sent', 'delivered', 'failed', 'client_action_required', 'skipped_unverified'],
       default: 'client_action_required'
     },
     provider: { type: String },

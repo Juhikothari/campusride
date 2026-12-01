@@ -93,6 +93,11 @@ export default function ProviderBookingsScreen({ navigation }) {
     finally { setBkLoading(false); }
   };
 
+  const selectedRideIdRef = React.useRef(null);
+  useEffect(() => {
+    selectedRideIdRef.current = selectedRide?._id || null;
+  }, [selectedRide?._id]);
+
   useEffect(() => {
     fetchRides();
   }, []);
@@ -100,10 +105,10 @@ export default function ProviderBookingsScreen({ navigation }) {
   useFocusEffect(
     useCallback(() => {
       fetchRides();
-      if (selectedRide?._id) {
-        loadBookings(selectedRide._id);
+      if (selectedRideIdRef.current) {
+        loadBookings(selectedRideIdRef.current);
       }
-    }, [selectedRide?._id])
+    }, [])
   );
 
   // Real-time: refresh rides & bookings immediately when a seeker books or cancels
@@ -111,20 +116,13 @@ export default function ProviderBookingsScreen({ navigation }) {
     const unsub = subscribeToNotifications((event) => {
       if (['booking-cancelled', 'active-trip-changed', 'new-booking', 'new-notification'].includes(event)) {
         fetchRides();
-        if (selectedRide?._id) {
-          loadBookings(selectedRide._id);
+        if (selectedRideIdRef.current) {
+          loadBookings(selectedRideIdRef.current);
         }
       }
     });
     return unsub;
-  }, [selectedRide?._id]);
-
-  // Real-time fallback: refresh bookings on socket notification state change
-  useEffect(() => {
-    if (notifications.length > 0 && selectedRide) {
-      loadBookings(selectedRide._id);
-    }
-  }, [notifications]);
+  }, []);
 
   const respond = async (bookingId, action) => {
     setActionMap(m => ({ ...m, [bookingId]: { loading: true } }));

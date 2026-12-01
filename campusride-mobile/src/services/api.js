@@ -398,8 +398,18 @@ export const getNotifications  = ()     => request('/notifications');
 export const markNotificationsRead = () => request('/notifications/read-all', { method:'PUT' });
 export const markNotificationRead  = (id) => request(`/notifications/${id}/read`, { method:'PUT' }).catch(() => ({}));
 
-// ── SOS & Safety ──────────────────────────────────────
-export const triggerSOS        = (body) => request('/sos/trigger', { method:'POST', body: JSON.stringify(body) });
+// ── SOS & Verified Emergency Contacts ─────────────────────────────
+export const triggerSOS                 = (body) => request('/sos/trigger', { method:'POST', body: JSON.stringify(body) });
+export const activateSOS                = (body) => request('/sos/activate', { method:'POST', body: JSON.stringify(body) });
+export const getSOSStatus               = (sosId) => request(`/sos/${sosId}/status`);
+export const updateSOSLocation          = (sosId, body) => request(`/sos/${sosId}/location`, { method:'POST', body: JSON.stringify(body) });
+export const resolveSOS                 = (sosId, body = {}) => request(`/sos/${sosId}/resolve`, { method:'POST', body: JSON.stringify(body) });
+export const getEmergencyContacts       = () => request('/sos/contacts');
+export const addEmergencyContact        = (body) => request('/sos/contacts', { method:'POST', body: JSON.stringify(body) });
+export const sendEmergencyContactOtp    = (contactId) => request(`/sos/contacts/${contactId}/send-otp`, { method:'POST' });
+export const verifyEmergencyContactOtp  = (contactId, otp) => request(`/sos/contacts/${contactId}/verify`, { method:'POST', body: JSON.stringify({ otp }) });
+export const setPrimaryEmergencyContact = (contactId) => request(`/sos/contacts/${contactId}/primary`, { method:'PATCH' });
+export const deleteEmergencyContact     = (contactId) => request(`/sos/contacts/${contactId}`, { method:'DELETE' });
 export const reportIncident    = (body) => request('/incidents/report', { method:'POST', body: JSON.stringify(body) });
 export const getMyIncidents    = ()     => request('/incidents/my');
 

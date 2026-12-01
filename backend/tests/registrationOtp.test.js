@@ -183,7 +183,7 @@ after(async () => {
   await mongoose.connection.close();
 });
 
-test('1-3. Production registration fails closed without OTP tokens even when REQUIRE_REGISTRATION_OTP is omitted', async () => {
+test('1-3. Production registration fails closed without email OTP token (with phone OTP removed from mandatory flow)', async () => {
   const ts = Date.now();
   const prevNodeEnv = process.env.NODE_ENV;
   const hadReqOtp = Object.prototype.hasOwnProperty.call(process.env, 'REQUIRE_REGISTRATION_OTP');
@@ -197,7 +197,7 @@ test('1-3. Production registration fails closed without OTP tokens even when REQ
   delete process.env.REQUIRE_REGISTRATION_OTP;
   process.env.NODE_ENV = 'production';
   try {
-    // (3) Both tokens missing
+    // (3) Both tokens missing -> still rejected due to mandatory email OTP
     const bothMissing = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -216,7 +216,7 @@ test('1-3. Production registration fails closed without OTP tokens even when REQ
     assert.equal(bothMissing.status, 400);
     assert.equal((await bothMissing.json()).code, 'EMAIL_OTP_REQUIRED');
 
-    // (1) Missing email token (phone token supplied)
+    // (1) Missing email token (even if optional phone token supplied) -> rejected
     const noEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -236,12 +236,12 @@ test('1-3. Production registration fails closed without OTP tokens even when REQ
     assert.equal(noEmailRes.status, 400);
     assert.equal((await noEmailRes.json()).code, 'EMAIL_OTP_REQUIRED');
 
-    // (2) Missing phone token (email token supplied)
-    const noPhoneRes = await fetch(`${baseUrl}/api/auth/register`, {
+    // (2) Valid email token succeeds cleanly without phoneVerificationToken (phone OTP removed)
+    const okEmailOnlyRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'No Phone Token User',
+        name: 'Email Only Verified User',
         email,
         password: 'Password123!',
         phone,
@@ -253,24 +253,27 @@ test('1-3. Production registration fails closed without OTP tokens even when REQ
         emailVerificationToken,
       }),
     });
-    assert.equal(noPhoneRes.status, 400);
-    assert.equal((await noPhoneRes.json()).code, 'PHONE_OTP_REQUIRED');
+    assert.equal(okEmailOnlyRes.status, 201);
+    const created = await okEmailOnlyRes.json();
+    createdUserIds.push(created.user.id);
 
-    // Even if REQUIRE_REGISTRATION_OTP='false' in production, backend still fails closed
+    // Even if REQUIRE_REGISTRATION_OTP='false' in production, backend still fails closed on missing email token
     process.env.REQUIRE_REGISTRATION_OTP = 'false';
+    const overrideEmail = `prod.override.${ts}@rnsit.ac.in`;
+    const overrideKyc = await uploadStagingCollegeId();
     const overrideBypassAttempt = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Override Attempt',
-        email,
+        email: overrideEmail,
         password: 'Password123!',
         phone,
         role: 'seeker',
         college: 'RNS Institute of Technology (RNSIT)',
         profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
-        collegeIdCard: kyc.storedRef,
-        regUploadTokens: { collegeIdCard: kyc.regUploadToken },
+        collegeIdCard: overrideKyc.storedRef,
+        regUploadTokens: { collegeIdCard: overrideKyc.regUploadToken },
       }),
     });
     assert.equal(overrideBypassAttempt.status, 400);

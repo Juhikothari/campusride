@@ -321,7 +321,6 @@ export default function RegisterScreen({ navigation }) {
   const validateStep1 = () => {
     if (!name.trim())     return 'Full name is required';
     if (!phone.trim())    return 'Phone number is required';
-    if (!phoneVerified || !phoneVerifToken) return 'Please verify your phone number with OTP before creating account';
     if (!email.trim())    return 'College email is required';
     if (!/\S+@\S+\.\S+/.test(email)) return 'Enter a valid college email';
     if (!emailVerified || !emailVerifToken) return 'Please verify your college email with OTP before creating account';
@@ -395,7 +394,6 @@ export default function RegisterScreen({ navigation }) {
         collegeIdCard:  uploadedDocs.collegeIdCard || null,
         regUploadTokens,
         emailVerificationToken: emailVerifToken,
-        phoneVerificationToken: phoneVerifToken,
       });
 
       await AsyncStorage.setItem('@show_onboarding_carousel', 'true').catch(() => {});
@@ -493,46 +491,6 @@ export default function RegisterScreen({ navigation }) {
                 maxLength={10}
               />
             </View>
-          </View>
-
-          {/* Phone OTP Verification Bar */}
-          <View style={{ marginBottom: 12, backgroundColor: '#111620', borderRadius: radius.md, borderWidth: 1, borderColor: phoneVerified ? colors.green : '#262d3d', padding: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={{ color: phoneVerified ? colors.green : colors.text2, fontSize: 12, fontWeight: '700', flex: 1 }}>
-                {phoneVerified ? '✓ Phone Number Verified via OTP' : '📱 Verify Phone Number via SMS OTP'}
-              </Text>
-              {!phoneVerified && (
-                <TouchableOpacity
-                  onPress={handleSendPhoneOtp}
-                  disabled={phoneOtpBusy || phoneCooldown > 0}
-                  style={{ backgroundColor: phoneCooldown > 0 ? '#1f2937' : colors.accent, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm }}
-                >
-                  <Text style={{ color: phoneCooldown > 0 ? colors.text3 : '#000', fontSize: 11, fontWeight: '800' }}>
-                    {phoneCooldown > 0 ? `Resend (${phoneCooldown}s)` : (phoneOtpSent ? 'Resend OTP' : 'Send OTP')}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-            {phoneOtpSent && !phoneVerified && (
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
-                <TextInput
-                  style={[styles.textInput, { flex: 1, paddingVertical: 8 }]}
-                  value={phoneOtp}
-                  onChangeText={t => setPhoneOtp(t.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Enter 6-digit SMS OTP"
-                  placeholderTextColor={colors.text3}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                />
-                <TouchableOpacity
-                  onPress={handleVerifyPhoneOtp}
-                  disabled={phoneOtpBusy}
-                  style={{ backgroundColor: colors.green, paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.md }}
-                >
-                  <Text style={{ color: '#000', fontSize: 12, fontWeight: '800' }}>Verify</Text>
-                </TouchableOpacity>
-              </View>
-            )}
           </View>
 
           {/* Row 2: College Email & College USN */}

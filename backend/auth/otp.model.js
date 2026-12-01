@@ -19,6 +19,7 @@ const otpChallengeSchema = new mongoose.Schema(
         'reg_phone_otp',
         'reg_email_verified',
         'reg_phone_verified',
+        'sos_contact_otp',
       ],
       index: true,
     },

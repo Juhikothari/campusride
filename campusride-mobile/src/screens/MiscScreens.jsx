@@ -640,15 +640,24 @@ export function NotificationsScreen({ navigation }) {
         try {
           const inner = (typeof n.data === 'string' ? JSON.parse(n.data) : n.data) || {};
           const type = (n.type || inner.type || '').toUpperCase();
+          const explicitScreen = inner.screen || n.screen || '';
+          const titleUpper = String(n.title || '').toUpperCase();
           const rideId = inner.rideId || inner.ride?._id || n.rideId;
           const postId = inner.postId || n.postId;
           const status = String(inner.status || n.status || '').toLowerCase();
 
           if (type.includes('SUSPEND') || type.includes('REVOKE') || type.includes('BLOCK') || type.includes('WARNING')) {
             return;
-          } else if (type.includes('BOOKING_REQUEST') || type === 'NEW-BOOKING') {
+          } else if (
+            explicitScreen === 'ProviderBookings' ||
+            type.includes('BOOKING_REQUEST') ||
+            type === 'NEW-BOOKING' ||
+            type === 'NEW_BOOKING' ||
+            titleUpper.includes('RIDE REQUEST') ||
+            titleUpper.includes('BOOKING REQUEST')
+          ) {
             navigation.navigate('ProviderBookings');
-          } else if (type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
+          } else if (explicitScreen === 'MyBookings' || type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
             navigation.navigate('MyBookings');
           } else if (type.includes('COMPLETED') || type.includes('CANCEL') || status === 'completed' || status === 'cancelled') {
             navigation.navigate('MyBookings');

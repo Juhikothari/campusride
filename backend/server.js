@@ -20,6 +20,8 @@ dotenv.config();
 // Database connection managed on server startup or on require
 
 const app    = express();
+// Trust Render / reverse-proxy X-Forwarded-For so each client gets an isolated rate-limit bucket
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 global.io = null;
@@ -91,7 +93,7 @@ app.use((req, res, next) => {
 // ==========================================
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 600,
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many requests from this client, please try again after 15 minutes.' }

@@ -37,6 +37,7 @@ export function handleNotificationResponse(response) {
     // Unnest wrapped payload structures
     const inner = (typeof rawData.data === 'string' ? JSON.parse(rawData.data) : rawData.data) || rawData.notification?.data || {};
     const type = String(rawData.type || rawData.notification?.type || inner.type || '').toUpperCase();
+    const explicitScreen = inner.screen || rawData.screen || '';
     const titleUpper = String(response?.notification?.request?.content?.title || rawData.title || '').toUpperCase();
 
     // 0. Suspended, revoked, blocked, or warning notifications must never redirect anywhere
@@ -55,14 +56,22 @@ export function handleNotificationResponse(response) {
     const postId = inner.postId || rawData.postId;
     const status = String(inner.status || rawData.status || rawData.booking?.status || '').toLowerCase();
 
-    // 1. Driver receives new booking request
-    if (type.includes('BOOKING_REQUEST') || type === 'NEW-BOOKING' || type === 'BOOKING_RECEIVED') {
+    // 1. Driver receives new booking request -> always open Ride Requests (ProviderBookings)
+    if (
+      explicitScreen === 'ProviderBookings' ||
+      type.includes('BOOKING_REQUEST') ||
+      type === 'NEW-BOOKING' ||
+      type === 'NEW_BOOKING' ||
+      type === 'BOOKING_RECEIVED' ||
+      titleUpper.includes('RIDE REQUEST') ||
+      titleUpper.includes('BOOKING REQUEST')
+    ) {
       navigateFromNotification('ProviderBookings');
       return;
     }
 
     // 2. Seeker receives booking confirmation
-    if (type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
+    if (explicitScreen === 'MyBookings' || type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
       navigateFromNotification('MyBookings');
       return;
     }

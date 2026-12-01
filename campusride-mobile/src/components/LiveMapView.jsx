@@ -172,10 +172,10 @@ export default function LiveMapView({
     }
 
     let pts = [];
-    if (Array.isArray(coordinates) && coordinates.length > 1) {
-      pts = coordinates.map(toLngLat).filter(Boolean);
-    } else if ((leg1Coordinates && leg1Coordinates.length > 0) || (leg2Coordinates && leg2Coordinates.length > 0)) {
+    if ((leg1Coordinates && leg1Coordinates.length > 1) || (leg2Coordinates && leg2Coordinates.length > 1)) {
       pts = [...(leg1Coordinates || []), ...(leg2Coordinates || [])].map(toLngLat).filter(Boolean);
+    } else if (Array.isArray(coordinates) && coordinates.length > 1) {
+      pts = coordinates.map(toLngLat).filter(Boolean);
     }
 
     if (pts.length > 1) {

@@ -264,6 +264,123 @@ class Fast2SMSSMSProvider extends BaseSMSProvider {
 }
 
 /**
+ * MSG91 Flow v5 Provider (Indian Transactional DLT SMS Gateway)
+ * Docs: POST https://control.msg91.com/api/v5/flow with authkey + template_id + recipients
+ */
+class MSG91SMSProvider extends BaseSMSProvider {
+  constructor(authKey, templateId, senderId = 'HOGOSM') {
+    super();
+    this.name = 'MSG91';
+    this.authKey = authKey;
+    this.templateId = templateId;
+    this.senderId = senderId;
+    this.flowUrl = (process.env.MSG91_FLOW_URL || 'https://control.msg91.com/api/v5/flow').trim();
+  }
+
+  async sendSMS({ to, message, variables = {} }) {
+    const digits = String(to || '').replace(/\D/g, '');
+    const tenDigit = digits.length > 10 ? digits.slice(-10) : digits;
+    if (!/^[6-9]\d{9}$/.test(tenDigit)) {
+      return {
+        success: false,
+        status: 'failed',
+        provider: 'MSG91',
+        messageId: null,
+        error: 'Invalid Indian 10-digit mobile number for MSG91',
+      };
+    }
+
+    const recipient = {
+      mobiles: `91${tenDigit}`,
+      VAR1: variables.name || 'HOGO Commuter',
+      VAR2: variables.locationUrl || message,
+      message,
+      ...variables,
+    };
+
+    const payloadObj = {
+      template_id: this.templateId,
+      sender: this.senderId,
+      short_url: '0',
+      recipients: [recipient],
+    };
+
+    try {
+      const parsedUrl = new URL(this.flowUrl);
+      const postData = JSON.stringify(payloadObj);
+      const transport = parsedUrl.protocol === 'http:' ? require('http') : https;
+
+      return await new Promise((resolve) => {
+        const req = transport.request(
+          {
+            hostname: parsedUrl.hostname,
+            port: parsedUrl.port || (parsedUrl.protocol === 'http:' ? 80 : 443),
+            path: parsedUrl.pathname + parsedUrl.search,
+            method: 'POST',
+            headers: {
+              authkey: this.authKey,
+              accept: 'application/json',
+              'content-type': 'application/json',
+              'Content-Length': Buffer.byteLength(postData),
+            },
+            timeout: 8000,
+          },
+          (res) => {
+            let data = '';
+            res.on('data', (chunk) => { data += chunk; });
+            res.on('end', () => {
+              try {
+                const parsed = JSON.parse(data);
+                const accepted = res.statusCode >= 200 && res.statusCode < 300 && parsed.type === 'success';
+                if (accepted) {
+                  resolve({
+                    success: true,
+                    status: 'provider_accepted',
+                    provider: 'MSG91',
+                    messageId: parsed.request_id || parsed.message || null,
+                    error: null,
+                    notes: 'MSG91 Flow v5 accepted request (awaiting delivery report)',
+                  });
+                } else {
+                  resolve({
+                    success: false,
+                    status: 'failed',
+                    provider: 'MSG91',
+                    messageId: null,
+                    error: parsed.message || `MSG91 HTTP error ${res.statusCode}`,
+                  });
+                }
+              } catch (e) {
+                resolve({
+                  success: false,
+                  status: 'failed',
+                  provider: 'MSG91',
+                  messageId: null,
+                  error: `Invalid MSG91 JSON response: ${e.message}`,
+                });
+              }
+            });
+          }
+        );
+
+        req.on('timeout', () => {
+          req.destroy();
+          resolve({ success: false, status: 'failed', provider: 'MSG91', messageId: null, error: 'MSG91 request timed out' });
+        });
+        req.on('error', (err) => {
+          resolve({ success: false, status: 'failed', provider: 'MSG91', messageId: null, error: err.message });
+        });
+
+        req.write(postData);
+        req.end();
+      });
+    } catch (err) {
+      return { success: false, status: 'failed', provider: 'MSG91', messageId: null, error: err.message };
+    }
+  }
+}
+
+/**
  * Mock Provider for Unit/Integration Testing
  */
 class MockSMSProvider extends BaseSMSProvider {
@@ -321,12 +438,22 @@ class SMSService {
     const token = (process.env.TWILIO_AUTH_TOKEN || '').trim();
     const from = (process.env.TWILIO_PHONE_NUMBER || '').trim();
     const fastKey = (process.env.FAST2SMS_API_KEY || '').trim();
+    const msg91Key = (process.env.MSG91_AUTH_KEY || '').trim();
+    const msg91Template = (process.env.MSG91_TEMPLATE_ID || '').trim();
+    const msg91Sender = (process.env.MSG91_SENDER_ID || 'HOGOSM').trim();
 
     if (providerName === 'mock') {
       return new MockSMSProvider(
         process.env.MOCK_SMS_FAIL === 'true',
         process.env.MOCK_SMS_QUEUE === 'true'
       );
+    }
+
+    if (providerName === 'msg91') {
+      if (msg91Key && msg91Template) {
+        return new MSG91SMSProvider(msg91Key, msg91Template, msg91Sender);
+      }
+      return new UnconfiguredSMSProvider('MSG91 provider selected but MSG91_AUTH_KEY/MSG91_TEMPLATE_ID missing.');
     }
 
     if (providerName === 'twilio') {
@@ -345,6 +472,9 @@ class SMSService {
 
     // Auto-detect configured gateway even if SMS_PROVIDER env var was not explicitly set
     if (!providerName) {
+      if (msg91Key && msg91Template) {
+        return new MSG91SMSProvider(msg91Key, msg91Template, msg91Sender);
+      }
       if (sid && token && from) {
         return new TwilioSMSProvider(sid, token, from);
       }
@@ -419,5 +549,6 @@ module.exports = {
   UnconfiguredSMSProvider,
   TwilioSMSProvider,
   Fast2SMSSMSProvider,
+  MSG91SMSProvider,
   MockSMSProvider
 };

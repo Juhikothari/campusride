@@ -196,9 +196,6 @@ const register = async (req, res) => {
       if (requireRegOtp && !emailTokenStr) {
         return res.status(400).json({ message: 'College email OTP verification is required before registering.', code: 'EMAIL_OTP_REQUIRED' });
       }
-      if (requireRegOtp && !phoneTokenStr) {
-        return res.status(400).json({ message: 'Phone number OTP verification is required before registering.', code: 'PHONE_OTP_REQUIRED' });
-      }
     }
 
     if (emailTokenStr) {

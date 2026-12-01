@@ -120,7 +120,8 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
     // Navigation focus listener to update whenever screen appears
     const unsubFocus = navigation?.addListener ? navigation.addListener('focus', fetchUnread) : () => {};
 
-    const interval = setInterval(fetchUnread, 10000);
+    // Socket delivers instant updates; keep fallback background poll light (30s) to avoid API rate throttling
+    const interval = setInterval(fetchUnread, 30000);
     return () => {
       mounted = false;
       clearInterval(interval);

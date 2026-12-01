@@ -256,7 +256,22 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return null;
   };
 
-  // Seeker map shows ONLY the seeker's own pickup and drop destination (never provider's start point as pickup)
+  const acceptedPassenger = useMemo(() => {
+    const list = Array.isArray(rideInfo?.passengers) ? rideInfo.passengers : [];
+    return list.find(p => p.status === 'accepted') || list[0] || null;
+  }, [rideInfo?.passengers]);
+
+  const driverSeekerPickupLoc = useMemo(
+    () => acceptedPassenger?.pickupLocation || acceptedPassenger?.seeker?.pickupLocation || null,
+    [acceptedPassenger]
+  );
+
+  const driverSeekerPickupAddress = useMemo(
+    () => driverSeekerPickupLoc?.address || acceptedPassenger?.pickupAddress || rideInfo?.pickup?.address || 'Pickup Location',
+    [driverSeekerPickupLoc, acceptedPassenger, rideInfo?.pickup?.address]
+  );
+
+  // Driver routes to accepted Seeker's pickup (same location as ASSIGNED BUDDY DETAILS); Seeker sees own pickup
   const effectivePickupCoord = useMemo(() => {
     if (!isDriver) {
       const mbPickup = rideInfo?.myBooking?.pickup;
@@ -266,8 +281,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
       }
       return null;
     }
+    const seekerPt = extractLatLng(driverSeekerPickupLoc);
+    if (seekerPt) {
+      return { latitude: seekerPt.lat, longitude: seekerPt.lng, address: driverSeekerPickupAddress };
+    }
     return pickupCoords ? { latitude: pickupCoords.latitude, longitude: pickupCoords.longitude, address: rideInfo?.pickup?.address } : null;
-  }, [isDriver, rideInfo?.myBooking?.pickup, pickupCoords, rideInfo?.pickup?.address]);
+  }, [isDriver, rideInfo?.myBooking?.pickup, driverSeekerPickupLoc, driverSeekerPickupAddress, pickupCoords, rideInfo?.pickup?.address]);
 
   const effectiveDropCoord = useMemo(() => {
     if (!isDriver && rideInfo?.myBooking?.drop) {
@@ -446,14 +465,33 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return () => { isMounted = false; };
   }, [effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude]);
 
-  // Leg 2: Pickup Point -> Destination (Seeker uses own drop; Provider uses final destination)
+  // Leg 2: Pickup Point -> Seeker Drop(s) -> Final Destination (even when drop is beyond destination)
+  const serializedExtraDrops = useMemo(
+    () => (mapExtraDrops || []).map(d => `${Number(d.lat).toFixed(4)},${Number(d.lng).toFixed(4)}`).join('|'),
+    [mapExtraDrops]
+  );
+
   useEffect(() => {
     if (!effectivePickupCoord?.latitude || !effectivePickupCoord?.longitude || !effectiveDropCoord?.latitude || !effectiveDropCoord?.longitude) return;
     let isMounted = true;
-    api.getOptimalRoute(
-      effectivePickupCoord.latitude, effectivePickupCoord.longitude,
-      effectiveDropCoord.latitude, effectiveDropCoord.longitude
-    ).then(data => {
+
+    const distinctDrops = [];
+    if (isDriver && Array.isArray(mapExtraDrops)) {
+      for (const d of mapExtraDrops) {
+        if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) continue;
+        const matchesDest =
+          Math.abs(d.lat - effectiveDropCoord.latitude) < 0.0008 &&
+          Math.abs(d.lng - effectiveDropCoord.longitude) < 0.0008;
+        const alreadyAdded = distinctDrops.some(
+          ex => Math.abs(ex.lat - d.lat) < 0.0008 && Math.abs(ex.lng - d.lng) < 0.0008
+        );
+        if (!matchesDest && !alreadyAdded) {
+          distinctDrops.push({ lat: d.lat, lng: d.lng });
+        }
+      }
+    }
+
+    const applyLeg2Result = (data) => {
       if (!isMounted || !data) return;
       setLeg2Distance(data.distanceKm ? `${data.distanceKm} km` : '');
       setLeg2Duration(data.durationMin ? `${data.durationMin} mins` : '');
@@ -466,9 +504,53 @@ export default function LiveTrackingScreen({ navigation, route }) {
       if (Array.isArray(data.steps) && data.steps.length > 0) {
         setLeg2Steps(data.steps);
       }
-    }).catch(() => {});
+    };
+
+    (async () => {
+      try {
+        const data = await api.getOptimalRoute(
+          effectivePickupCoord.latitude,
+          effectivePickupCoord.longitude,
+          effectiveDropCoord.latitude,
+          effectiveDropCoord.longitude,
+          distinctDrops
+        );
+        if (data && data.routeAvailable !== false && Array.isArray(data.coordinates) && data.coordinates.length > 1) {
+          applyLeg2Result(data);
+          return;
+        }
+        // Sequential segment fallback if multi-waypoint directions return empty: Pickup -> Drop -> Destination
+        if (distinctDrops.length > 0) {
+          const allPts = [
+            { lat: effectivePickupCoord.latitude, lng: effectivePickupCoord.longitude },
+            ...distinctDrops,
+            { lat: effectiveDropCoord.latitude, lng: effectiveDropCoord.longitude },
+          ];
+          const stitchedCoords = [];
+          const stitchedSteps = [];
+          let totalDist = 0;
+          let totalDur = 0;
+          for (let i = 0; i < allPts.length - 1; i++) {
+            const seg = await api.getOptimalRoute(allPts[i].lat, allPts[i].lng, allPts[i + 1].lat, allPts[i + 1].lng).catch(() => null);
+            if (seg?.coordinates?.length) stitchedCoords.push(...seg.coordinates);
+            if (seg?.steps?.length) stitchedSteps.push(...seg.steps);
+            if (seg?.distanceKm) totalDist += parseFloat(seg.distanceKm) || 0;
+            if (seg?.durationMin) totalDur += parseFloat(seg.durationMin) || 0;
+          }
+          if (stitchedCoords.length > 1) {
+            applyLeg2Result({
+              distanceKm: totalDist > 0 ? totalDist.toFixed(1) : '',
+              durationMin: totalDur > 0 ? Math.round(totalDur) : '',
+              coordinates: stitchedCoords,
+              steps: stitchedSteps,
+            });
+          }
+        }
+      } catch {}
+    })();
+
     return () => { isMounted = false; };
-  }, [effectivePickupCoord?.latitude, effectivePickupCoord?.longitude, effectiveDropCoord?.latitude, effectiveDropCoord?.longitude]);
+  }, [isDriver, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude, effectiveDropCoord?.latitude, effectiveDropCoord?.longitude, serializedExtraDrops]);
 
   const getEmergencyContactNumber = useCallback(async () => {
     let emergencyPhone = user?.emergencyContact;
@@ -518,6 +600,25 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
   const [sosFallbackPhone, setSosFallbackPhone] = useState('');
   const [sosNeedsDeviceSms, setSosNeedsDeviceSms] = useState(false);
+  const [activeSosId, setActiveSosId] = useState(null);
+  const [sosContactsStatus, setSosContactsStatus] = useState([]);
+  const lastSosLocSentAtRef = useRef(0);
+
+  // Persist last known GPS so SOS still captures best available location if live GPS fails or permission is denied
+  useEffect(() => {
+    if (userLat && userLng) {
+      AsyncStorage.setItem('@last_known_gps', JSON.stringify({ lat: userLat, lng: userLng, ts: Date.now() })).catch(() => {});
+    }
+  }, [userLat, userLng]);
+
+  // Periodically share active SOS GPS location updates while SOS remains active
+  useEffect(() => {
+    if (!sosSent || !activeSosId || !userLat || !userLng) return;
+    const now = Date.now();
+    if (now - lastSosLocSentAtRef.current < 30000) return;
+    lastSosLocSentAtRef.current = now;
+    api.updateSOSLocation(activeSosId, { lat: userLat, lng: userLng }).catch(() => {});
+  }, [sosSent, activeSosId, userLat, userLng]);
 
   const openDeviceSosSms = useCallback(async (phoneOverride = '') => {
     const cleanPhone = phoneOverride || sosFallbackPhone || (await getEmergencyContactNumber());
@@ -533,54 +634,95 @@ export default function LiveTrackingScreen({ navigation, route }) {
     }
   }, [sosFallbackPhone, getEmergencyContactNumber, userLat, userLng, user]);
 
-  const handleDialSosCall = useCallback(async (skipBackendLog = false) => {
-    setSosLoading(true);
+  const handleDialSosCall = useCallback(async () => {
+    Linking.openURL('tel:112').catch(() => {});
+  }, []);
+
+  const handleResolveActiveSOS = useCallback(async () => {
+    if (!activeSosId) return;
     try {
-      await Linking.openURL('tel:112').catch(() => {});
-
-      if (!skipBackendLog) {
-        api.triggerSOS({
-          rideId: activeRideId,
-          location: { lat: Number(userLat || 0), lng: Number(userLng || 0) },
-          lat: userLat,
-          lng: userLng,
-          type: 'other',
-          description: 'Emergency SOS 112 dial + automatic SMS triggered from live tracking',
-        }).catch(err => console.log('SOS backend notice:', err?.message));
-      }
-
-      setSosSent(true);
+      await api.resolveSOS(activeSosId, { resolutionNotes: 'Marked safe by commuter' });
+      setSosSent(false);
+      setActiveSosId(null);
+      setSosNeedsDeviceSms(false);
+      setSosContactsStatus([]);
+      RNAlert.alert('SOS Resolved', 'Emergency incident closed and location sharing stopped.');
     } catch (e) {
-      Linking.openURL('tel:112').catch(() => {});
-    } finally {
-      setSosLoading(false);
+      RNAlert.alert('Error', e.message || 'Could not resolve SOS');
     }
-  }, [activeRideId, userLat, userLng]);
+  }, [activeSosId]);
 
   const triggerSOS = useCallback(async () => {
     setSosLoading(true);
     try {
-      // 1. Automatically trigger backend SOS alert & emergency SMS dispatch with exact coordinates
-      const sosReq = api.triggerSOS({
-        rideId: activeRideId,
-        location: { lat: Number(userLat || 0), lng: Number(userLng || 0) },
-        lat: userLat,
-        lng: userLng,
+      // 1. Open native Android/iOS 112 dialer immediately without waiting for network or SMS
+      Linking.openURL('tel:112').catch(() => {});
+
+      // 2. Capture best available GPS (live state -> fresh GPS -> OS lastKnown -> cached AsyncStorage)
+      let lat = Number(userLat || 0);
+      let lng = Number(userLng || 0);
+      let locationSource = lat && lng ? 'live_gps' : 'unavailable';
+
+      if (!lat || !lng) {
+        try {
+          const perm = await Location.getForegroundPermissionsAsync();
+          if (perm?.status === 'granted') {
+            const pos = await Promise.race([
+              Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+              new Promise(r => setTimeout(() => r(null), 2000)),
+            ]);
+            if (pos?.coords?.latitude && pos?.coords?.longitude) {
+              lat = pos.coords.latitude;
+              lng = pos.coords.longitude;
+              locationSource = 'live_gps';
+            } else {
+              const lastPos = await Location.getLastKnownPositionAsync().catch(() => null);
+              if (lastPos?.coords?.latitude && lastPos?.coords?.longitude) {
+                lat = lastPos.coords.latitude;
+                lng = lastPos.coords.longitude;
+                locationSource = 'last_known';
+              }
+            }
+          }
+        } catch {}
+      }
+      if (!lat || !lng) {
+        try {
+          const cachedGps = await AsyncStorage.getItem('@last_known_gps');
+          const parsed = cachedGps ? JSON.parse(cachedGps) : null;
+          if (parsed?.lat && parsed?.lng) {
+            lat = Number(parsed.lat);
+            lng = Number(parsed.lng);
+            locationSource = 'last_known';
+          }
+        } catch {}
+      }
+
+      const idempotencyKey = `sos-${user?._id || user?.userId || 'u'}-${activeRideId || 'global'}-${Math.floor(Date.now() / 10000)}`;
+      const sosReq = api.activateSOS({
+        rideId: activeRideId || null,
+        location: { lat, lng, source: locationSource },
+        lat,
+        lng,
+        locationSource,
+        activatedAt: new Date().toISOString(),
         type: 'other',
-        description: 'Emergency SOS activated: auto SMS & 112 call requested',
+        description: 'Emergency SOS activated from live tracking',
+        idempotencyKey,
       }).catch(err => {
         console.log('SOS backend notice:', err?.message);
         return null;
       });
 
-      // 2. Immediately redirect phone dial pad to India Emergency 112
-      await Linking.openURL('tel:112').catch(() => {});
-
-      // Inspect backend SMS delivery status & provide instant fallback if gateway not active
       const sosRes = await Promise.race([
         sosReq,
         new Promise(resolve => setTimeout(() => resolve(null), 3500)),
       ]);
+      const createdId = sosRes?.sos?._id || sosRes?.sosId || null;
+      if (createdId) setActiveSosId(createdId);
+      if (Array.isArray(sosRes?.emergencyContactsStatus)) {
+        setSosContactsStatus(sosRes.emergencyContactsStatus);
+      }
       const needsDevice = Boolean(!sosRes || sosRes?.smsDelivery?.mode === 'client_action_required');
       setSosNeedsDeviceSms(needsDevice);
       if (sosRes?.smsDelivery?.targetPhone) {
@@ -590,7 +732,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
     } finally {
       setSosLoading(false);
     }
-  }, [activeRideId, userLat, userLng]);
+  }, [activeRideId, userLat, userLng, user]);
 
   const [actionLoading, setActionLoading] = useState(false);
   const [currentStopIdx, setCurrentStopIdx] = useState(1);
@@ -1193,7 +1335,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   </Text>
                   <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
                     {isDriver
-                      ? (rideInfo?.pickup?.address || 'Pickup Location')
+                      ? driverSeekerPickupAddress
                       : (rideInfo?.myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Your Pickup Location')}
                   </Text>
                 </View>
@@ -1277,7 +1419,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                           ? 'Buddy safety checklist verified! Tap "🚀 Start Ride" below to begin destination route.'
                           : 'Waiting for buddy to complete their pre-ride safety checklist before departure.'))
                   : (!rideInfo?.riderReachedSeeker
-                      ? `Rider is on the way to your pickup point (${rideInfo?.pickup?.address || 'Pickup'}). You will complete the safety checklist upon arrival.`
+                      ? `Rider is on the way to your pickup point (${rideInfo?.myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Pickup'}). You will complete the safety checklist upon arrival.`
                       : (rideInfo?.seekerChecklistCompleted
                           ? 'Safety checklist verified! Driver is ready to begin your trip.'
                           : 'Your rider has arrived! Please complete your safety checklist below to start your ride.'))}
@@ -1479,17 +1621,34 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
           {sosSent && (
             <View style={styles.sosSentBanner}>
-              <Text style={styles.sosSentText}>
-                {sosNeedsDeviceSms
-                  ? '🆘 112 Dial Pad opened & SOS logged. Automatic gateway SMS unavailable—tap below to send SMS directly from your phone:'
-                  : '🆘 Emergency SOS Activated! Automatic SOS SMS dispatched to emergency contact & 112 dial pad opened.'}
-              </Text>
+              {!sosNeedsDeviceSms && (
+                <Text style={styles.sosSentText}>
+                  🆘 Emergency SOS Active — 112 dialer opened & alerts submitted to verified contacts.
+                </Text>
+              )}
               {sosNeedsDeviceSms && (
                 <TouchableOpacity
                   onPress={() => openDeviceSosSms()}
-                  style={{ marginTop: 8, backgroundColor: '#f5a623', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: 'center' }}
+                  style={{ backgroundColor: '#f5a623', borderRadius: 8, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center' }}
                 >
-                  <Text style={{ color: '#000', fontSize: 12.5, fontWeight: '800' }}>📩 Send Emergency SMS Now →</Text>
+                  <Text style={{ color: '#000', fontSize: 13, fontWeight: '800' }}>📩 Send Emergency SMS Now →</Text>
+                </TouchableOpacity>
+              )}
+              {sosContactsStatus.length > 0 && (
+                <View style={{ marginTop: 8, gap: 3 }}>
+                  {sosContactsStatus.map((c, idx) => (
+                    <Text key={`${c.phone}-${idx}`} style={{ color: colors.text2, fontSize: 11 }}>
+                      • {c.name}: {c.deliveryStatus === 'delivered' ? '✓ Delivered' : c.deliveryStatus === 'provider_accepted' ? '✓ Sent to gateway' : c.deliveryStatus === 'skipped_unverified' ? '⚠ Unverified contact' : 'Manual SMS'}
+                    </Text>
+                  ))}
+                </View>
+              )}
+              {activeSosId && (
+                <TouchableOpacity
+                  onPress={handleResolveActiveSOS}
+                  style={{ marginTop: 8, borderRadius: 8, borderWidth: 1, borderColor: '#2dd4a0', paddingVertical: 7, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#2dd4a0', fontSize: 12, fontWeight: '700' }}>✓ Mark Safe / Resolve SOS</Text>
                 </TouchableOpacity>
               )}
             </View>

@@ -16,8 +16,8 @@
 | `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for HS256 JWT signing and short-lived signed URLs. Minimum 32 bytes of cryptographic entropy. |
 | `BREVO_API_KEY` | **YES** | `xkeysib-...` | Required for sending 6-digit registration/reset OTP verification emails via Brevo HTTPS API. |
 | `BREVO_SENDER_EMAIL`| **YES** | `noreply@hogoapp.com` | Verified transactional email sender address in Brevo. |
-| `REQUIRE_REGISTRATION_OTP` | **YES (Prod)** | `true` | Backend fails closed and mandates email + phone OTP verification for every non-admin registration in `NODE_ENV=production` even if unset. OTP challenges & single-use verification tokens are stored hashed in MongoDB (`OtpChallenge`). |
-| `SMS_PROVIDER` | **YES (Phone OTP & SOS)** | `twilio` or `fast2sms` | Required for backend Phone OTP SMS dispatch (`/api/auth/register/send-phone-otp`) and automated SOS SMS alerts. Returns `503 SMS_GATEWAY_NOT_CONFIGURED` until configured. |
+| `REQUIRE_REGISTRATION_OTP` | **YES (Prod)** | `true` | Backend fails closed and mandates college email OTP verification for every non-admin registration in `NODE_ENV=production` even if unset. OTP challenges & single-use tokens are stored hashed in MongoDB (`OtpChallenge`). |
+| `SMS_PROVIDER` | **YES (SOS & Verified Contacts)** | `msg91`, `twilio`, or `fast2sms` | Required for backend automated SOS emergency SMS dispatch & emergency contact verification OTPs. |
 | `KYC_STORAGE_DIR` | **YES (Prod)** | `/data/uploads/kyc_private` | Persistent disk mount path for private KYC files (`render.yaml`). Single-instance durable; multi-instance requires S3/R2. |
 | `OLA_MAPS_API_KEY` / `OLA_MAPS_CLIENT_ID` / `OLA_MAPS_CLIENT_SECRET` | Recommended | Backend secrets only | Server-side Ola Maps credentials for Indian autocomplete, geocoding, directions, matrix & nearby search. |
 | `FRONTEND_URL` | Optional | `https://campusride.app` | Production web application URL for CORS allowlisting. |
@@ -48,10 +48,19 @@ TWILIO_WEBHOOK_URL=https://campusride-backend-gwgr.onrender.com/api/sos/webhook/
 ```
 > **Note:** Until `TWILIO_AUTH_TOKEN` is configured, `POST /api/sos/webhook/twilio` fails closed with HTTP 503 `TWILIO_NOT_CONFIGURED`.
 
-**Option B: Fast2SMS (India)**
+**Option B: MSG91 (India DLT Transactional Flow v5)**
+```env
+SMS_PROVIDER=msg91
+MSG91_AUTH_KEY=your_msg91_authkey
+MSG91_TEMPLATE_ID=your_dlt_flow_template_id
+MSG91_SENDER_ID=HOGOSM
+```
+
+**Option C: Fast2SMS (India)**
 ```env
 SMS_PROVIDER=fast2sms
 FAST2SMS_API_KEY=your_fast2sms_api_key
+FAST2SMS_ROUTE=q
 ```
 
 ### Cloudinary (Optional Public Avatars)

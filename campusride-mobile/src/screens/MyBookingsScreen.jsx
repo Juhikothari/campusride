@@ -39,11 +39,16 @@ const CANCELLATION_REASONS = [
 
 function getAddr(field) {
   if (!field) return '—';
-  if (typeof field === 'string') return field;
+  if (typeof field === 'string') return field.trim() || '—';
   if (field.address?.trim()) return field.address.trim();
+  if (field.name?.trim()) return field.name.trim();
   if (field.coordinates?.length === 2) {
     const [lng, lat] = field.coordinates;
-    return `${lat.toFixed(3)}°N, ${lng.toFixed(3)}°E`;
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (Number.isFinite(nLat) && Number.isFinite(nLng) && (Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01)) {
+      return `${nLat.toFixed(3)}°N, ${nLng.toFixed(3)}°E`;
+    }
   }
   return '—';
 }
@@ -113,9 +118,12 @@ export default function MyBookingsScreen({ navigation }) {
 
   const cacheKey = `@cached_my_bookings_${user?._id || user?.userId || 'guest'}`;
 
-  const filterValidBookings = (items) => (Array.isArray(items) ? items : []).filter(
-    b => b && b._id && b.rideId && typeof b.rideId === 'object' && b.rideId._id && (b.rideId.pickup || b.rideId.drop)
-  );
+  const filterValidBookings = (items) => (Array.isArray(items) ? items : []).filter((b) => {
+    if (!b || !b._id || !b.rideId || typeof b.rideId !== 'object' || !b.rideId._id) return false;
+    const pText = getAddr(b.pickup || b.rideId.pickup);
+    const dText = getAddr(b.drop || b.rideId.drop);
+    return pText !== '—' && dText !== '—';
+  });
 
   const loadData = async (isBackground = false) => {
     try {
