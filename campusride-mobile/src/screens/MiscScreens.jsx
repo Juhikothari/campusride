@@ -45,7 +45,7 @@ export function RideDetailScreen({ navigation, route }) {
   const [ride,    setRide]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState('');
-  const [booking, setBooking] = useState({ id: null, loading: false, status: null, error: '' });
+  const [booking, setBooking] = useState({ id: null, loading: false, status: null, error: '', pickup: null, drop: null });
   const [hasActivePostedRide, setHasActivePostedRide] = useState(false);
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export function RideDetailScreen({ navigation, route }) {
       .then(bookings => {
         const list = Array.isArray(bookings) ? bookings : bookings?.bookings || [];
         const m = list.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && !['cancelled', 'rejected'].includes(b.status));
-        if (m) setBooking(prev => ({ ...prev, id: m._id, status: m.status }));
+        if (m) setBooking(prev => ({ ...prev, id: m._id, status: m.status, pickup: m.pickup || null, drop: m.drop || null }));
       })
       .catch(() => {});
 
@@ -73,8 +73,8 @@ export function RideDetailScreen({ navigation, route }) {
       .catch(() => {});
   }, [rideId]);
 
-  const targetPickup = seekerPickup || ride?.pickup;
-  const targetDrop   = seekerDrop   || ride?.drop;
+  const targetPickup = seekerPickup || ride?.myBooking?.pickup || booking.pickup || ride?.pickup;
+  const targetDrop   = seekerDrop   || ride?.myBooking?.drop   || booking.drop   || ride?.drop;
   const calculatedCost = ride ? getEstimatedFare(targetPickup, targetDrop, ride.vehicleType, null) : 35;
 
   const startBookRide = (r) => {
@@ -204,11 +204,11 @@ export function RideDetailScreen({ navigation, route }) {
             <View style={{ width: '100%', backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderRadius: radius.md, padding: 14, marginBottom: 20, borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Text>🟢</Text>
-                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(ride.pickup)}</Text>
+                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetPickup : ride.pickup)}</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text>🔴</Text>
-                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(ride.drop)}</Text>
+                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetDrop : ride.drop)}</Text>
               </View>
             </View>
             <Btn label="← Back to Dashboard" onPress={() => navigation.navigate('Home')} style={{ width: '100%' }} />
@@ -239,12 +239,12 @@ export function RideDetailScreen({ navigation, route }) {
               <Text style={{ color: colors.text3, fontSize: 11, fontWeight: '700', marginBottom: 12 }}>ROUTE</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.green }} />
-                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 14, flex: 1 }}>{getAddr(ride.pickup)}</Text>
+                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 14, flex: 1 }}>{getAddr(!isOwner ? targetPickup : ride.pickup)}</Text>
               </View>
               <View style={{ width: 2, height: 20, backgroundColor: colors.border, marginLeft: 4, marginBottom: 8 }} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.red }} />
-                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 14, flex: 1 }}>{getAddr(ride.drop)}</Text>
+                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 14, flex: 1 }}>{getAddr(!isOwner ? targetDrop : ride.drop)}</Text>
               </View>
             </View>
 

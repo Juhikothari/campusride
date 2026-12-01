@@ -6,7 +6,6 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Location from 'expo-location';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -1391,76 +1390,6 @@ export default function DashboardScreen({ navigation }) {
             </View>
           </View>
         )}
-
-        {/* Quick SOS Emergency Bar (Works anytime — active ride or standalone) */}
-        <TouchableOpacity
-          onPress={async () => {
-            Linking.openURL('tel:112').catch(() => {});
-            let lat = 0; let lng = 0; let locationSource = 'unavailable';
-            try {
-              const perm = await Location.getForegroundPermissionsAsync();
-              if (perm?.status === 'granted') {
-                const pos = await Promise.race([
-                  Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-                  new Promise(r => setTimeout(() => r(null), 2000)),
-                ]);
-                if (pos?.coords?.latitude && pos?.coords?.longitude) {
-                  lat = pos.coords.latitude; lng = pos.coords.longitude; locationSource = 'live_gps';
-                }
-              }
-              if (!lat || !lng) {
-                const cached = await AsyncStorage.getItem('@last_known_gps').catch(() => null);
-                const parsed = cached ? JSON.parse(cached) : null;
-                if (parsed?.lat && parsed?.lng) { lat = parsed.lat; lng = parsed.lng; locationSource = 'last_known'; }
-              }
-            } catch {}
-            const rid = activeTrip?._id || activeTrip?.id || null;
-            api.activateSOS({
-              rideId: rid,
-              lat,
-              lng,
-              locationSource,
-              type: 'other',
-              description: 'Emergency SOS activated from Home screen',
-              idempotencyKey: `dash-sos-${user?._id || user?.userId || 'u'}-${Math.floor(Date.now() / 10000)}`,
-            }).then((res) => {
-              const sosId = res?.sos?._id || res?.sosId;
-              RNAlert.alert(
-                '🆘 SOS Activated',
-                res?.smsDelivery?.mode === 'gateway'
-                  ? '112 dialer opened & emergency alerts submitted to verified contacts.'
-                  : '112 dialer opened & incident recorded.',
-                [
-                  ...(sosId ? [{ text: 'Mark Safe', onPress: () => api.resolveSOS(sosId, { resolutionNotes: 'Resolved by user' }).catch(() => {}) }] : []),
-                  { text: 'OK' },
-                ]
-              );
-            }).catch(() => {});
-          }}
-          activeOpacity={0.85}
-          style={{
-            marginTop: 4,
-            marginBottom: 14,
-            borderRadius: radius.lg,
-            backgroundColor: 'rgba(239, 68, 68, 0.12)',
-            borderWidth: 1.5,
-            borderColor: '#ef4444',
-            paddingVertical: 12,
-            paddingHorizontal: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text style={{ fontSize: 18 }}>🆘</Text>
-            <View>
-              <Text style={{ color: '#ef4444', fontSize: 13.5, fontWeight: '800' }}>Emergency SOS (112)</Text>
-              <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11 }}>Dial 112 & alert verified emergency contacts</Text>
-            </View>
-          </View>
-          <Text style={{ color: '#ef4444', fontSize: 16, fontWeight: '800' }}>→</Text>
-        </TouchableOpacity>
 
         {/* Footer Tagline */}
         <Text style={styles.tagline}>The operating system for daily commuting in Indian cities</Text>

@@ -840,13 +840,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
         console.log('Start ride note:', err?.message);
       }
     }
-    const targetLat = activeStop?.lat || dropCoords?.latitude;
-    const targetLng = activeStop?.lng || dropCoords?.longitude;
-    if (targetLat && targetLng) {
-      openGoogleMaps({ destination: { lat: targetLat, lng: targetLng }, travelmode: 'driving' });
-    } else {
-      RNAlert.alert('Navigation', `Guiding to: ${activeStop?.title || 'destination'}`);
-    }
+    openDirectionsInGoogleMaps();
   };
 
   const handleArrivedAtSeeker = async () => {
@@ -940,10 +934,11 @@ export default function LiveTrackingScreen({ navigation, route }) {
       if (lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
         const nLat = Number(lat);
         const nLng = Number(lng);
-        if (nLat > 50 && nLng < 40) {
-          return { lat: nLng, lng: nLat, address: pt.address || pt.name || '' };
+        const finalLat = nLat > 50 && nLng < 40 ? nLng : nLat;
+        const finalLng = nLat > 50 && nLng < 40 ? nLat : nLng;
+        if (Math.abs(finalLat) > 0.01 || Math.abs(finalLng) > 0.01) {
+          return { lat: finalLat, lng: finalLng, address: pt.address || pt.name || '' };
         }
-        return { lat: nLat, lng: nLng, address: pt.address || pt.name || '' };
       }
       const addr = (typeof pt === 'string' ? pt : (pt.address || pt.name || pt.label || '')).trim();
       return addr ? { address: addr } : null;
@@ -967,10 +962,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
       (pickupCoords ? { lat: pickupCoords.latitude, lng: pickupCoords.longitude } : null) ||
       (userLat && userLng ? { lat: userLat, lng: userLng } : null);
 
-    // Provider destination: Provider's final ride drop destination
-    const destination = extractPt(rideInfo?.drop) ||
-      (dropCoords ? { lat: dropCoords.latitude, lng: dropCoords.longitude } : null) ||
-      (rideInfo?.drop?.address ? { address: rideInfo.drop.address } : null);
+    // Provider destination: Always use provider's final ride destination at the end of Google Maps route
+    const dropPt = extractPt(rideInfo?.drop);
+    const destination = dropPt
+      ? { lat: dropPt.lat, lng: dropPt.lng, address: dropPt.address }
+      : (dropCoords ? { lat: dropCoords.latitude, lng: dropCoords.longitude, address: rideInfo?.drop?.address || '' } : null) ||
+        (rideInfo?.drop?.address ? { address: rideInfo.drop.address } : null);
 
     const acceptedSeekers = (rideInfo?.passengers || []).filter(p => p.status === 'accepted');
 
@@ -984,7 +981,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       pickupWaypoints.push(loc);
     }
 
-    // 2. Gather distinct seeker drop points
+    // 2. Gather distinct seeker drop points before provider's final destination
     const dropWaypoints = [];
     for (const p of acceptedSeekers) {
       const loc = extractPt(p.dropLocation || p.seeker?.dropLocation || p.drop);
@@ -995,8 +992,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       dropWaypoints.push(loc);
     }
 
-    // One single common commute route directly in Google Maps with Start option enabled:
-    // Omit fixed static origin so Google Maps routes from Current Location ("Your Location") with Start navigation
+    // One common route in Google Maps: Current Location -> Seeker Pickups -> Seeker Drops -> Provider Final Destination
     const orderedWaypoints = [...pickupWaypoints, ...dropWaypoints];
 
     openGoogleMaps({

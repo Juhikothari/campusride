@@ -8,17 +8,6 @@ function formatPoint(pt) {
   if (typeof pt === 'string') return pt.trim();
 
   const addr = (pt.address || pt.name || pt.label || '').trim();
-  const isGeneric = !addr ||
-    /^(selected location|current location|start location|destination|pickup spot|drop spot|start|drop)$/i.test(addr) ||
-    /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(addr);
-
-  // If a meaningful place or landmark address is available, prioritize it
-  // so Google Maps resolves the exact spot (e.g. "Shri Nimishamba Devi Temple")
-  // rather than reverse-geocoding coordinates to a random adjacent building (e.g. "Savishop").
-  if (!isGeneric) {
-    return addr;
-  }
-
   let lat = pt.lat ?? pt.latitude;
   let lng = pt.lng ?? pt.longitude;
   if ((lat == null || lng == null) && Array.isArray(pt.coordinates) && pt.coordinates.length >= 2) {
@@ -38,10 +27,10 @@ function formatPoint(pt) {
   if (lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
     const nLat = Number(lat);
     const nLng = Number(lng);
-    if (nLat > 50 && nLng < 40) {
-      return `${nLng},${nLat}`;
+    if (Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01) {
+      // Prefer exact coordinates when available so Google Maps always routes cleanly to every waypoint and final destination
+      return nLat > 50 && nLng < 40 ? `${nLng},${nLat}` : `${nLat},${nLng}`;
     }
-    return `${nLat},${nLng}`;
   }
   return addr || '';
 }

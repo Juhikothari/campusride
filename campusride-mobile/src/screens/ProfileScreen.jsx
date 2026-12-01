@@ -43,15 +43,6 @@ export default function ProfileScreen({ navigation }) {
   const [newEmergency,     setNewEmergency]     = useState('');
   const [emergencyLoading, setEmergencyLoading] = useState(false);
   const [emergencyError,   setEmergencyError]   = useState('');
-  const [emergencyContacts, setEmergencyContacts] = useState([]);
-  const [ecAdding,          setEcAdding]          = useState(false);
-  const [ecName,            setEcName]            = useState('');
-  const [ecPhone,           setEcPhone]           = useState('');
-  const [ecRelation,        setEcRelation]        = useState('Family');
-  const [ecConsent,         setEcConsent]         = useState(false);
-  const [ecOtpMap,          setEcOtpMap]          = useState({});
-  const [ecBusyId,          setEcBusyId]          = useState(null);
-  const [ecStatusMsg,       setEcStatusMsg]       = useState('');
   const [photoUri,     setPhotoUri]     = useState(user?.profilePhoto || null);
   const [stagedSelfieUri, setStagedSelfieUri] = useState(null);
   const [showSelfieEditor, setShowSelfieEditor] = useState(false);
@@ -96,11 +87,7 @@ export default function ProfileScreen({ navigation }) {
         setProfile(p);
         setNewPhone(p.phone || '');
         if (p.profilePhoto) setPhotoUri(p.profilePhoto);
-        if (Array.isArray(p.emergencyContacts)) setEmergencyContacts(p.emergencyContacts);
       }
-      api.getEmergencyContacts().then(ecRes => {
-        if (Array.isArray(ecRes?.emergencyContacts)) setEmergencyContacts(ecRes.emergencyContacts);
-      }).catch(() => {});
 
       const bDone = (bRes.status === 'fulfilled' && Array.isArray(bRes.value))
         ? bRes.value.filter(b => b.status === 'completed' || b.status === 'accepted').length
@@ -342,88 +329,6 @@ export default function ProfileScreen({ navigation }) {
     }
   };
 
-  const handleAddEmergencyContact = async () => {
-    setEmergencyError('');
-    setEcStatusMsg('');
-    const digits = ecPhone.replace(/\D/g, '').slice(-10);
-    if (!ecName.trim()) { setEmergencyError('Enter contact name.'); return; }
-    if (!/^[6-9]\d{9}$/.test(digits)) { setEmergencyError('Enter a valid 10-digit Indian phone number.'); return; }
-    if (!ecConsent) { setEmergencyError('Please check the consent box to allow automated SOS SMS alerts.'); return; }
-    setEcBusyId('add');
-    try {
-      const res = await api.addEmergencyContact({
-        name: ecName.trim(),
-        phone: digits,
-        relation: ecRelation.trim() || 'Emergency',
-        consentGiven: true,
-      });
-      if (Array.isArray(res?.emergencyContacts)) setEmergencyContacts(res.emergencyContacts);
-      setEcName(''); setEcPhone(''); setEcConsent(false); setEcAdding(false);
-      setEcStatusMsg('Contact added. Tap Send OTP to verify their phone number.');
-    } catch (e) {
-      setEmergencyError(e.message || 'Could not add emergency contact.');
-    } finally {
-      setEcBusyId(null);
-    }
-  };
-
-  const handleSendContactOtp = async (contactId) => {
-    setEmergencyError('');
-    setEcStatusMsg('');
-    setEcBusyId(contactId);
-    try {
-      const res = await api.sendEmergencyContactOtp(contactId);
-      setEcOtpMap(m => ({ ...m, [contactId]: { ...(m[contactId] || {}), sent: true } }));
-      setEcStatusMsg(res?.message || 'OTP sent to contact phone.');
-    } catch (e) {
-      setEmergencyError(e.message || 'Could not send OTP to contact.');
-    } finally {
-      setEcBusyId(null);
-    }
-  };
-
-  const handleVerifyContactOtp = async (contactId) => {
-    const code = (ecOtpMap[contactId]?.code || '').trim();
-    if (code.length < 4) { setEmergencyError('Enter the verification OTP.'); return; }
-    setEmergencyError('');
-    setEcBusyId(contactId);
-    try {
-      const res = await api.verifyEmergencyContactOtp(contactId, code);
-      if (Array.isArray(res?.emergencyContacts)) setEmergencyContacts(res.emergencyContacts);
-      setEcOtpMap(m => { const n = { ...m }; delete n[contactId]; return n; });
-      setEcStatusMsg('Emergency contact verified cleanly.');
-    } catch (e) {
-      setEmergencyError(e.message || 'Invalid verification OTP.');
-    } finally {
-      setEcBusyId(null);
-    }
-  };
-
-  const handleSetPrimaryContact = async (contactId) => {
-    setEcBusyId(contactId);
-    try {
-      const res = await api.setPrimaryEmergencyContact(contactId);
-      if (Array.isArray(res?.emergencyContacts)) setEmergencyContacts(res.emergencyContacts);
-    } catch (e) {
-      setEmergencyError(e.message || 'Could not update primary contact.');
-    } finally {
-      setEcBusyId(null);
-    }
-  };
-
-  const handleDeleteContact = async (contactId) => {
-    setEcBusyId(contactId);
-    try {
-      const res = await api.deleteEmergencyContact(contactId);
-      if (Array.isArray(res?.emergencyContacts)) setEmergencyContacts(res.emergencyContacts);
-      setProfile(p => ({ ...p, emergencyContact: res?.emergencyContact ?? p?.emergencyContact }));
-    } catch (e) {
-      setEmergencyError(e.message || 'Could not remove emergency contact.');
-    } finally {
-      setEcBusyId(null);
-    }
-  };
-
   const handleEmergencySave = async () => {
     setEmergencyError('');
     const cleaned = newEmergency.replace(/\D/g, '').slice(0, 10);
@@ -569,95 +474,6 @@ export default function ProfileScreen({ navigation }) {
                 <TouchableOpacity onPress={() => { setNewEmergency(p?.emergencyContact || ''); setEditingEmergency(true); }}>
                   <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
                 </TouchableOpacity>
-              </View>
-            )}
-          </View>
-
-          {/* Verified Emergency Contacts (SOS Management) */}
-          <View style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: isDark ? colors.border : '#e2e8f0' }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>
-                SOS Verified Contacts ({emergencyContacts.length}/5)
-              </Text>
-              <TouchableOpacity onPress={() => { setEcAdding(a => !a); setEmergencyError(''); setEcStatusMsg(''); }}>
-                <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '800' }}>
-                  {ecAdding ? '✕ Close' : '＋ Add Contact'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {ecStatusMsg ? <Text style={{ color: colors.green, fontSize: 11, marginBottom: 6 }}>{ecStatusMsg}</Text> : null}
-            {emergencyError ? <Text style={{ color: colors.red, fontSize: 11, marginBottom: 6 }}>{emergencyError}</Text> : null}
-
-            {ecAdding && (
-              <View style={{ backgroundColor: isDark ? colors.surface2 : '#f8fafc', borderRadius: radius.md, padding: 10, marginBottom: 10, gap: 8, borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1' }}>
-                <Input value={ecName} onChangeText={setEcName} placeholder="Contact Name (e.g. Mom)" containerStyle={{ marginBottom: 0 }} />
-                <Input value={ecPhone} onChangeText={t => setEcPhone(t.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit Mobile Number" keyboardType="phone-pad" maxLength={10} containerStyle={{ marginBottom: 0 }} />
-                <Input value={ecRelation} onChangeText={setEcRelation} placeholder="Relation (e.g. Parent, Friend)" containerStyle={{ marginBottom: 0 }} />
-                <TouchableOpacity onPress={() => setEcConsent(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
-                  <Text style={{ fontSize: 15 }}>{ecConsent ? '☑️' : '⬜'}</Text>
-                  <Text style={{ flex: 1, fontSize: 11, color: isDark ? colors.text2 : '#475569' }}>
-                    I confirm this contact consents to automated HOGO SOS SMS notifications.
-                  </Text>
-                </TouchableOpacity>
-                <Btn label="Save Emergency Contact" onPress={handleAddEmergencyContact} loading={ecBusyId === 'add'} style={{ paddingVertical: 8 }} />
-              </View>
-            )}
-
-            {emergencyContacts.length === 0 ? (
-              <Text style={{ fontSize: 11, color: colors.text3 }}>No verified contacts added yet. Add a contact to enable automated SOS SMS.</Text>
-            ) : (
-              <View style={{ gap: 8 }}>
-                {emergencyContacts.map(c => {
-                  const otpState = ecOtpMap[c._id] || {};
-                  return (
-                    <View key={c._id} style={{ backgroundColor: isDark ? colors.surface2 : '#f8fafc', borderRadius: radius.md, padding: 10, borderWidth: 1, borderColor: c.verified ? colors.green + '55' : (isDark ? colors.border : '#cbd5e1') }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '700' }}>
-                            {c.name} {c.isPrimary ? '★ Primary' : ''}
-                          </Text>
-                          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11.5 }}>
-                            📞 {c.phone} · {c.relation || 'Emergency'}
-                          </Text>
-                        </View>
-                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: c.verified ? colors.green : colors.accent }}>
-                          {c.verified ? '✓ Verified' : '⏳ Unverified'}
-                        </Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
-                        {!c.verified && (
-                          <TouchableOpacity onPress={() => handleSendContactOtp(c._id)} disabled={ecBusyId === c._id}>
-                            <Text style={{ color: colors.accent, fontSize: 11.5, fontWeight: '800' }}>
-                              {otpState.sent ? 'Resend OTP' : 'Send Verify OTP'}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                        {!c.isPrimary && (
-                          <TouchableOpacity onPress={() => handleSetPrimaryContact(c._id)} disabled={ecBusyId === c._id}>
-                            <Text style={{ color: colors.text2, fontSize: 11.5, fontWeight: '700' }}>Set Primary</Text>
-                          </TouchableOpacity>
-                        )}
-                        <TouchableOpacity onPress={() => handleDeleteContact(c._id)} disabled={ecBusyId === c._id}>
-                          <Text style={{ color: colors.red, fontSize: 11.5, fontWeight: '700' }}>Remove</Text>
-                        </TouchableOpacity>
-                      </View>
-                      {!c.verified && otpState.sent && (
-                        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8, alignItems: 'center' }}>
-                          <Input
-                            value={otpState.code || ''}
-                            onChangeText={t => setEcOtpMap(m => ({ ...m, [c._id]: { ...(m[c._id] || {}), code: t.replace(/\D/g, '').slice(0, 6) } }))}
-                            placeholder="6-digit OTP"
-                            keyboardType="number-pad"
-                            maxLength={6}
-                            containerStyle={{ flex: 1, marginBottom: 0 }}
-                          />
-                          <Btn label="Verify" onPress={() => handleVerifyContactOtp(c._id)} loading={ecBusyId === c._id} style={{ paddingVertical: 8, paddingHorizontal: 12 }} />
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
               </View>
             )}
           </View>
