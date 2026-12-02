@@ -2487,76 +2487,79 @@ test('LOCATION PROXIES: Validates geocode, places, distance-matrix & snap-to-roa
   assert.equal(route26Res.status, 400);
 });
 
-test('REGISTRATION OTP: Phone & Email OTP flow issues tokens cleanly and rejects forged/mismatched verification tokens', async () => {
-  const { smsService, MockSMSProvider } = require('../services/sms/sms.service');
+test('REGISTRATION OTP: College Email OTP flow is mandatory (phone OTP removed) and rejects forged/mismatched verification tokens', async () => {
   const authCtrl = require('../auth/auth.controller');
+  const testEmail = `otpcheck_${Date.now()}@rnsit.ac.in`;
   const testPhone = '9845098450';
 
-  // 1. Unconfigured SMS gateway fails closed on phone OTP send (503)
-  const noSmsRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
+  // 1. Phone OTP endpoints are permanently removed (404)
+  const phoneSendRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone: testPhone }),
   });
-  assert.equal(noSmsRes.status, 503);
-  assert.equal((await noSmsRes.json()).code, 'SMS_GATEWAY_NOT_CONFIGURED');
+  assert.equal(phoneSendRes.status, 404);
 
-  // 2. With active Mock SMS provider, phone OTP dispatches, verifies, and rejects forged tokens
-  const mockSms = new MockSMSProvider();
-  smsService.setProvider(mockSms);
+  // 2. Gmail OAuth2 mocked sender issues college email OTP cleanly, validates OTP, and rejects forged tokens
+  let capturedOtp = null;
+  authCtrl.setEmailSenderForTesting(async ({ html }) => {
+    const m = String(html).match(/>(\d{6})</);
+    capturedOtp = m ? m[1] : null;
+    return { accepted: true, messageId: `mock-gmail-${Date.now()}` };
+  });
   try {
-    const sendRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
+    const sendRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: testPhone }),
+      body: JSON.stringify({
+        email: testEmail,
+        college: 'RNS Institute of Technology (RNSIT)',
+        role: 'seeker',
+      }),
     });
     assert.equal(sendRes.status, 200);
-    assert.equal(mockSms.sentLog.length, 1);
-    const otpMatch = mockSms.sentLog[0].message.match(/\b(\d{6})\b/);
-    assert.ok(otpMatch, '6-digit phone OTP must be sent');
+    assert.ok(capturedOtp, '6-digit college email OTP must be sent');
 
-    // Wrong OTP fails with 400
-    const badVerRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
+    const badVerRes = await fetch(`${baseUrl}/api/auth/register/verify-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: testPhone, otp: '000000' }),
+      body: JSON.stringify({ email: testEmail, otp: '000000' }),
     });
     assert.equal(badVerRes.status, 400);
 
-    // Valid OTP returns phoneVerificationToken
-    const okVerRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
+    const okVerRes = await fetch(`${baseUrl}/api/auth/register/verify-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: testPhone, otp: otpMatch[1] }),
+      body: JSON.stringify({ email: testEmail, otp: capturedOtp }),
     });
     assert.equal(okVerRes.status, 200);
     const okVerJson = await okVerRes.json();
     assert.equal(okVerJson.verified, true);
-    assert.ok(okVerJson.phoneVerificationToken);
+    assert.ok(okVerJson.emailVerificationToken);
 
-    // Registering with forged emailVerificationToken or phoneVerificationToken fails 400
+    // Forged emailVerificationToken fails cleanly
     const badRegRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'OTP Check User',
-        email: `otpcheck_${Date.now()}@rnsit.ac.in`,
+        email: testEmail,
         password: 'Password123!',
         phone: testPhone,
         role: 'seeker',
         college: 'RNS Institute of Technology (RNSIT)',
         profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
         collegeIdCard: 'https://res.cloudinary.com/demo/image/upload/id.jpg',
-        phoneVerificationToken: 'forged_token_abc',
+        emailVerificationToken: 'forged_token_abc',
       }),
     });
     assert.equal(badRegRes.status, 400);
-    assert.equal((await badRegRes.json()).code, 'PHONE_OTP_INVALID');
+    assert.equal((await badRegRes.json()).code, 'EMAIL_OTP_INVALID');
 
     const OtpChallenge = require('../auth/otp.model');
-    await OtpChallenge.deleteMany({ target: testPhone });
+    await OtpChallenge.deleteMany({ target: testEmail.toLowerCase() });
   } finally {
-    smsService.setProvider(null);
+    authCtrl.setEmailSenderForTesting(null);
   }
 });
 
@@ -2856,5 +2859,186 @@ test('MULTI-SEEKER RATINGS: Provider can rate both Seeker 1 and Seeker 2 on the 
   } finally {
     await Rating.deleteMany({ rideId: multiRateRide._id });
     await Ride.deleteOne({ _id: multiRateRide._id });
+  }
+});
+
+test('P0 JWT SESSION REVOCATION: Missing, empty, and stale sessionSeed tokens are rejected across REST API and Socket.IO', async () => {
+  const bcrypt = require('bcryptjs');
+  const { io: ioClient } = require('socket.io-client');
+  const OtpChallenge = require('../auth/otp.model');
+  const authCtrl = require('../auth/auth.controller');
+  const seed = crypto.randomBytes(16).toString('hex');
+  const sessEmail = `session.rev.${Date.now()}@rnsit.ac.in`;
+  const tempPwdHash = await bcrypt.hash('OldPass123!', 10);
+
+  const sessUser = await User.create({
+    name: 'Session Test Commuter',
+    email: sessEmail,
+    phone: '9876598765',
+    password: tempPwdHash,
+    role: 'seeker',
+    college: 'RNS Institute of Technology',
+    currentSessionSeed: seed,
+    isLoggedIn: true,
+  });
+
+  const socketAuthenticate = (tokenStr) => new Promise((resolve) => {
+    const s = ioClient(baseUrl, { transports: ['websocket'], forceNew: true });
+    const t = setTimeout(() => { s.disconnect(); resolve({ timeout: true }); }, 5000);
+    s.on('connect', () => s.emit('authenticate', { token: tokenStr }));
+    s.on('authenticated', (payload) => { clearTimeout(t); s.disconnect(); resolve(payload); });
+  });
+
+  try {
+    // 1. Missing sessionSeed JWT -> 401 on REST & rejected on Socket.IO
+    const missingSeedToken = jwt.sign({ userId: sessUser._id.toString(), role: 'seeker' }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    const restMissing = await fetch(`${baseUrl}/api/users/profile`, { headers: { Authorization: `Bearer ${missingSeedToken}` } });
+    assert.equal(restMissing.status, 401);
+    const sockMissing = await socketAuthenticate(missingSeedToken);
+    assert.equal(sockMissing.success, false);
+    assert.equal(sockMissing.code, 'SESSION_REVOKED');
+
+    // 2. Empty/whitespace sessionSeed JWT -> 401 on REST & rejected on Socket.IO
+    const emptySeedToken = jwt.sign({ userId: sessUser._id.toString(), sessionSeed: '   ' }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    const restEmpty = await fetch(`${baseUrl}/api/users/profile`, { headers: { Authorization: `Bearer ${emptySeedToken}` } });
+    assert.equal(restEmpty.status, 401);
+    const sockEmpty = await socketAuthenticate(emptySeedToken);
+    assert.equal(sockEmpty.success, false);
+
+    // 3. Password reset rotates sessionSeed -> old valid token rejected on REST and Socket.IO
+    const validToken = jwt.sign({ userId: sessUser._id.toString(), sessionSeed: seed }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    const preResetRes = await fetch(`${baseUrl}/api/users/profile`, { headers: { Authorization: `Bearer ${validToken}` } });
+    assert.equal(preResetRes.status, 200);
+
+    let capturedResetOtp = null;
+    authCtrl.setEmailSenderForTesting(async ({ html }) => {
+      const m = String(html).match(/>(\d{6})</);
+      capturedResetOtp = m ? m[1] : null;
+      return { accepted: true, messageId: 'reset-ok' };
+    });
+    const sendOtpRes = await fetch(`${baseUrl}/api/auth/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: sessEmail }),
+    });
+    assert.equal(sendOtpRes.status, 200);
+    const verOtpRes = await fetch(`${baseUrl}/api/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: sessEmail, otp: capturedResetOtp }),
+    });
+    assert.equal(verOtpRes.status, 200);
+    const { resetToken } = await verOtpRes.json();
+
+    const resetDoneRes = await fetch(`${baseUrl}/api/auth/reset-password-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetToken, newPassword: 'NewStrongPass123!' }),
+    });
+    assert.equal(resetDoneRes.status, 200);
+
+    const postResetRest = await fetch(`${baseUrl}/api/users/profile`, { headers: { Authorization: `Bearer ${validToken}` } });
+    assert.equal(postResetRest.status, 401);
+    const postResetSock = await socketAuthenticate(validToken);
+    assert.equal(postResetSock.success, false);
+    assert.equal(postResetSock.code, 'SESSION_REVOKED');
+  } finally {
+    authCtrl.setEmailSenderForTesting(null);
+    await OtpChallenge.deleteMany({ target: sessEmail });
+    await User.deleteOne({ _id: sessUser._id });
+  }
+});
+
+test('ADMIN AUTHORIZATION: Enforces route permissions, separates admin vs superadmin, and denies escalated actions', async () => {
+  const Admin = require('../admin/admin.model');
+  const limitedSeed = crypto.randomBytes(16).toString('hex');
+  const superSeed = crypto.randomBytes(16).toString('hex');
+
+  const limitedAdminUser = await User.create({
+    name: 'Reports Only Admin',
+    email: `reports.admin.${Date.now()}@hogo.company`,
+    phone: '9876511122',
+    password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+    role: 'admin',
+    college: 'Admin HQ',
+    currentSessionSeed: limitedSeed,
+  });
+  const limitedAdminRecord = await Admin.create({
+    userId: limitedAdminUser._id,
+    email: limitedAdminUser.email,
+    role: 'admin',
+    permissions: ['reports'],
+  });
+  const tokenLimitedAdmin = jwt.sign(
+    { userId: limitedAdminUser._id.toString(), role: 'admin', sessionSeed: limitedSeed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  const superAdminUser = await User.create({
+    name: 'Platform Superadmin',
+    email: `super.admin.${Date.now()}@hogo.company`,
+    phone: '9876511133',
+    password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+    role: 'admin',
+    college: 'Admin HQ',
+    currentSessionSeed: superSeed,
+  });
+  const superAdminRecord = await Admin.create({
+    userId: superAdminUser._id,
+    email: superAdminUser.email,
+    role: 'superadmin',
+    permissions: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings'],
+  });
+  const tokenSuperAdmin = jwt.sign(
+    { userId: superAdminUser._id.toString(), role: 'admin', sessionSeed: superSeed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  try {
+    // 1. Reports-only admin CAN view audit logs & stats (200)
+    const auditOk = await fetch(`${baseUrl}/api/admin/audit-logs`, { headers: { Authorization: `Bearer ${tokenLimitedAdmin}` } });
+    assert.equal(auditOk.status, 200);
+
+    // 2. Reports-only admin is DENIED (403) on users, kyc, rides
+    const usersDenied = await fetch(`${baseUrl}/api/admin/users`, { headers: { Authorization: `Bearer ${tokenLimitedAdmin}` } });
+    assert.equal(usersDenied.status, 403);
+    assert.equal((await usersDenied.json()).code, 'ADMIN_PERMISSION_DENIED');
+
+    const kycDenied = await fetch(`${baseUrl}/api/admin/kyc`, { headers: { Authorization: `Bearer ${tokenLimitedAdmin}` } });
+    assert.equal(kycDenied.status, 403);
+
+    const ridesDenied = await fetch(`${baseUrl}/api/admin/rides`, { headers: { Authorization: `Bearer ${tokenLimitedAdmin}` } });
+    assert.equal(ridesDenied.status, 403);
+
+    // 3. Regular (non-superadmin) admin is DENIED (403 SUPERADMIN_REQUIRED) on destructive/system routes
+    const setDenied = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenAdmin}` },
+      body: JSON.stringify({ key: 'maintenanceMode', value: true }),
+    });
+    assert.equal(setDenied.status, 403);
+    assert.equal((await setDenied.json()).code, 'SUPERADMIN_REQUIRED');
+
+    const exportDenied = await fetch(`${baseUrl}/api/admin/export/users`, {
+      headers: { Authorization: `Bearer ${tokenAdmin}` },
+    });
+    assert.equal(exportDenied.status, 403);
+
+    const delUserDenied = await fetch(`${baseUrl}/api/admin/users/${normalUser1._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokenLimitedAdmin}` },
+    });
+    assert.equal(delUserDenied.status, 403);
+
+    // 4. Verified superadmin SUCCEEDS on superadmin routes (200)
+    const exportOk = await fetch(`${baseUrl}/api/admin/export/users`, {
+      headers: { Authorization: `Bearer ${tokenSuperAdmin}` },
+    });
+    assert.equal(exportOk.status, 200);
+  } finally {
+    await Admin.deleteMany({ _id: { $in: [limitedAdminRecord._id, superAdminRecord._id] } });
+    await User.deleteMany({ _id: { $in: [limitedAdminUser._id, superAdminUser._id] } });
   }
 });

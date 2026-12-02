@@ -62,26 +62,13 @@ export default function RegisterScreen({ navigation }) {
   const [error,     setError]     = useState('');
   const [loading,   setLoading]   = useState(false);
 
-  // Account creation Email & Phone OTP verification state
-  const [phoneOtp, setPhoneOtp] = useState('');
-  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
-  const [phoneVerified, setPhoneVerified] = useState(false);
-  const [phoneVerifToken, setPhoneVerifToken] = useState('');
-  const [phoneOtpBusy, setPhoneOtpBusy] = useState(false);
-  const [phoneCooldown, setPhoneCooldown] = useState(0);
-
+  // Account creation College Email OTP verification state
   const [emailOtp, setEmailOtp] = useState('');
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
   const [emailVerifToken, setEmailVerifToken] = useState('');
   const [emailOtpBusy, setEmailOtpBusy] = useState(false);
   const [emailCooldown, setEmailCooldown] = useState(0);
-
-  useEffect(() => {
-    if (phoneCooldown <= 0) return;
-    const t = setTimeout(() => setPhoneCooldown(c => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [phoneCooldown]);
 
   useEffect(() => {
     if (emailCooldown <= 0) return;
@@ -232,48 +219,6 @@ export default function RegisterScreen({ navigation }) {
         { text: 'Cancel', style: 'cancel' }
       ]
     );
-  };
-
-  const handleSendPhoneOtp = async () => {
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length !== 10) {
-      setError('Enter a valid 10-digit mobile number first');
-      return;
-    }
-    setError('');
-    setPhoneOtpBusy(true);
-    try {
-      const res = await api.sendRegPhoneOtp(cleanPhone);
-      setPhoneOtpSent(true);
-      setPhoneCooldown(res?.cooldownSec || 60);
-      RNAlert.alert('OTP Sent', res?.message || 'Phone verification OTP sent via SMS.');
-    } catch (err) {
-      setError(err.message || 'Could not send phone OTP');
-    } finally {
-      setPhoneOtpBusy(false);
-    }
-  };
-
-  const handleVerifyPhoneOtp = async () => {
-    if (phoneOtp.trim().length < 4) {
-      setError('Enter the OTP received on your phone');
-      return;
-    }
-    setError('');
-    setPhoneOtpBusy(true);
-    try {
-      const res = await api.verifyRegPhoneOtp(phone.replace(/\D/g, ''), phoneOtp.trim());
-      if (res?.verified && res?.phoneVerificationToken) {
-        setPhoneVerified(true);
-        setPhoneVerifToken(res.phoneVerificationToken);
-      } else {
-        setError('Phone OTP verification failed');
-      }
-    } catch (err) {
-      setError(err.message || 'Invalid phone OTP');
-    } finally {
-      setPhoneOtpBusy(false);
-    }
   };
 
   const handleSendEmailOtp = async () => {
@@ -481,15 +426,9 @@ export default function RegisterScreen({ navigation }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>PHONE *</Text>
               <TextInput
-                style={[styles.textInput, phoneVerified && { borderColor: colors.green }]}
+                style={styles.textInput}
                 value={phone}
-                onChangeText={t => {
-                  setPhone(t.replace(/\D/g, ''));
-                  setPhoneVerified(false);
-                  setPhoneVerifToken('');
-                  setPhoneOtpSent(false);
-                  setPhoneOtp('');
-                }}
+                onChangeText={t => setPhone(t.replace(/\D/g, ''))}
                 placeholder="10-digit mobile number"
                 placeholderTextColor={colors.text3}
                 keyboardType="phone-pad"

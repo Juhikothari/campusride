@@ -1,8 +1,8 @@
 # HOGO (CampusRide) — Production Security Pre-Launch Checklist
 
-**Updated:** November 25, 2026  
+**Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Launch Readiness Status:** Conditional — Limited Beta / Single-Instance Render Deployment Ready (Live Twilio SMS Gateway NOT CONFIGURED in Workspace)  
+**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 156/156 Automated Backend Checks Passing)  
 
 ---
 
@@ -12,10 +12,12 @@
 - [x] Legacy insecure direct password reset endpoint is permanently disabled (HTTP 404).
 - [x] JWT algorithm restricted to HS256 (no "none" algorithm or asymmetric confusion attacks).
 - [x] Passwords hashed using bcrypt with salt rounds >= 10.
-- [x] Single-device session seeds (`currentSessionSeed`) verified on every API request.
-- [x] Logout rotates session seed and invalidates all previous tokens immediately.
+- [x] Single-device session seeds (`currentSessionSeed`) strictly required and verified on every API request, signed KYC URL, and Socket.IO handshake (missing/empty `sessionSeed` rejected; no legacy bypass).
+- [x] Logout, password reset, and administrative suspension/blocking rotate `currentSessionSeed` and invalidate all previous tokens and sockets immediately.
 - [x] Blocked and suspended users are rejected with HTTP 403 on all authenticated requests.
-- [x] OTP emails sent via Brevo HTTPS API with 6-digit cryptographic codes and 10-minute expiry.
+- [x] Registration uses college email OTP only via Google Workspace Gmail OAuth2 REST API (`gmail.send` scope, `admin@hogo.company`) with 6-digit cryptographic codes, SHA-256 hashed storage, 10-minute expiry, 60s cooldown, max 5 attempts, and per-email rate limits (phone OTP removed from registration).
+- [x] Administrative routes enforce `requirePermission(...)` and `isSuperAdmin` boundaries (`superadmin` required for user deletion, settings mutations, bulk exports, and broadcasts).
+- [x] SOS participant endpoints strip `emergencyContacts`, contact phones, and `notificationsSent` via explicit DTO allowlists.
 
 ### 2. Real-Time WebSockets (Socket.IO)
 - [x] Socket `authenticate` verifies JWT signature and session seed against database.

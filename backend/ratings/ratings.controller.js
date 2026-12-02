@@ -27,6 +27,10 @@ exports.addRating = async (req, res) => {
       return res.status(400).json({ message: 'Rating must be between 1 and 5' });
     }
 
+    if (String(reviewer) === String(reviewedUser)) {
+      return res.status(400).json({ message: 'You cannot rate yourself' });
+    }
+
     // Prevent duplicate rating for the same reviewedUser on the same ride
     const existing = await Rating.findOne({ rideId, reviewer, reviewedUser });
     if (existing) {
@@ -85,7 +89,7 @@ exports.addRating = async (req, res) => {
           reviewerId: reviewer,
         },
         channels: ['in_app'],
-        priority: 'normal',
+        priority: 'medium',
       });
     } catch (notifErr) {
       console.error('⚠ Failed to create rating notification:', notifErr.message);

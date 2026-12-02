@@ -1,4 +1,5 @@
 // backend/admin/admin.controller.js - Complete Multi-Screen Admin Panel Controller
+const crypto = require('crypto');
 const User = require('../users/users.model');
 const Ride = require('../rides/rides.model');
 const Booking = require('../bookings/bookings.model');
@@ -425,6 +426,9 @@ exports.suspendUser = async (req, res) => {
     user.suspended = true;
     user.suspendedUntil = targetDate;
     user.suspensionReason = reason;
+    user.currentSessionSeed = crypto.randomBytes(16).toString('hex');
+    user.isLoggedIn = false;
+    user.activeDeviceId = null;
     await user.save();
 
     if (typeof global.disconnectUserSockets === 'function') {
@@ -476,6 +480,9 @@ exports.warnUser = async (req, res) => {
       user.suspended = true;
       user.suspendedUntil = new Date(Date.now() + 30 * 24 * 3600000); // 30-day suspension
       user.suspensionReason = `Account suspended after accumulating 3 warnings: ${reason}`;
+      user.currentSessionSeed = crypto.randomBytes(16).toString('hex');
+      user.isLoggedIn = false;
+      user.activeDeviceId = null;
       autoSuspended = true;
     }
     await user.save();
@@ -598,6 +605,9 @@ exports.blockUser = async (req, res) => {
     user.blockedAt = new Date();
     user.blockedBy = req.user.userId;
     user.suspended = true;
+    user.currentSessionSeed = crypto.randomBytes(16).toString('hex');
+    user.isLoggedIn = false;
+    user.activeDeviceId = null;
     await user.save();
 
     if (typeof global.disconnectUserSockets === 'function') {

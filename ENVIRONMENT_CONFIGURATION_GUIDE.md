@@ -14,10 +14,13 @@
 | `PORT` | **YES** | `10000` (Render) / `5000` | Port for Express HTTP/WebSocket server. |
 | `MONGODB_URI` | **YES** | `mongodb+srv://user:pass@cluster.mongodb.net/hogo?retryWrites=true&w=majority` | Production database connection string. Must start with `mongodb://` or `mongodb+srv://`. If absent in production, server fails closed immediately. |
 | `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for HS256 JWT signing and short-lived signed URLs. Minimum 32 bytes of cryptographic entropy. |
-| `BREVO_API_KEY` | **YES** | `xkeysib-...` | Required for sending 6-digit registration/reset OTP verification emails via Brevo HTTPS API. |
-| `BREVO_SENDER_EMAIL`| **YES** | `admin@hogo.company` | Verified transactional email sender address in Brevo. |
+| `EMAIL_PROVIDER` | **YES** | `gmail` | Must be set to `gmail` for production transactional OTP & support email delivery. No fallback provider is used. |
+| `GOOGLE_EMAIL` | **YES** | `admin@hogo.company` | Authorized Google Workspace sender email identity (`From` & `Reply-To`). |
+| `GOOGLE_CLIENT_ID` | **YES** | `your_client_id` | Google Cloud OAuth2 Client ID (backend secret only; never exposed to client). |
+| `GOOGLE_CLIENT_SECRET` | **YES** | `your_client_secret` | Google Cloud OAuth2 Client Secret (backend secret only; redacted from errors/logs). |
+| `GOOGLE_REFRESH_TOKEN` | **YES** | `your_refresh_token` | Google OAuth2 offline refresh token scoped to `https://www.googleapis.com/auth/gmail.send`. |
 | `REQUIRE_REGISTRATION_OTP` | **YES (Prod)** | `true` | Backend fails closed and mandates college email OTP verification for every non-admin registration in `NODE_ENV=production` even if unset. OTP challenges & single-use tokens are stored hashed in MongoDB (`OtpChallenge`). |
-| `SMS_PROVIDER` | **YES (SOS & Verified Contacts)** | `msg91`, `twilio`, or `fast2sms` | Required for backend automated SOS emergency SMS dispatch & emergency contact verification OTPs. |
+| `SMS_PROVIDER` | **SOS Only (Optional)** | `twilio`, `fast2sms`, or `msg91` | Required only if enabling backend automated SOS emergency SMS dispatch & emergency contact verification (registration does NOT use phone OTP). |
 | `KYC_STORAGE_DIR` | **YES (Prod)** | `/data/uploads/kyc_private` | Persistent disk mount path for private KYC files (`render.yaml`). Single-instance durable; multi-instance requires S3/R2. |
 | `OLA_MAPS_API_KEY` / `OLA_MAPS_CLIENT_ID` / `OLA_MAPS_CLIENT_SECRET` | Recommended | Backend secrets only | Server-side Ola Maps credentials for Indian autocomplete, geocoding, directions, matrix & nearby search. |
 | `FRONTEND_URL` | Optional | `https://campusride.app` | Production web application URL for CORS allowlisting. |
@@ -31,8 +34,8 @@
 
 ## 2. Third-Party Service Credentials (SMS, Storage)
 
-### SMS Gateway (Registration Phone OTP & Emergency SOS)
-Registration Phone OTP (`/api/auth/register/send-phone-otp`) requires a configured SMS provider (`SMS_PROVIDER` + provider credentials). If unconfigured, phone OTP returns HTTP `503` (`SMS_GATEWAY_NOT_CONFIGURED`) and SOS safely returns `status: 'client_action_required'` prompting native SMS composer.
+### SMS Gateway (Emergency SOS & Emergency Contacts Only — Registration is Email OTP Only)
+Registration uses **college email OTP only** via Google Workspace Gmail OAuth2 (`EMAIL_PROVIDER=gmail`). Automated backend SOS SMS dispatch uses `SMS_PROVIDER` (`twilio`, `fast2sms`, or `msg91`) and safely falls back to native `expo-sms` device SMS composer (`client_action_required`) when unconfigured.
 
 To enable backend-automated SMS dispatch:
 

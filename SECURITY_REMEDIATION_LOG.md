@@ -1,8 +1,8 @@
 # HOGO (CampusRide) — Security Remediation Log
 
-**Last Updated:** November 30, 2026  
+**Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Critical & High Vulnerabilities Addressed with Implemented & Verified Controls (128/128 Automated Tests Passing: 68 Security + 60 Chatbot)  
+**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (156/156 Automated Backend Tests Passing: 78 Security + 6 Registration/Gmail OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps)  
 
 ---
 
@@ -267,4 +267,16 @@
   - Implemented `backend/location/providers/olaMaps.provider.js` (Autocomplete, Forward Geocode, Reverse Geocode, Places Search, Directions with Polyline-to-GeoJSON decoding, Distance Matrix, Snap to Road) with server-only auth and OSM/OSRM fallback retained.
   - Updated Google Maps navigation links (`dir_action=navigate` + Android `google.navigation:`), filtered empty orphaned bookings, added shared `CancelReasonModal` + provider `BOOKING_CANCELLED` notification/socket sync, restricted seeker map to seeker drop only, added `Start Ride` after `Picked Up (USN)`, automated SOS trigger + direct `112` dial redirect, and removed chatbot fare/payment suggestion/details.
 - **Status:** **VERIFIED** via `npm test` (`71 / 71` Security + `60 / 60` Chatbot + `6 / 6` Ola Maps = `137 / 137` passing), Babel JSX parse (`63 / 63` files), and `npx expo-doctor` (`18 / 18`).
+
+---
+
+### [2026-12-03] REM-25: Google Workspace Gmail OAuth2, Email-Only Registration, P0 JWT Revocation, P0 SOS Contact Privacy & Admin Permission Boundaries
+- **Affected Components:** `backend/services/email/gmail.service.js`, `backend/auth/auth.controller.js`, `backend/auth/auth.routes.js`, `backend/auth/otp.model.js`, `backend/middleware/auth.js`, `backend/server.js`, `backend/sos/sos.controller.js`, `backend/sos/sos.routes.js`, `backend/admin/admin.middleware.js`, `backend/admin/admin.routes.js`, `backend/admin/admin.controller.js`, `backend/incidents/incidents.routes.js`, `backend/kyc/kyc.routes.js`, `backend/ratings/*`, `backend/package.json`, `campusride-mobile/src/screens/RegisterScreen.jsx`, `campusride-mobile/src/services/api.js`
+- **Actions Taken:**
+  - Replaced Brevo (`@getbrevo/brevo`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`) with server-side **Google Workspace Gmail OAuth2 REST API** (`https://oauth2.googleapis.com/token` + `https://gmail.googleapis.com/gmail/v1/users/me/messages/send` using least-privilege scope `https://www.googleapis.com/auth/gmail.send` over TLS 1.2+), fail-closed config validation (`EMAIL_PROVIDER=gmail`, `GOOGLE_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`), sender mismatch guard, credential/OTP scrubbing, per-email 15-minute rate limits (`max 5` + 60s cooldown), and automatic OTP challenge deletion on delivery failure.
+  - Removed registration phone OTP endpoints (`POST /api/auth/register/send-phone-otp`, `/verify-phone-otp`), schema purposes (`reg_phone_otp`, `reg_phone_verified`), backend validation tokens, and mobile phone OTP handlers; kept phone as a contact field and SOS SMS separate.
+  - Closed P0 JWT `sessionSeed` bypass in `backend/middleware/auth.js` and `backend/server.js` (missing/empty/stale `sessionSeed` rejected with `401`/`SESSION_REVOKED`), rotated `currentSessionSeed` on admin `suspendUser`/`warnUser`/`blockUser`, and deleted the obsolete unauthenticated `backend/socket/socket.js` helper.
+  - Added explicit `serializeSosForViewer` allowlist DTO in `backend/sos/sos.controller.js` so `emergencyContacts`, phones, and `notificationsSent` are stripped for non-owner ride participants across `getSOS`, `getSOSStatus`, `acknowledgeSOS`, `resolveSOS`, `cancelSOS`, and `getActiveSOSForRide`.
+  - Added `requirePermission(...)` and enforced `isSuperAdmin` across `admin.routes.js`, `incidents.routes.js`, `kyc.routes.js`, and `sos.routes.js`. Uninstalled `@getbrevo/brevo` and patched `ws` transitive advisories (`0` production vulnerabilities in `npm audit --omit=dev`).
+- **Status:** **VERIFIED** via `npm test` (`156 / 156`: `78` Security + `6` Registration/Gmail OTP + `4` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`0` syntax errors), `@babel/parser` (`65 / 65` mobile files), and `npx expo-doctor` (`18 / 18`). Note: live Gmail OAuth2 delivery against production Google Workspace requires live `GOOGLE_*` credentials on Render.
 

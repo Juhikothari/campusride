@@ -3,7 +3,7 @@ const router = express.Router();
 const multer = require('multer');
 const rateLimit = require('express-rate-limit');
 const auth = require('../middleware/auth');
-const { isAdmin } = require('../admin/admin.middleware');
+const { isAdmin, requirePermission } = require('../admin/admin.middleware');
 const kycController = require('./kyc.controller');
 
 // Multer memory storage configuration with 5MB strict limit
@@ -45,8 +45,8 @@ router.get('/document/:userId/:docType/signed-url', auth, kycController.getSigne
 router.get('/document/:userId/:docType', auth.kycDocumentAuth, kycController.getDocumentImage);
 router.delete('/document/:userId/:docType', auth, kycController.deleteDocument);
 
-// Admin routes - strictly requires admin role
-router.get('/admin/pending', auth, isAdmin, kycController.getPendingKyc);
-router.post('/admin/review', auth, isAdmin, kycController.reviewKyc);
+// Admin routes - strictly requires admin role & verifications permission
+router.get('/admin/pending', auth, isAdmin, requirePermission('verifications'), kycController.getPendingKyc);
+router.post('/admin/review', auth, isAdmin, requirePermission('verifications'), kycController.reviewKyc);
 
 module.exports = router;

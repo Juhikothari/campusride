@@ -1,10 +1,10 @@
 # HOGO (CampusRide) — Production-Grade Application Security Audit & Remediation Report
 
-**Date of Audit:** November 30, 2026  
+**Date of Audit:** December 3, 2026  
 **Auditor / Role:** Principal Application Security Architect & DevSecOps  
 **Repository:** `campusride-mobile/campusride`  
 **Target Environment:** Staging & Production (`campusride-backend-gwgr.onrender.com`)  
-**Overall Posture:** Pre-Production Gate Completed — 137/137 Automated Backend Tests Passing (71 Security + 60 Chatbot + 6 Ola Maps); Fail-Closed KYC Registry Enforcement + Production APK Signing & Certificate Fingerprint Verification Enforced in CI  
+**Overall Posture:** Launch Hardened (156/156 Automated Backend Tests Passing: 78 Security + 6 Gmail/Registration OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps; Google Workspace Gmail OAuth2 Configured; Brevo & Registration Phone OTP Removed; Pending Live Production Gmail OTP & Render Env Verification)  
 
 ---
 
@@ -181,3 +181,7 @@ This comprehensive security audit and remediation was executed across the backen
 | CR-SEC-18 | Production Android Release Keystore Verification & Live Twilio Env | HIGH | **CI VERIFIED / TWILIO PROD UNCONFIGURED** | `.github/workflows/build-apk.yml` enforces `signingConfigs.release`, rejects debug certs, and runs `apksigner verify --verbose --print-certs` SHA-256/SHA-1 comparison against configured keystore (verified in CI run `46309336138`, APK `v1.0.112`); Twilio live SMS webhook requires prod creds |
 | CR-SEC-19 | KYC Staging Document Concurrent Ownership Race & Orphaned Rollback | HIGH | **VERIFIED** | `kyc.controller.js` (`bindRegistrationDocument` atomic `findOneAndUpdate` claim on `status: 'staging'`, `ownerId: null`, valid expiry; `releaseFailedRegistrationDocuments` rollback in `auth.controller.js`); verified via concurrent race test (`[201, 409]`) in `security.test.js` |
 | CR-SEC-20 | Signed KYC Link Exact Document Version & Integrity Binding (`docId` + `sha256`) | HIGH | **VERIFIED** | `getSignedDocumentUrl`, `kycDocumentAuth`, & `getDocumentImage` bind and verify authoritative `KycDocument.docId`, `sha256`, `ownerId`, `storedRef`, `docType`, and active status (`uploaded`/`attached`), invalidating replaced, hash-changed, owner-changed, or deleted links (`security.test.js` `FINAL GATE (Signed KYC Version Binding)`) |
+| CR-SEC-21 | Google Workspace Gmail OAuth2 & Email-Only Registration OTP | HIGH | **VERIFIED (Mocked CI) / LIVE GMAIL PENDING** | `backend/services/email/gmail.service.js` (`https://www.googleapis.com/auth/gmail.send` over HTTPS/TLS), fail-closed config validation, OTP deletion on delivery failure, Brevo & registration phone OTP removed (`registrationOtp.test.js` Test 15, `security.test.js`) |
+| CR-SEC-22 | P0 Missing/Empty `sessionSeed` JWT Bypass & Obsolete `socket.js` Removal | **CRITICAL (P0)** | **VERIFIED** | `auth.js` & `server.js` reject missing/empty/stale `sessionSeed` (no legacy bypass); `suspendUser`/`warnUser`/`blockUser` rotate `currentSessionSeed`; obsolete `backend/socket/socket.js` deleted (`security.test.js` `P0 JWT SESSION REVOCATION`) |
+| CR-SEC-23 | P0 SOS Emergency Contact & Notification Recipient Privacy Leak | **CRITICAL (P0)** | **VERIFIED** | `serializeSosForViewer` allowlist DTO in `sos.controller.js` strips `emergencyContacts`, phones & `notificationsSent` for non-owner ride participants across `getSOS`, `getSOSStatus`, `acknowledgeSOS`, `resolveSOS`, `cancelSOS`, `getActiveSOSForRide` (`sosSystem.test.js`) |
+| CR-SEC-24 | Admin Route Permission & Superadmin Boundary Enforcement | HIGH | **VERIFIED** | `admin.middleware.js` `requirePermission(...)` & `isSuperAdmin` enforced across `admin.routes.js`, `incidents.routes.js`, `kyc.routes.js`, `sos.routes.js`; scoped admins cannot access unlisted resources or superadmin actions (`security.test.js` `ADMIN AUTHORIZATION`) |

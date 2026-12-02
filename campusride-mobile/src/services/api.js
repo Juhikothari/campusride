@@ -191,8 +191,6 @@ export const logout            = ()     => request('/auth/logout',   { method:'P
 export const register          = (body) => request('/auth/register', { method:'POST', body: JSON.stringify(body) });
 export const sendRegEmailOtp   = (email, college, role) => request('/auth/register/send-email-otp', { method:'POST', body: JSON.stringify({ email, college, role }) });
 export const verifyRegEmailOtp = (email, otp) => request('/auth/register/verify-email-otp', { method:'POST', body: JSON.stringify({ email, otp }) });
-export const sendRegPhoneOtp   = (phone) => request('/auth/register/send-phone-otp', { method:'POST', body: JSON.stringify({ phone }) });
-export const verifyRegPhoneOtp = (phone, otp) => request('/auth/register/verify-phone-otp', { method:'POST', body: JSON.stringify({ phone, otp }) });
 export const getMe             = ()     => request('/auth/me');
 export const forgotPassword    = (email) => request('/auth/send-otp', { method:'POST', body: JSON.stringify({ email }) });
 export const sendOtp           = (email) => request('/auth/send-otp', { method:'POST', body: JSON.stringify({ email }) });

@@ -13,11 +13,11 @@ router.get('/my-ratings', authMiddleware, (req, res) => {
   return ratingsController.getUserRatings(req, res);
 });
 
-// GET /api/ratings/ride/:rideId — get all ratings for a specific ride
-router.get('/ride/:rideId', ratingsController.getRideRatings);
+// GET /api/ratings/ride/:rideId — requires auth (prevents unauthenticated ride scraping)
+router.get('/ride/:rideId', authMiddleware, ratingsController.getRideRatings);
 
-// GET /api/ratings/reviewer/:userId — ratings submitted by this user
-router.get('/reviewer/:userId', ratingsController.getRatingsByReviewer);
+// GET /api/ratings/reviewer/:userId — requires auth (prevents unauthenticated commute history scraping)
+router.get('/reviewer/:userId', authMiddleware, ratingsController.getRatingsByReviewer);
 
 // GET /api/ratings/:userId — public (no auth required to view ratings)
 router.get('/:userId', ratingsController.getUserRatings);

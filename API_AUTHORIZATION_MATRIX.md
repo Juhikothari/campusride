@@ -14,7 +14,8 @@
 | `POST` | `/api/auth/login` | None | Rotates Seed | None | Password hash check | Password login, issues JWT with sessionSeed |
 | `POST` | `/api/auth/logout` | Bearer JWT / Query Token | Verified | Any | Current user | Invalidates seed, closes sockets, wipes tokens |
 | `GET` | `/api/auth/me` | Bearer JWT / Query Token | Verified | Any | Current user | Returns authenticated user details |
-| `POST` | `/api/auth/send-otp` | None | N/A | None | Domain check | Dispatches OTP via Brevo HTTPS API |
+| `POST` | `/api/auth/send-otp` | None | N/A | None | Domain / rate check | Dispatches password-reset OTP via Google Workspace Gmail OAuth2 (`admin@hogo.company`) |
+| `POST` | `/api/auth/register/send-email-otp` | None | N/A | None | College domain + 60s/15m limit | Dispatches registration email OTP via Google Workspace Gmail OAuth2 (phone OTP removed) |
 | `POST` | `/api/auth/verify-otp` | None | N/A | None | Expiry / Replay check | Verifies 6-digit OTP |
 | `POST` | `/api/auth/reset-password` | None | N/A | None | Token / OTP verify | Resets password, invalidates all sessions & sockets |
 | `POST` | `/api/auth/reset-password-direct` | **DISABLED (404)** | N/A | N/A | N/A | Permanently disabled for security |

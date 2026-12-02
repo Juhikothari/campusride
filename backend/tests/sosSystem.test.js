@@ -364,3 +364,110 @@ test('B & MSG91: Verified emergency contacts OTP workflow rejects invalid/uncons
     await new Promise(r => msg91Stub.close(r));
   }
 });
+
+test('P0 SOS CONTACT PRIVACY: Ride co-participants cannot read emergencyContacts, phones, or notificationsSent on getSOS/getSOSStatus/acknowledge/resolve/active', async () => {
+  const coSeekerSeed = crypto.randomBytes(16).toString('hex');
+  const coSeeker = await User.create({
+    name: 'Accepted Seeker Co-Participant',
+    email: `sos.coseeker.${Date.now()}@rnsit.ac.in`,
+    password: 'hashed_password_placeholder',
+    phone: '9845099887',
+    role: 'seeker',
+    college: 'rns institute of technology (rnsit)',
+    currentSessionSeed: coSeekerSeed,
+    isLoggedIn: true,
+  });
+  const tokenCoSeeker = jwt.sign({ userId: coSeeker._id, sessionSeed: coSeekerSeed }, process.env.JWT_SECRET, { expiresIn: '1h' });
+
+  const seekerRide = await Ride.create({
+    providerId: coSeeker._id,
+    college: 'rns institute of technology (rnsit)',
+    pickup: { address: 'Gate A', coordinates: [77.52, 12.90] },
+    drop: { address: 'Gate B', coordinates: [77.57, 12.95] },
+    date: new Date(),
+    time: '12:00',
+    seatsAvailable: 2,
+    totalSeats: 2,
+    costPerSeat: 30,
+    status: 'in-progress',
+  });
+  const booking = await Booking.create({
+    rideId: seekerRide._id,
+    seekerId: user1._id,
+    providerId: coSeeker._id,
+    seats: 1,
+    status: 'accepted',
+  });
+
+  const mockSms = new MockSMSProvider();
+  smsService.setProvider(mockSms);
+  let privSosId = null;
+  try {
+    // Triggerer = user1 (accepted seeker); coSeeker = provider on same ride
+    const trigRes = await fetch(`${baseUrl}/api/sos/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+      body: JSON.stringify({
+        rideId: String(seekerRide._id),
+        lat: 12.91,
+        lng: 77.52,
+        type: 'other',
+        idempotencyKey: `sos-privacy-${Date.now()}`,
+      }),
+    });
+    assert.equal(trigRes.status, 201);
+    privSosId = (await trigRes.json()).sos._id;
+    createdSosIds.push(privSosId);
+
+    const assertNoContactLeak = (payloadText, label) => {
+      assert.doesNotMatch(payloadText, /9845011111|9845022222|9845033333|Mom Primary|Dad Backup|emergencyContacts|notificationsSent/, `${label} must NOT leak emergency contacts or phones`);
+    };
+
+    // 1. GET /api/sos/:sosId as non-owner provider co-participant
+    const getRes = await fetch(`${baseUrl}/api/sos/${privSosId}`, { headers: { Authorization: `Bearer ${tokenCoSeeker}` } });
+    assert.equal(getRes.status, 200);
+    const getJson = await getRes.json();
+    assert.equal(getJson.status, 'active');
+    assert.ok(getJson.location);
+    assertNoContactLeak(JSON.stringify(getJson), 'GET /api/sos/:sosId');
+
+    // 2. GET /api/sos/:sosId/status as non-owner provider co-participant
+    const stRes = await fetch(`${baseUrl}/api/sos/${privSosId}/status`, { headers: { Authorization: `Bearer ${tokenCoSeeker}` } });
+    assert.equal(stRes.status, 200);
+    assertNoContactLeak(JSON.stringify(await stRes.json()), 'GET /api/sos/:sosId/status');
+
+    // 3. GET /api/sos/ride/:rideId/active as non-owner provider co-participant
+    const actRideRes = await fetch(`${baseUrl}/api/sos/ride/${seekerRide._id}/active`, { headers: { Authorization: `Bearer ${tokenCoSeeker}` } });
+    assert.equal(actRideRes.status, 200);
+    assertNoContactLeak(JSON.stringify(await actRideRes.json()), 'GET /api/sos/ride/:rideId/active');
+
+    // 4. POST /api/sos/:sosId/acknowledge as provider co-participant succeeds without returning contacts
+    const ackRes = await fetch(`${baseUrl}/api/sos/${privSosId}/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenCoSeeker}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(ackRes.status, 200);
+    assertNoContactLeak(JSON.stringify(await ackRes.json()), 'POST /api/sos/:sosId/acknowledge');
+
+    // 5. POST /api/sos/:sosId/resolve as provider co-participant succeeds without returning contacts
+    const resRes = await fetch(`${baseUrl}/api/sos/${privSosId}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenCoSeeker}` },
+      body: JSON.stringify({ resolutionNotes: 'Checked safe' }),
+    });
+    assert.equal(resRes.status, 200);
+    assertNoContactLeak(JSON.stringify(await resRes.json()), 'POST /api/sos/:sosId/resolve');
+
+    // 6. Owner STILL sees their own emergencyContacts on GET /api/sos/:sosId and /status
+    const ownerRes = await fetch(`${baseUrl}/api/sos/${privSosId}`, { headers: { Authorization: `Bearer ${token1}` } });
+    assert.equal(ownerRes.status, 200);
+    const ownerJson = await ownerRes.json();
+    assert.ok(Array.isArray(ownerJson.emergencyContacts) && ownerJson.emergencyContacts.length > 0);
+  } finally {
+    smsService.setProvider(null);
+    await Booking.deleteOne({ _id: booking._id });
+    await Ride.deleteOne({ _id: seekerRide._id });
+    await User.deleteOne({ _id: coSeeker._id });
+  }
+});

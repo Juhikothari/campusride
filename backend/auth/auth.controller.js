@@ -1,15 +1,22 @@
 const bcrypt   = require('bcryptjs');
 const jwt      = require('jsonwebtoken');
 const crypto   = require('crypto');
-const https    = require('https');
 const mongoose = require('mongoose');
 const User     = require('../users/users.model');
+const Admin    = require('../admin/admin.model');
 const OtpChallenge = require('./otp.model');
 const { validateCollegeEmail } = require('../config/collegeDomains');
 const { bindRegistrationDocument, releaseFailedRegistrationDocuments } = require('../kyc/kyc.controller');
+const {
+  sendEmailViaGmail,
+  sanitizeEmailError,
+  setEmailSenderForTesting,
+} = require('../services/email/gmail.service');
 
 // ── Shared Persistent OTP helpers (MongoDB TTL-backed) ────────────
 const hashSecret = (val) => crypto.createHash('sha256').update(String(val)).digest('hex');
+const OTP_EMAIL_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const OTP_EMAIL_RATE_MAX = 5;
 
 const isRegistrationOtpRequired = () => {
   // Production always fails closed regardless of REQUIRE_REGISTRATION_OTP presence or value
@@ -17,13 +24,6 @@ const isRegistrationOtpRequired = () => {
   const raw = String(process.env.REQUIRE_REGISTRATION_OTP || '').trim().toLowerCase();
   if (!raw) return process.env.NODE_ENV !== 'test';
   return raw === 'true' || raw === '1';
-};
-
-let testEmailSender = null;
-const setEmailSenderForTesting = (fn) => {
-  if (process.env.NODE_ENV === 'test') {
-    testEmailSender = typeof fn === 'function' ? fn : null;
-  }
 };
 
 const verifyOtpChallenge = async ({
@@ -70,64 +70,30 @@ const verifyOtpChallenge = async ({
   return { ok: true, challenge: consumed };
 };
 
-// ── Send email via Brevo HTTPS API ────────────────────────────────
-// Render blocks all outbound SMTP (ports 587 and 465).
-// Brevo's transactional email API uses HTTPS on port 443 which
-// Render allows. @getbrevo/brevo is already in package.json.
-const sendEmailViaBrevo = async ({ to, toName, subject, html }) => {
-  if (process.env.NODE_ENV === 'test' && typeof testEmailSender === 'function') {
-    return await testEmailSender({ to, toName, subject, html });
+const evaluateEmailOtpRateWindow = (priorChallenge, label = 'OTP') => {
+  const nowMs = Date.now();
+  if (
+    priorChallenge &&
+    priorChallenge.consumedAt === null &&
+    priorChallenge.requestedAt &&
+    nowMs - priorChallenge.requestedAt.getTime() < 60000
+  ) {
+    const remainingSec = Math.ceil((60000 - (nowMs - priorChallenge.requestedAt.getTime())) / 1000);
+    return { blocked: true, status: 429, message: `Please wait ${remainingSec} second(s) before requesting another ${label}.` };
   }
 
-  const apiKey = (process.env.BREVO_API_KEY || '').trim();
-  if (!apiKey) throw new Error('BREVO_API_KEY is not set in environment variables');
+  const winStart = priorChallenge?.windowStartAt ? priorChallenge.windowStartAt.getTime() : 0;
+  const inWindow = winStart > 0 && nowMs - winStart < OTP_EMAIL_RATE_WINDOW_MS;
+  const currentCount = inWindow ? (priorChallenge.requestCount || 0) : 0;
+  if (inWindow && currentCount >= OTP_EMAIL_RATE_MAX) {
+    return { blocked: true, status: 429, message: `Too many ${label} requests for this email. Please try again later.` };
+  }
 
-  const officialEmail = 'admin@hogo.company';
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || officialEmail).trim();
-
-  // Use Buffer to correctly compute byte length for Unicode/emoji content
-  const bodyStr = JSON.stringify({
-    sender:      { name: 'Hogo', email: senderEmail },
-    replyTo:     { email: officialEmail, name: 'Hogo Support' },
-    to:          [{ email: to, name: toName || to }],
-    subject,
-    htmlContent: html,
-  });
-  const bodyBuf = Buffer.from(bodyStr, 'utf8');
-
-  console.log('Brevo: sending transactional email to', to, 'from', senderEmail);
-
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: 'api.brevo.com',
-        path:     '/v3/smtp/email',
-        method:   'POST',
-        headers: {
-          'api-key':        apiKey,
-          'Content-Type':   'application/json',
-          'Accept':         'application/json',
-          'Content-Length': bodyBuf.length,
-        },
-      },
-      res => {
-        let data = '';
-        res.on('data', chunk => { data += chunk; });
-        res.on('end', () => {
-          console.log('Brevo response:', res.statusCode, data.slice(0, 200));
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            resolve(JSON.parse(data));
-          } else {
-            reject(new Error('Brevo API error ' + res.statusCode + ': ' + data));
-          }
-        });
-      }
-    );
-    req.on('error', e => { console.error('Brevo request error:', e.message); reject(e); });
-    req.setTimeout(20000, () => { req.destroy(new Error('Brevo API request timed out after 20s')); });
-    req.write(bodyBuf);
-    req.end();
-  });
+  return {
+    blocked: false,
+    nextWindowStartAt: inWindow ? priorChallenge.windowStartAt : new Date(nowMs),
+    nextRequestCount: currentCount + 1,
+  };
 };
 
 // ── Register ──────────────────────────────────────────────────────
@@ -139,7 +105,7 @@ const register = async (req, res) => {
       vehiclePhoto, vehicleNumber, vehicleName,
       emergencyContact, adminKey, gender, usn,
       profilePhoto, selfie, deviceId,
-      regUploadTokens, emailVerificationToken, phoneVerificationToken
+      regUploadTokens, emailVerificationToken
     } = req.body;
 
     if (!email || typeof email !== 'string' || !password || typeof password !== 'string') {
@@ -181,17 +147,14 @@ const register = async (req, res) => {
     const existing = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (existing) return res.status(400).json({ message: 'User already exists' });
 
-    // Non-destructive validation of registration Email & Phone OTP verification tokens before KYC/user creation.
-    // Tokens are atomically consumed ONLY after KYC binding and User validation succeed.
+    // Non-destructive validation of mandatory College Email OTP verification token before KYC/user creation.
+    // Registration uses college email OTP only; token is atomically consumed ONLY after KYC & User checks succeed.
     const requireRegOtp = isRegistrationOtpRequired();
     const normEmailLower = String(email || '').trim().toLowerCase();
-    const normPhoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
     const emailTokenStr = typeof emailVerificationToken === 'string' ? emailVerificationToken.trim() : '';
-    const phoneTokenStr = typeof phoneVerificationToken === 'string' ? phoneVerificationToken.trim() : '';
     const nowDate = new Date();
 
     let emailVerifKey = null;
-    let phoneVerifKey = null;
 
     if (role !== 'admin') {
       if (requireRegOtp && !emailTokenStr) {
@@ -212,22 +175,6 @@ const register = async (req, res) => {
       });
       if (!evRecord) {
         return res.status(400).json({ message: 'Email verification is invalid or expired. Please verify your email OTP again.', code: 'EMAIL_OTP_INVALID' });
-      }
-    }
-
-    if (phoneTokenStr) {
-      const phoneTokenHash = hashSecret(phoneTokenStr);
-      phoneVerifKey = `reg_phone_verified:${phoneTokenHash}`;
-      const pvRecord = await OtpChallenge.findOne({
-        key: phoneVerifKey,
-        purpose: 'reg_phone_verified',
-        target: normPhoneDigits,
-        secretHash: phoneTokenHash,
-        consumedAt: null,
-        expiresAt: { $gt: nowDate },
-      });
-      if (!pvRecord) {
-        return res.status(400).json({ message: 'Phone verification is invalid or expired. Please verify your phone OTP again.', code: 'PHONE_OTP_INVALID' });
       }
     }
 
@@ -350,7 +297,7 @@ const register = async (req, res) => {
       // Validate Mongoose schema BEFORE consuming OTP verification tokens
       await user.validate();
 
-      // Atomically consume both OTP verification tokens only after all validation & KYC checks succeed
+      // Atomically consume email OTP verification token only after all validation & KYC checks succeed
       if (emailVerifKey) {
         const claimedEmail = await OtpChallenge.findOneAndUpdate(
           {
@@ -370,27 +317,22 @@ const register = async (req, res) => {
         claimedTokenIds.push(claimedEmail._id);
       }
 
-      if (phoneVerifKey) {
-        const claimedPhone = await OtpChallenge.findOneAndUpdate(
-          {
-            key: phoneVerifKey,
-            purpose: 'reg_phone_verified',
-            target: normPhoneDigits,
-            consumedAt: null,
-            expiresAt: { $gt: new Date() },
-          },
-          { $set: { consumedAt: new Date() } },
-          { returnDocument: 'after' }
-        );
-        if (!claimedPhone) {
-          await releaseClaimedTokens();
-          await releaseFailedRegistrationDocuments(claimedDocs, newUserId);
-          return res.status(400).json({ message: 'Phone verification is invalid, expired, or already used. Please verify your phone OTP again.', code: 'PHONE_OTP_INVALID' });
-        }
-        claimedTokenIds.push(claimedPhone._id);
-      }
-
       await user.save();
+
+      if (role === 'admin') {
+        await Admin.findOneAndUpdate(
+          { userId: user._id },
+          {
+            $set: {
+              userId: user._id,
+              email: user.email,
+              role: 'superadmin',
+              permissions: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings'],
+            },
+          },
+          { upsert: true, returnDocument: 'after' }
+        );
+      }
 
       // If the user registered with a custom college name, record it and notify admin
       if (user.college && role !== 'admin') {
@@ -590,17 +532,17 @@ const sendOtp = async (req, res) => {
     const safeEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const storeKey = `reset_otp:${normalizedEmail}`;
 
-    // ── Resend cooldown: 60 seconds (persistent MongoDB store) ──
-    const existing = await OtpChallenge.findOne({ key: storeKey, purpose: 'reset_otp', consumedAt: null });
-    if (existing && existing.requestedAt && (Date.now() - existing.requestedAt.getTime() < 60000)) {
-      const remainingSec = Math.ceil((60000 - (Date.now() - existing.requestedAt.getTime())) / 1000);
-      return res.status(429).json({ message: `Please wait ${remainingSec} second(s) before requesting a new OTP.` });
+    // ── Resend cooldown (60s) & per-email window rate limit (5 / 15m) ──
+    const existing = await OtpChallenge.findOne({ key: storeKey, purpose: 'reset_otp' });
+    const rate = evaluateEmailOtpRateWindow(existing, 'OTP');
+    if (rate.blocked) {
+      return res.status(rate.status).json({ message: rate.message });
     }
 
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (!user) {
-      // Generic success response to prevent account enumeration
-      return res.json({ message: 'If an account exists with this email, a verification OTP has been sent. Valid for 10 minutes.' });
+      // Generic response to prevent account enumeration
+      return res.json({ message: 'If an account exists with this email, a verification OTP request has been submitted. Valid for 10 minutes.' });
     }
 
     // Cryptographically secure 6-digit OTP (100000 to 999999)
@@ -616,6 +558,8 @@ const sendOtp = async (req, res) => {
           userId: user._id,
           secretHash: hashSecret(otp),
           attempts: 0,
+          requestCount: rate.nextRequestCount,
+          windowStartAt: rate.nextWindowStartAt,
           requestedAt: new Date(),
           expiresAt,
           consumedAt: null,
@@ -625,7 +569,7 @@ const sendOtp = async (req, res) => {
     );
 
     try {
-      await sendEmailViaBrevo({
+      await sendEmailViaGmail({
         to:      normalizedEmail,
         toName:  user.name,
         subject: 'Hogo — Password Reset Verification Code',
@@ -641,16 +585,17 @@ const sendOtp = async (req, res) => {
               '<p style="color:#7D93AC;font-size:12px;margin-top:24px;">If you did not initiate this request, you can disregard this email. Support: <a href="mailto:admin@hogo.company" style="color:#27C7B5;">admin@hogo.company</a></p>' +
               '</div>',
       });
-      res.json({ message: 'Verification OTP sent to your email. Valid for 10 minutes.' });
+      res.json({ message: 'Verification OTP accepted for delivery to your email. Valid for 10 minutes.' });
     } catch (mailErr) {
       await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
-      console.error('Email delivery error:', mailErr.message);
-      return res.status(500).json({
-        message: 'Could not send verification email. Please try again later.'
+      console.error('Email delivery error:', sanitizeEmailError(mailErr.message));
+      return res.status(503).json({
+        message: 'Could not send verification email right now. Please try again later.',
+        code: 'EMAIL_DELIVERY_FAILED',
       });
     }
   } catch (error) {
-    console.error('sendOtp error:', error.message);
+    console.error('sendOtp error:', sanitizeEmailError(error.message));
     res.status(500).json({ message: 'Internal server error processing OTP request' });
   }
 };
@@ -766,7 +711,7 @@ const resetPasswordWithToken = async (req, res) => {
 };
 
 
-// ── Contact Support — sends message via Brevo to support email ───
+// ── Contact Support — sends message via Google Workspace Gmail OAuth2 ───
 const contactSupport = async (req, res) => {
   try {
     const { fromName, fromEmail, college, role, subject, message, attachments } = req.body;
@@ -789,74 +734,41 @@ const contactSupport = async (req, res) => {
           .filter(Boolean)
       : [];
 
-    const apiKey = (process.env.BREVO_API_KEY || '').trim();
-    const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || '').trim();
-    const supportEmail = process.env.SUPPORT_EMAIL || 'admin@hogo.company';
-
-    if (!apiKey || !senderEmail) {
-      return res.status(500).json({ message: 'Email service not configured' });
-    }
+    const supportEmail = (process.env.GOOGLE_EMAIL || process.env.SUPPORT_EMAIL || 'admin@hogo.company').trim().toLowerCase();
 
     const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const attachmentHtml = safeAttachments.length > 0
-      ? '<div style="margin-top:12px;"><strong style="color:#00a896;">Attachments:</strong><ul>' +
+      ? '<div style="margin-top:12px;"><strong style="color:#27C7B5;">Attachments:</strong><ul>' +
         safeAttachments.map((a) => `<li><a href="${esc(a.url)}" style="color:#38bdf8;">${esc(a.name)}</a></li>`).join('') +
         '</ul></div>'
       : '';
 
-    const html = '<div style="font-family:Arial,sans-serif;padding:20px;">' +
-      '<h2 style="color:#00a896;">Hogo Support Request</h2>' +
+    const html = '<div style="font-family:Arial,sans-serif;padding:20px;background:#0B1623;color:#F8FAFC;border-radius:10px;">' +
+      '<h2 style="color:#27C7B5;">Hogo Support Request</h2>' +
       '<table style="width:100%;border-collapse:collapse;">' +
-      '<tr><td style="padding:6px;color:#888;width:120px;">From</td><td style="padding:6px;color:#fff;">' + esc(fromName) + ' (' + esc(fromEmail) + ')</td></tr>' +
-      '<tr><td style="padding:6px;color:#888;">College</td><td style="padding:6px;color:#fff;">' + esc(college || '—') + '</td></tr>' +
-      '<tr><td style="padding:6px;color:#888;">Role</td><td style="padding:6px;color:#fff;">' + esc(role || '—') + '</td></tr>' +
-      '<tr><td style="padding:6px;color:#888;">Subject</td><td style="padding:6px;color:#fff;font-weight:bold;">' + esc(subject) + '</td></tr>' +
+      '<tr><td style="padding:6px;color:#94a3b8;width:120px;">From</td><td style="padding:6px;color:#F8FAFC;">' + esc(fromName) + ' (' + esc(fromEmail) + ')</td></tr>' +
+      '<tr><td style="padding:6px;color:#94a3b8;">College</td><td style="padding:6px;color:#F8FAFC;">' + esc(college || '—') + '</td></tr>' +
+      '<tr><td style="padding:6px;color:#94a3b8;">Role</td><td style="padding:6px;color:#F8FAFC;">' + esc(role || '—') + '</td></tr>' +
+      '<tr><td style="padding:6px;color:#94a3b8;">Subject</td><td style="padding:6px;color:#F8FAFC;font-weight:bold;">' + esc(subject) + '</td></tr>' +
       '</table>' +
-      '<div style="margin-top:16px;padding:16px;background:#1a1d24;border-radius:8px;">' +
-      '<p style="color:#aaa;white-space:pre-wrap;">' + esc(message) + '</p>' +
+      '<div style="margin-top:16px;padding:16px;background:#142536;border-radius:8px;">' +
+      '<p style="color:#CBD5E1;white-space:pre-wrap;">' + esc(message) + '</p>' +
       attachmentHtml +
       '</div></div>';
 
-    const bodyStr = JSON.stringify({
-      sender:      { name: 'HOGO Support', email: senderEmail },
-      to:          [{ email: supportEmail, name: 'HOGO Support' }],
-      replyTo:     { email: fromEmail, name: fromName },
-      subject:     '[HOGO Support] ' + subject,
-      htmlContent: html,
-    });
-    const bodyBuf = Buffer.from(bodyStr, 'utf8');
-
-    const https = require('https');
-    await new Promise((resolve, reject) => {
-      const req2 = https.request({
-        hostname: 'api.brevo.com',
-        path:     '/v3/smtp/email',
-        method:   'POST',
-        headers: {
-          'api-key':        apiKey,
-          'Content-Type':   'application/json',
-          'Accept':         'application/json',
-          'Content-Length': bodyBuf.length,
-        },
-      }, res2 => {
-        let data = '';
-        res2.on('data', c => { data += c; });
-        res2.on('end', () => {
-          if (res2.statusCode >= 200 && res2.statusCode < 300) resolve(data);
-          else reject(new Error('Brevo error ' + res2.statusCode + ': ' + data));
-        });
-      });
-      req2.on('error', reject);
-      req2.setTimeout(15000, () => req2.destroy(new Error('Timeout')));
-      req2.write(bodyBuf);
-      req2.end();
+    await sendEmailViaGmail({
+      to:       supportEmail,
+      toName:   'Hogo Support',
+      fromName: 'Hogo Support',
+      replyTo:  fromEmail || supportEmail,
+      subject:  '[Hogo Support] ' + subject.replace(/[\r\n]+/g, ' '),
+      html,
     });
 
-    console.log('✅ Support message sent from ' + fromEmail);
     res.json({ message: 'Support message sent successfully' });
   } catch (err) {
-    console.error('contactSupport error:', err.message);
-    res.status(500).json({ message: 'Failed to send: ' + err.message });
+    console.error('contactSupport error:', sanitizeEmailError(err.message));
+    res.status(503).json({ message: 'Failed to deliver support message right now.' });
   }
 };
 
@@ -868,13 +780,13 @@ const sendRegistrationEmailOtp = async (req, res) => {
 
   try {
     const { college, role } = req.body;
-    if (!normalizedEmail) {
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({ message: 'Valid college email is required' });
     }
     const safeEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    if (college && role !== 'admin') {
-      const { valid, message } = validateCollegeEmail(normalizedEmail, college, role || 'seeker');
+    if (role !== 'admin') {
+      const { valid, message } = validateCollegeEmail(normalizedEmail, college || '', role || 'seeker');
       if (!valid) return res.status(400).json({ message: message || 'Please use a valid college email address' });
     }
 
@@ -883,10 +795,10 @@ const sendRegistrationEmailOtp = async (req, res) => {
       return res.status(400).json({ message: existingUser.blocked ? 'This account has been blocked.' : 'An account already exists with this email.' });
     }
 
-    const existingOtp = await OtpChallenge.findOne({ key: storeKey, purpose: 'reg_email_otp', consumedAt: null });
-    if (existingOtp && existingOtp.requestedAt && (Date.now() - existingOtp.requestedAt.getTime() < 60000)) {
-      const remainingSec = Math.ceil((60000 - (Date.now() - existingOtp.requestedAt.getTime())) / 1000);
-      return res.status(429).json({ message: `Please wait ${remainingSec} second(s) before requesting another email OTP.` });
+    const existingOtp = await OtpChallenge.findOne({ key: storeKey, purpose: 'reg_email_otp' });
+    const rate = evaluateEmailOtpRateWindow(existingOtp, 'email OTP');
+    if (rate.blocked) {
+      return res.status(rate.status).json({ message: rate.message });
     }
 
     const otp = crypto.randomInt(100000, 1000000).toString();
@@ -899,6 +811,8 @@ const sendRegistrationEmailOtp = async (req, res) => {
           target: normalizedEmail,
           secretHash: hashSecret(otp),
           attempts: 0,
+          requestCount: rate.nextRequestCount,
+          windowStartAt: rate.nextWindowStartAt,
           requestedAt: new Date(),
           expiresAt: new Date(Date.now() + 10 * 60 * 1000),
           consumedAt: null,
@@ -907,7 +821,7 @@ const sendRegistrationEmailOtp = async (req, res) => {
       { upsert: true, returnDocument: 'after' }
     );
 
-    await sendEmailViaBrevo({
+    await sendEmailViaGmail({
       to: normalizedEmail,
       toName: normalizedEmail.split('@')[0],
       subject: 'Hogo — Email Verification OTP',
@@ -923,12 +837,15 @@ const sendRegistrationEmailOtp = async (req, res) => {
             '</div>',
     });
 
-    res.json({ message: 'Email verification OTP sent. Valid for 10 minutes.', cooldownSec: 60 });
+    res.json({
+      message: 'Email verification OTP request accepted for delivery via Gmail. Valid for 10 minutes.',
+      cooldownSec: 60,
+    });
   } catch (err) {
     await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
-    console.error('sendRegistrationEmailOtp error:', err.message);
+    console.error('sendRegistrationEmailOtp error:', sanitizeEmailError(err.message));
     res.status(503).json({
-      message: 'Could not send email verification OTP right now. Please check email service configuration and try again.',
+      message: 'Could not send email verification OTP right now. Please check Gmail OAuth2 configuration and try again.',
       code: 'EMAIL_DELIVERY_FAILED',
     });
   }
@@ -969,107 +886,6 @@ const verifyRegistrationEmailOtp = async (req, res) => {
   }
 };
 
-// ── Registration Phone OTP ────────────────────────────────────────
-const sendRegistrationPhoneOtp = async (req, res) => {
-  const rawPhone = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
-  const storeKey = `reg_phone_otp:${rawPhone}`;
-
-  try {
-    if (!/^[6-9]\d{9}$/.test(rawPhone)) {
-      return res.status(400).json({ message: 'Valid 10-digit Indian mobile number is required' });
-    }
-
-    const blockedPhone = await User.findOne({ phone: rawPhone, blocked: true });
-    if (blockedPhone) return res.status(403).json({ message: 'This phone number has been blocked.' });
-
-    const existingUser = await User.findOne({ phone: rawPhone });
-    if (existingUser) return res.status(400).json({ message: 'An account already exists with this phone number.' });
-
-    const existingOtp = await OtpChallenge.findOne({ key: storeKey, purpose: 'reg_phone_otp', consumedAt: null });
-    if (existingOtp && existingOtp.requestedAt && (Date.now() - existingOtp.requestedAt.getTime() < 60000)) {
-      const remainingSec = Math.ceil((60000 - (Date.now() - existingOtp.requestedAt.getTime())) / 1000);
-      return res.status(429).json({ message: `Please wait ${remainingSec} second(s) before requesting another phone OTP.` });
-    }
-
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    await OtpChallenge.findOneAndUpdate(
-      { key: storeKey },
-      {
-        $set: {
-          key: storeKey,
-          purpose: 'reg_phone_otp',
-          target: rawPhone,
-          secretHash: hashSecret(otp),
-          attempts: 0,
-          requestedAt: new Date(),
-          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-          consumedAt: null,
-        },
-      },
-      { upsert: true, returnDocument: 'after' }
-    );
-
-    const { smsService } = require('../services/sms/sms.service');
-    const smsRes = await smsService.sendSMS({
-      to: rawPhone,
-      message: `[Hogo | admin@hogo.company] Your mobile verification OTP is ${otp}. Valid for 10 minutes. Do not share this code.`,
-      idempotencyKey: `reg-otp-${rawPhone}-${Date.now()}`,
-    });
-
-    if (!smsRes.success) {
-      await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
-      const isGatewayUnconfigured = smsRes.status === 'client_action_required';
-      return res.status(503).json({
-        message: isGatewayUnconfigured
-          ? `${smsRes.error || 'No backend SMS provider configured.'} Configure SMS_PROVIDER (twilio or fast2sms) and provider credentials on the server to enable Phone OTP.`
-          : (smsRes.error || 'SMS OTP service is unavailable right now.'),
-        code: isGatewayUnconfigured ? 'SMS_GATEWAY_NOT_CONFIGURED' : 'SMS_DELIVERY_FAILED',
-      });
-    }
-
-    res.json({ message: 'Phone verification OTP sent via SMS. Valid for 10 minutes.', cooldownSec: 60, status: smsRes.status });
-  } catch (err) {
-    await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
-    console.error('sendRegistrationPhoneOtp error:', err.message);
-    res.status(500).json({ message: 'Failed to send phone verification OTP' });
-  }
-};
-
-const verifyRegistrationPhoneOtp = async (req, res) => {
-  try {
-    const rawPhone = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
-    const otp = String(req.body?.otp || '').trim();
-    if (!rawPhone || !otp) return res.status(400).json({ message: 'Phone number and OTP are required' });
-
-    const storeKey = `reg_phone_otp:${rawPhone}`;
-    const check = await verifyOtpChallenge({
-      key: storeKey,
-      purpose: 'reg_phone_otp',
-      otp,
-      missingMsg: 'No active OTP for this phone number. Please send OTP first.',
-      expiredMsg: 'Phone OTP expired. Please request a new one.',
-      tooManyMsg: 'Too many invalid attempts. Request a new phone OTP.',
-      wrongMsgPrefix: 'Incorrect phone OTP.',
-      attemptSuffix: 'attempt(s) left.',
-    });
-    if (!check.ok) return res.status(check.status).json({ message: check.message });
-
-    const phoneVerificationToken = crypto.randomBytes(24).toString('hex');
-    const tokenHash = hashSecret(phoneVerificationToken);
-    await OtpChallenge.create({
-      key: `reg_phone_verified:${tokenHash}`,
-      purpose: 'reg_phone_verified',
-      target: rawPhone,
-      secretHash: tokenHash,
-      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-      consumedAt: null,
-    });
-    res.json({ verified: true, message: 'Phone number verified successfully', phoneVerificationToken });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-};
-
 module.exports = {
   register,
   login,
@@ -1081,7 +897,5 @@ module.exports = {
   contactSupport,
   sendRegistrationEmailOtp,
   verifyRegistrationEmailOtp,
-  sendRegistrationPhoneOtp,
-  verifyRegistrationPhoneOtp,
   setEmailSenderForTesting,
 };

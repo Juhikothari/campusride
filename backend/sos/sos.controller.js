@@ -414,6 +414,62 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
 exports.triggerSOS = (req, res) => handleSOSActivation(req, res, { allowNoRide: false, enforceVerifiedContacts: false });
 exports.activateSOS = (req, res) => handleSOSActivation(req, res, { allowNoRide: true, enforceVerifiedContacts: true });
 
+/**
+ * Explicit allowlist serializer for SOS incident responses.
+ * Only the SOS owner and verified administrators may receive emergencyContacts,
+ * notificationsSent, triggerer phone numbers, or internal audit trails.
+ */
+function serializeSosForViewer(sosDoc, { isOwner = false, isAdmin = false } = {}) {
+  if (!sosDoc) return null;
+  const obj = typeof sosDoc.toObject === 'function' ? sosDoc.toObject() : sosDoc;
+  const canViewPrivate = Boolean(isOwner || isAdmin);
+
+  const rawTriggerer = obj.triggeredBy && typeof obj.triggeredBy === 'object' ? obj.triggeredBy : {};
+  const triggererUser = rawTriggerer.userId && typeof rawTriggerer.userId === 'object' ? rawTriggerer.userId : null;
+  const sanitizedTriggeredBy = {
+    userId: triggererUser ? {
+      _id: triggererUser._id,
+      name: triggererUser.name || rawTriggerer.name || 'Commuter',
+      ...(canViewPrivate && triggererUser.phone ? { phone: triggererUser.phone } : {}),
+    } : (rawTriggerer.userId || null),
+    role: rawTriggerer.role || null,
+    name: rawTriggerer.name || triggererUser?.name || 'Commuter',
+  };
+
+  const baseDto = {
+    _id: obj._id,
+    sosId: obj._id,
+    status: obj.status,
+    type: obj.type,
+    severity: obj.severity,
+    description: obj.description || '',
+    rideId: obj.rideId || null,
+    location: obj.location || null,
+    triggeredBy: sanitizedTriggeredBy,
+    activatedAt: obj.activatedAt || obj.createdAt || null,
+    acknowledgedBy: obj.acknowledgedBy || null,
+    acknowledgedAt: obj.acknowledgedAt || null,
+    resolvedAt: obj.resolvedAt || null,
+    cancelledAt: obj.cancelledAt || null,
+    lastLocationSmsAt: obj.lastLocationSmsAt || null,
+    createdAt: obj.createdAt || null,
+    updatedAt: obj.updatedAt || null,
+  };
+
+  if (!canViewPrivate) {
+    return baseDto;
+  }
+
+  return {
+    ...baseDto,
+    emergencyContacts: Array.isArray(obj.emergencyContacts) ? obj.emergencyContacts : [],
+    notificationsSent: Array.isArray(obj.notificationsSent) ? obj.notificationsSent : [],
+    resolutionNotes: obj.resolutionNotes || '',
+    cancellationReason: obj.cancellationReason || '',
+    auditLog: Array.isArray(obj.auditLog) ? obj.auditLog : [],
+  };
+}
+
 // Acknowledge SOS (admin or provider only)
 exports.acknowledgeSOS = async (req, res) => {
   try {
@@ -463,8 +519,9 @@ exports.acknowledgeSOS = async (req, res) => {
         timestamp: sos.acknowledgedAt
       });
     }
-    
-    res.json({ message: 'SOS acknowledged', sos });
+
+    const isOwner = String(sos.triggeredBy?.userId) === String(userId);
+    res.json({ message: 'SOS acknowledged', sos: serializeSosForViewer(sos, { isOwner, isAdmin }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -521,8 +578,8 @@ exports.resolveSOS = async (req, res) => {
         timestamp: sos.resolvedAt
       });
     }
-    
-    res.json({ message: 'SOS resolved', sos });
+
+    res.json({ message: 'SOS resolved', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -574,13 +631,13 @@ exports.cancelSOS = async (req, res) => {
       });
     }
 
-    res.json({ message: 'SOS cancelled successfully', sos });
+    res.json({ message: 'SOS cancelled successfully', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Get SOS details (strict IDOR: triggerer, ride participant, or admin only)
+// Get SOS details (strict IDOR & emergency contact privacy DTO allowlist)
 exports.getSOS = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -588,11 +645,11 @@ exports.getSOS = async (req, res) => {
     const sos = await SOS.findById(sosId)
       .populate('triggeredBy.userId', 'name phone')
       .populate('acknowledgedBy', 'name')
-      .populate('rideId');
+      .populate('rideId', '_id pickup drop date status providerId');
     
     if (!sos) return res.status(404).json({ message: 'SOS not found' });
     
-    const user = await User.findById(req.user.userId);
+    const user = await User.findById(req.user.userId).select('role');
     const isAdmin = user?.role === 'admin';
     const isTriggerer = String(sos.triggeredBy?.userId?._id || sos.triggeredBy?.userId) === String(req.user.userId);
     
@@ -601,7 +658,7 @@ exports.getSOS = async (req, res) => {
       let isSeeker = false;
       if (sos.rideId) {
         const rideIdObj = sos.rideId?._id || sos.rideId;
-        const ride = await Ride.findById(rideIdObj);
+        const ride = await Ride.findById(rideIdObj).select('providerId');
         isProvider = ride && ride.providerId.toString() === req.user.userId;
         isSeeker = await Booking.exists({
           rideId: rideIdObj,
@@ -614,13 +671,13 @@ exports.getSOS = async (req, res) => {
       }
     }
     
-    res.json(sos);
+    res.json(serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// GET /api/sos/:sosId/status — Status & explicit delivery tracking summary
+// GET /api/sos/:sosId/status — Status summary (contacts restricted strictly to owner/admin)
 exports.getSOSStatus = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -644,7 +701,7 @@ exports.getSOSStatus = async (req, res) => {
       }
     }
 
-    res.json({
+    const baseStatus = {
       sosId: sos._id,
       status: sos.status,
       activatedAt: sos.activatedAt || sos.createdAt,
@@ -652,9 +709,14 @@ exports.getSOSStatus = async (req, res) => {
       rideId: sos.rideId || null,
       location: sos.location,
       lastLocationSmsAt: sos.lastLocationSmsAt || null,
-      emergencyContactsStatus: sos.emergencyContacts,
-      notificationsSent: sos.notificationsSent,
-    });
+    };
+
+    if (isAdmin || isTriggerer) {
+      baseStatus.emergencyContactsStatus = sos.emergencyContacts;
+      baseStatus.notificationsSent = sos.notificationsSent;
+    }
+
+    res.json(baseStatus);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -795,8 +857,14 @@ exports.getActiveSOSForRide = async (req, res) => {
       rideId, 
       status: { $in: ['active', 'acknowledged'] } 
     }).populate('triggeredBy.userId', 'name phone');
-    
-    res.json({ hasActiveSOS: !!sos, sos });
+
+    const isOwner = sos
+      ? String(sos.triggeredBy?.userId?._id || sos.triggeredBy?.userId) === String(userId)
+      : false;
+    res.json({
+      hasActiveSOS: !!sos,
+      sos: sos ? serializeSosForViewer(sos, { isOwner, isAdmin }) : null,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

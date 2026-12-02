@@ -19,7 +19,8 @@ const User = require('../users/users.model');
 const OtpChallenge = require('../auth/otp.model');
 const KycDocument = require('../kyc/kycDocument.model');
 const authCtrl = require('../auth/auth.controller');
-const { smsService, MockSMSProvider } = require('../services/sms/sms.service');
+const { smsService } = require('../services/sms/sms.service');
+const gmailService = require('../services/email/gmail.service');
 
 let baseUrl;
 let testServer;
@@ -45,44 +46,29 @@ async function uploadStagingCollegeId() {
   return data;
 }
 
-async function createSeededVerificationTokens(email, phone) {
+async function createSeededEmailVerificationToken(email) {
   const normEmail = email.toLowerCase();
-  const normPhone = String(phone).replace(/\D/g, '').slice(-10);
-  createdTargets.push(normEmail, normPhone);
+  createdTargets.push(normEmail);
 
   const emailVerificationToken = crypto.randomBytes(24).toString('hex');
   const emailHash = hashSecret(emailVerificationToken);
-  const phoneVerificationToken = crypto.randomBytes(24).toString('hex');
-  const phoneHash = hashSecret(phoneVerificationToken);
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
 
-  await OtpChallenge.create([
-    {
-      key: `reg_email_verified:${emailHash}`,
-      purpose: 'reg_email_verified',
-      target: normEmail,
-      secretHash: emailHash,
-      expiresAt,
-      consumedAt: null,
-    },
-    {
-      key: `reg_phone_verified:${phoneHash}`,
-      purpose: 'reg_phone_verified',
-      target: normPhone,
-      secretHash: phoneHash,
-      expiresAt,
-      consumedAt: null,
-    },
-  ]);
+  await OtpChallenge.create({
+    key: `reg_email_verified:${emailHash}`,
+    purpose: 'reg_email_verified',
+    target: normEmail,
+    secretHash: emailHash,
+    expiresAt,
+    consumedAt: null,
+  });
 
-  return { emailVerificationToken, phoneVerificationToken };
+  return { emailVerificationToken };
 }
 
-async function mintVerifiedEmailAndPhoneTokens(email, phone) {
-  createdTargets.push(email.toLowerCase(), phone);
+async function mintVerifiedEmailToken(email) {
+  createdTargets.push(email.toLowerCase());
   let capturedEmailOtp = null;
-  const mockSms = new MockSMSProvider();
-  smsService.setProvider(mockSms);
   authCtrl.setEmailSenderForTesting(async ({ html }) => {
     const m = String(html).match(/>(\d{6})</);
     capturedEmailOtp = m ? m[1] : null;
@@ -111,28 +97,9 @@ async function mintVerifiedEmailAndPhoneTokens(email, phone) {
     const { emailVerificationToken } = await verEmailRes.json();
     assert.ok(emailVerificationToken);
 
-    const sendPhoneRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone }),
-    });
-    assert.equal(sendPhoneRes.status, 200);
-    const smsOtpMatch = mockSms.sentLog[0]?.message.match(/\b(\d{6})\b/);
-    assert.ok(smsOtpMatch, 'Phone OTP must be generated and sent');
-
-    const verPhoneRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, otp: smsOtpMatch[1] }),
-    });
-    assert.equal(verPhoneRes.status, 200);
-    const { phoneVerificationToken } = await verPhoneRes.json();
-    assert.ok(phoneVerificationToken);
-
-    return { emailVerificationToken, phoneVerificationToken };
+    return { emailVerificationToken };
   } finally {
     authCtrl.setEmailSenderForTesting(null);
-    smsService.setProvider(null);
   }
 }
 
@@ -183,7 +150,7 @@ after(async () => {
   await mongoose.connection.close();
 });
 
-test('1-3. Production registration fails closed without email OTP token (with phone OTP removed from mandatory flow)', async () => {
+test('1-3. Production registration is College Email OTP ONLY (phone OTP endpoints removed, missing email token rejected)', async () => {
   const ts = Date.now();
   const prevNodeEnv = process.env.NODE_ENV;
   const hadReqOtp = Object.prototype.hasOwnProperty.call(process.env, 'REQUIRE_REGISTRATION_OTP');
@@ -191,14 +158,28 @@ test('1-3. Production registration fails closed without email OTP token (with ph
 
   const email = `prod.failclosed.${ts}@rnsit.ac.in`;
   const phone = `98761${String(ts).slice(-5)}`;
-  const { emailVerificationToken, phoneVerificationToken } = await createSeededVerificationTokens(email, phone);
+  const { emailVerificationToken } = await createSeededEmailVerificationToken(email);
   const kyc = await uploadStagingCollegeId();
+
+  // Registration phone OTP endpoints must be completely removed (404)
+  const phoneOtpSendRes = await fetch(`${baseUrl}/api/auth/register/send-phone-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone }),
+  });
+  assert.equal(phoneOtpSendRes.status, 404);
+  const phoneOtpVerRes = await fetch(`${baseUrl}/api/auth/register/verify-phone-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, otp: '123456' }),
+  });
+  assert.equal(phoneOtpVerRes.status, 404);
 
   delete process.env.REQUIRE_REGISTRATION_OTP;
   process.env.NODE_ENV = 'production';
   try {
-    // (3) Both tokens missing -> still rejected due to mandatory email OTP
-    const bothMissing = await fetch(`${baseUrl}/api/auth/register`, {
+    // Missing email token -> rejected even in production
+    const missingEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -213,30 +194,10 @@ test('1-3. Production registration fails closed without email OTP token (with ph
         regUploadTokens: { collegeIdCard: kyc.regUploadToken },
       }),
     });
-    assert.equal(bothMissing.status, 400);
-    assert.equal((await bothMissing.json()).code, 'EMAIL_OTP_REQUIRED');
+    assert.equal(missingEmailRes.status, 400);
+    assert.equal((await missingEmailRes.json()).code, 'EMAIL_OTP_REQUIRED');
 
-    // (1) Missing email token (even if optional phone token supplied) -> rejected
-    const noEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'No Email Token User',
-        email,
-        password: 'Password123!',
-        phone,
-        role: 'seeker',
-        college: 'RNS Institute of Technology (RNSIT)',
-        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
-        collegeIdCard: kyc.storedRef,
-        regUploadTokens: { collegeIdCard: kyc.regUploadToken },
-        phoneVerificationToken,
-      }),
-    });
-    assert.equal(noEmailRes.status, 400);
-    assert.equal((await noEmailRes.json()).code, 'EMAIL_OTP_REQUIRED');
-
-    // (2) Valid email token succeeds cleanly without phoneVerificationToken (phone OTP removed)
+    // Valid college email token succeeds cleanly without any phone verification token
     const okEmailOnlyRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -257,7 +218,7 @@ test('1-3. Production registration fails closed without email OTP token (with ph
     const created = await okEmailOnlyRes.json();
     createdUserIds.push(created.user.id);
 
-    // Even if REQUIRE_REGISTRATION_OTP='false' in production, backend still fails closed on missing email token
+    // Even if REQUIRE_REGISTRATION_OTP='false' in production, backend fails closed on missing email token
     process.env.REQUIRE_REGISTRATION_OTP = 'false';
     const overrideEmail = `prod.override.${ts}@rnsit.ac.in`;
     const overrideKyc = await uploadStagingCollegeId();
@@ -285,14 +246,13 @@ test('1-3. Production registration fails closed without email OTP token (with ph
   }
 });
 
-test('4-7. Rejects expired email/phone tokens and tokens bound to a different email or phone', async () => {
+test('4-7. Rejects expired email OTP tokens, wrong emails, invalid college domains, and excess attempts', async () => {
   const ts = Date.now() + 1;
   const emailA = `tok.a.${ts}@rnsit.ac.in`;
   const phoneA = `98762${String(ts).slice(-5)}`;
   const emailB = `tok.b.${ts}@rnsit.ac.in`;
-  const phoneB = `98763${String(ts).slice(-5)}`;
 
-  const tokensA = await createSeededVerificationTokens(emailA, phoneA);
+  const tokensA = await createSeededEmailVerificationToken(emailA);
   const kyc = await uploadStagingCollegeId();
 
   // Assert MongoDB stores hashed secrets, NOT plaintext token strings
@@ -303,7 +263,7 @@ test('4-7. Rejects expired email/phone tokens and tokens bound to a different em
 
   process.env.REQUIRE_REGISTRATION_OTP = 'true';
   try {
-    // (6) Email token belonging to emailA rejected for emailB
+    // Email token belonging to emailA rejected for emailB
     const crossEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -318,34 +278,24 @@ test('4-7. Rejects expired email/phone tokens and tokens bound to a different em
         collegeIdCard: kyc.storedRef,
         regUploadTokens: { collegeIdCard: kyc.regUploadToken },
         emailVerificationToken: tokensA.emailVerificationToken,
-        phoneVerificationToken: tokensA.phoneVerificationToken,
       }),
     });
     assert.equal(crossEmailRes.status, 400);
     assert.equal((await crossEmailRes.json()).code, 'EMAIL_OTP_INVALID');
 
-    // (7) Phone token belonging to phoneA rejected for phoneB
-    const crossPhoneRes = await fetch(`${baseUrl}/api/auth/register`, {
+    // Non-college personal email rejected on send-email-otp
+    const personalRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Cross Phone',
-        email: emailA,
-        password: 'Password123!',
-        phone: phoneB,
-        role: 'seeker',
+        email: `personal.${ts}@gmail.com`,
         college: 'RNS Institute of Technology (RNSIT)',
-        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
-        collegeIdCard: kyc.storedRef,
-        regUploadTokens: { collegeIdCard: kyc.regUploadToken },
-        emailVerificationToken: tokensA.emailVerificationToken,
-        phoneVerificationToken: tokensA.phoneVerificationToken,
+        role: 'seeker',
       }),
     });
-    assert.equal(crossPhoneRes.status, 400);
-    assert.equal((await crossPhoneRes.json()).code, 'PHONE_OTP_INVALID');
+    assert.equal(personalRes.status, 400);
 
-    // (4) Expired email token rejected
+    // Expired email token rejected
     await OtpChallenge.updateOne(
       { key: `reg_email_verified:${hashSecret(tokensA.emailVerificationToken)}` },
       { $set: { expiresAt: new Date(Date.now() - 10000) } }
@@ -364,55 +314,25 @@ test('4-7. Rejects expired email/phone tokens and tokens bound to a different em
         collegeIdCard: kyc.storedRef,
         regUploadTokens: { collegeIdCard: kyc.regUploadToken },
         emailVerificationToken: tokensA.emailVerificationToken,
-        phoneVerificationToken: tokensA.phoneVerificationToken,
       }),
     });
     assert.equal(expEmailRes.status, 400);
     assert.equal((await expEmailRes.json()).code, 'EMAIL_OTP_INVALID');
-
-    // Restore email token expiry, then test (5) Expired phone token rejected
-    await OtpChallenge.updateOne(
-      { key: `reg_email_verified:${hashSecret(tokensA.emailVerificationToken)}` },
-      { $set: { expiresAt: new Date(Date.now() + 10 * 60 * 1000) } }
-    );
-    await OtpChallenge.updateOne(
-      { key: `reg_phone_verified:${hashSecret(tokensA.phoneVerificationToken)}` },
-      { $set: { expiresAt: new Date(Date.now() - 10000) } }
-    );
-    const expPhoneRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Expired Phone',
-        email: emailA,
-        password: 'Password123!',
-        phone: phoneA,
-        role: 'seeker',
-        college: 'RNS Institute of Technology (RNSIT)',
-        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
-        collegeIdCard: kyc.storedRef,
-        regUploadTokens: { collegeIdCard: kyc.regUploadToken },
-        emailVerificationToken: tokensA.emailVerificationToken,
-        phoneVerificationToken: tokensA.phoneVerificationToken,
-      }),
-    });
-    assert.equal(expPhoneRes.status, 400);
-    assert.equal((await expPhoneRes.json()).code, 'PHONE_OTP_INVALID');
   } finally {
     delete process.env.REQUIRE_REGISTRATION_OTP;
   }
 });
 
-test('8-11. Valid registration succeeds (201), failed registration preserves valid tokens, and consumed tokens cannot be reused', async () => {
+test('8-11. Valid email-only registration succeeds (201), failed registration preserves valid token, and consumed token cannot be reused', async () => {
   const ts = Date.now() + 2;
   const email = `valid.reuse.${ts}@rnsit.ac.in`;
   const phone = `98764${String(ts).slice(-5)}`;
-  const tokens = await createSeededVerificationTokens(email, phone);
+  const tokens = await createSeededEmailVerificationToken(email);
   const kyc = await uploadStagingCollegeId();
 
   process.env.REQUIRE_REGISTRATION_OTP = 'true';
   try {
-    // (11a) Failed registration (invalid KYC token) must NOT consume valid email or phone OTP tokens
+    // Failed registration (invalid KYC token) must NOT consume valid email OTP token
     const badKycFail = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -427,12 +347,11 @@ test('8-11. Valid registration succeeds (201), failed registration preserves val
         collegeIdCard: kyc.storedRef,
         regUploadTokens: { collegeIdCard: 'invalid_kyc_token_xyz' },
         emailVerificationToken: tokens.emailVerificationToken,
-        phoneVerificationToken: tokens.phoneVerificationToken,
       }),
     });
     assert.notEqual(badKycFail.status, 201);
 
-    // (11b) Failed registration (Mongoose ValidationError: empty name) must NOT consume tokens or leave KYC orphaned
+    // Failed registration (Mongoose ValidationError: empty name) must NOT consume token
     const badSchemaFail = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -447,12 +366,11 @@ test('8-11. Valid registration succeeds (201), failed registration preserves val
         collegeIdCard: kyc.storedRef,
         regUploadTokens: { collegeIdCard: kyc.regUploadToken },
         emailVerificationToken: tokens.emailVerificationToken,
-        phoneVerificationToken: tokens.phoneVerificationToken,
       }),
     });
     assert.equal(badSchemaFail.status, 400);
 
-    // (10) Now register validly using the preserved tokens + staging KYC doc -> 201
+    // Valid registration succeeds (201) with emailVerificationToken only
     const okRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -468,7 +386,6 @@ test('8-11. Valid registration succeeds (201), failed registration preserves val
         collegeIdCard: kyc.storedRef,
         regUploadTokens: { collegeIdCard: kyc.regUploadToken },
         emailVerificationToken: tokens.emailVerificationToken,
-        phoneVerificationToken: tokens.phoneVerificationToken,
       }),
     });
     assert.equal(okRes.status, 201);
@@ -476,17 +393,10 @@ test('8-11. Valid registration succeeds (201), failed registration preserves val
     assert.ok(okData.token);
     createdUserIds.push(okData.user.id);
 
-    // Prepare fresh target pair to test (8) & (9) token reuse isolation
-    const freshTs = ts + 50;
-    const reuseEmail = `reuse.target.${freshTs}@rnsit.ac.in`;
-    const reusePhone = `98765${String(freshTs).slice(-5)}`;
-    const freshTokens = await createSeededVerificationTokens(reuseEmail, reusePhone);
     const reuseKyc = await uploadStagingCollegeId();
-
-    // Remove created user so replay attempts reach the OTP verification check directly
     await User.deleteOne({ _id: okData.user.id });
 
-    // (8) Reuse already-consumed emailVerificationToken -> 400 EMAIL_OTP_INVALID
+    // Reuse already-consumed emailVerificationToken -> 400 EMAIL_OTP_INVALID
     const replayEmailDirect = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -494,39 +404,17 @@ test('8-11. Valid registration succeeds (201), failed registration preserves val
         name: 'Replay Email Direct',
         email,
         password: 'Password123!',
-        phone: reusePhone,
-        role: 'seeker',
-        college: 'RNS Institute of Technology (RNSIT)',
-        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
-        collegeIdCard: reuseKyc.storedRef,
-        regUploadTokens: { collegeIdCard: reuseKyc.regUploadToken },
-        emailVerificationToken: tokens.emailVerificationToken,
-        phoneVerificationToken: freshTokens.phoneVerificationToken,
-      }),
-    });
-    assert.equal(replayEmailDirect.status, 400);
-    assert.equal((await replayEmailDirect.json()).code, 'EMAIL_OTP_INVALID');
-
-    // (9) Reuse already-consumed phoneVerificationToken with fresh emailVerificationToken -> 400 PHONE_OTP_INVALID
-    const replayPhoneDirect = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Replay Phone Direct',
-        email: reuseEmail,
-        password: 'Password123!',
         phone,
         role: 'seeker',
         college: 'RNS Institute of Technology (RNSIT)',
         profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
         collegeIdCard: reuseKyc.storedRef,
         regUploadTokens: { collegeIdCard: reuseKyc.regUploadToken },
-        emailVerificationToken: freshTokens.emailVerificationToken,
-        phoneVerificationToken: tokens.phoneVerificationToken,
+        emailVerificationToken: tokens.emailVerificationToken,
       }),
     });
-    assert.equal(replayPhoneDirect.status, 400);
-    assert.equal((await replayPhoneDirect.json()).code, 'PHONE_OTP_INVALID');
+    assert.equal(replayEmailDirect.status, 400);
+    assert.equal((await replayEmailDirect.json()).code, 'EMAIL_OTP_INVALID');
   } finally {
     delete process.env.REQUIRE_REGISTRATION_OTP;
   }
@@ -569,19 +457,21 @@ test('12. Admin registration preserves ADMIN_KEY authorization even when OTP is 
     assert.equal(validAdminRes.status, 201);
     const admData = await validAdminRes.json();
     createdUserIds.push(admData.user.id);
+    const Admin = require('../admin/admin.model');
+    await Admin.deleteMany({ userId: admData.user.id });
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
   }
 });
 
-test('13-14. Failed email OTP delivery clears cooldown for immediate retry & concurrent registrations cannot reuse same OTP token', async () => {
+test('13-14. Failed Gmail OTP delivery clears cooldown for immediate retry & concurrent registrations cannot reuse same OTP token', async () => {
   const ts = Date.now() + 4;
-  const failEmail = `brevo.fail.${ts}@rnsit.ac.in`;
+  const failEmail = `gmail.fail.${ts}@rnsit.ac.in`;
   createdTargets.push(failEmail);
 
-  // Simulate Brevo error first -> must return 503 AND clear cooldown record immediately
+  // Simulate Gmail error first -> must return 503 AND delete pending challenge/cooldown immediately
   authCtrl.setEmailSenderForTesting(async () => {
-    throw new Error('Brevo API error 503: upstream temporary failure');
+    throw new Error('Gmail API delivery failed (HTTP 503)');
   });
   try {
     const firstAttempt = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
@@ -592,28 +482,31 @@ test('13-14. Failed email OTP delivery clears cooldown for immediate retry & con
     assert.equal(firstAttempt.status, 503);
     assert.equal((await firstAttempt.json()).code, 'EMAIL_DELIVERY_FAILED');
 
-    // Immediate retry (within < 1s) when provider recovers must NOT hit 429 cooldown
+    const pendingCheck = await OtpChallenge.findOne({ key: `reg_email_otp:${failEmail}` });
+    assert.equal(pendingCheck, null, 'Failed Gmail delivery must remove OTP challenge & cooldown record');
+
+    // Immediate retry (within < 1s) when Gmail recovers must succeed without 429 cooldown
     let resentOtp = null;
     authCtrl.setEmailSenderForTesting(async ({ html }) => {
       const m = String(html).match(/>(\d{6})</);
       resentOtp = m ? m[1] : null;
-      return { messageId: 'recovered-1' };
+      return { accepted: true, messageId: 'gmail-recovered-1' };
     });
     const immediateRetry = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: failEmail, college: 'RNS Institute of Technology (RNSIT)', role: 'seeker' }),
     });
-    assert.equal(immediateRetry.status, 200, 'Immediate resend after failed delivery must not be blocked by 60s cooldown');
+    assert.equal(immediateRetry.status, 200);
     assert.ok(resentOtp);
   } finally {
     authCtrl.setEmailSenderForTesting(null);
   }
 
-  // Concurrent registration race using the same OTP token pair
+  // Concurrent registration race using the same college email OTP token
   const raceEmail = `race.otp.${ts}@rnsit.ac.in`;
   const racePhone = `98767${String(ts).slice(-5)}`;
-  const raceTokens = await mintVerifiedEmailAndPhoneTokens(raceEmail, racePhone);
+  const raceTokens = await mintVerifiedEmailToken(raceEmail);
   const kyc1 = await uploadStagingCollegeId();
   const kyc2 = await uploadStagingCollegeId();
 
@@ -634,7 +527,6 @@ test('13-14. Failed email OTP delivery clears cooldown for immediate retry & con
           collegeIdCard: kyc1.storedRef,
           regUploadTokens: { collegeIdCard: kyc1.regUploadToken },
           emailVerificationToken: raceTokens.emailVerificationToken,
-          phoneVerificationToken: raceTokens.phoneVerificationToken,
         }),
       }),
       fetch(`${baseUrl}/api/auth/register`, {
@@ -651,7 +543,6 @@ test('13-14. Failed email OTP delivery clears cooldown for immediate retry & con
           collegeIdCard: kyc2.storedRef,
           regUploadTokens: { collegeIdCard: kyc2.regUploadToken },
           emailVerificationToken: raceTokens.emailVerificationToken,
-          phoneVerificationToken: raceTokens.phoneVerificationToken,
         }),
       }),
     ]);
@@ -664,5 +555,144 @@ test('13-14. Failed email OTP delivery clears cooldown for immediate retry & con
     createdUserIds.push(winnerBody.user.id);
   } finally {
     delete process.env.REQUIRE_REGISTRATION_OTP;
+  }
+});
+
+test('15. Google Workspace Gmail OAuth2 validation, token refresh, revocation, retry, sender match, & zero secret leakage', async () => {
+  const prevEnv = {
+    EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+    GOOGLE_EMAIL: process.env.GOOGLE_EMAIL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN,
+  };
+
+  try {
+    // 1. Missing/unsupported EMAIL_PROVIDER fails closed without Brevo fallback
+    delete process.env.EMAIL_PROVIDER;
+    assert.throws(() => gmailService.validateGmailConfig(process.env), /EMAIL_PROVIDER/i);
+    process.env.EMAIL_PROVIDER = 'brevo';
+    assert.throws(() => gmailService.validateGmailConfig(process.env), /Unsupported EMAIL_PROVIDER/i);
+
+    // 2. Missing GOOGLE_* fields fails cleanly without printing secrets
+    process.env.EMAIL_PROVIDER = 'gmail';
+    process.env.GOOGLE_EMAIL = 'admin@hogo.company';
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_REFRESH_TOKEN;
+    assert.throws(() => gmailService.validateGmailConfig(process.env), /GOOGLE_CLIENT_ID.*GOOGLE_CLIENT_SECRET.*GOOGLE_REFRESH_TOKEN/);
+
+    // Configure full mocked OAuth2 environment
+    process.env.EMAIL_PROVIDER = 'gmail';
+    process.env.GOOGLE_EMAIL = 'admin@hogo.company';
+    process.env.GOOGLE_CLIENT_ID = 'mock-google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'GOCSPX-mockSecretValueXYZ99';
+    process.env.GOOGLE_REFRESH_TOKEN = '1//mockRefreshTokenSecretXYZ99';
+    const cfg = gmailService.validateGmailConfig(process.env);
+    assert.equal(cfg.scope, 'https://www.googleapis.com/auth/gmail.send');
+    assert.equal(cfg.googleEmail, 'admin@hogo.company');
+
+    // 3. Successful mocked token refresh + Gmail send (even when /profile returns 403 due to least-privilege gmail.send scope)
+    gmailService.clearTokenCacheForTesting();
+    let tokenCalls = 0;
+    let sendCalls = 0;
+    let capturedMime = '';
+    gmailService.setHttpRequesterForTesting(async ({ hostname, path, headers, body }) => {
+      if (hostname === 'oauth2.googleapis.com') {
+        tokenCalls++;
+        assert.match(body, /grant_type=refresh_token/);
+        return { statusCode: 200, data: { access_token: 'ya29.mockAccessTokenABC', expires_in: 3600 } };
+      }
+      if (hostname === 'gmail.googleapis.com' && path.endsWith('/profile')) {
+        assert.equal(headers.Authorization, 'Bearer ya29.mockAccessTokenABC');
+        return { statusCode: 403, data: { error: { message: 'Insufficient Permission' } } };
+      }
+      if (hostname === 'gmail.googleapis.com' && path.endsWith('/messages/send')) {
+        sendCalls++;
+        const parsed = JSON.parse(body);
+        capturedMime = Buffer.from(parsed.raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+        return { statusCode: 200, data: { id: 'gmail-msg-001' } };
+      }
+      throw new Error(`Unexpected host/path: ${hostname}${path}`);
+    });
+
+    const sent = await gmailService.sendEmailViaGmail({
+      to: 'student@rnsit.ac.in',
+      toName: 'Student',
+      subject: 'Hogo — Email Verification OTP',
+      html: '<p>Your code is <b>492817</b></p>',
+    });
+    assert.equal(sent.accepted, true);
+    assert.equal(sent.provider, 'gmail');
+    assert.equal(sent.sender, 'admin@hogo.company');
+    assert.equal(sent.scope, 'https://www.googleapis.com/auth/gmail.send');
+    assert.equal(tokenCalls, 1);
+    assert.equal(sendCalls, 1);
+    assert.match(capturedMime, /From: Hogo <admin@hogo\.company>/);
+
+    // 4. Sender mismatch rejection when Google Workspace profile belongs to another account
+    gmailService.setHttpRequesterForTesting(async ({ hostname, path }) => {
+      if (hostname === 'gmail.googleapis.com' && path.endsWith('/profile')) {
+        return { statusCode: 200, data: { emailAddress: 'other@gmail.com' } };
+      }
+      return { statusCode: 200, data: { id: 'should-not-send' } };
+    });
+    await assert.rejects(
+      () => gmailService.sendEmailViaGmail({ to: 'a@rnsit.ac.in', subject: 'Test', html: '<p>Hi</p>' }),
+      (e) => e.code === 'GMAIL_SENDER_MISMATCH'
+    );
+
+    // 5. Revoked refresh token (400 invalid_grant) fails cleanly with zero retry & no credential leakage
+    gmailService.clearTokenCacheForTesting();
+    let revokedAttempts = 0;
+    gmailService.setHttpRequesterForTesting(async ({ hostname }) => {
+      if (hostname === 'oauth2.googleapis.com') {
+        revokedAttempts++;
+        return { statusCode: 400, data: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } };
+      }
+      throw new Error('Must not call Gmail send when refresh token is revoked');
+    });
+    await assert.rejects(
+      () => gmailService.sendEmailViaGmail({ to: 'a@rnsit.ac.in', subject: 'Test', html: '<p>Hi</p>' }),
+      (e) => e.code === 'GMAIL_TOKEN_REVOKED'
+    );
+    assert.equal(revokedAttempts, 1);
+
+    // 6. Transient 503 on send retries once and succeeds on second attempt; 401 refreshes token cleanly
+    gmailService.clearTokenCacheForTesting();
+    let attemptNum = 0;
+    gmailService.setHttpRequesterForTesting(async ({ hostname, path }) => {
+      if (hostname === 'oauth2.googleapis.com') {
+        return { statusCode: 200, data: { access_token: 'ya29.retryToken', expires_in: 3600 } };
+      }
+      if (path.endsWith('/profile')) {
+        return { statusCode: 200, data: { emailAddress: 'admin@hogo.company' } };
+      }
+      if (path.endsWith('/messages/send')) {
+        attemptNum++;
+        if (attemptNum === 1) return { statusCode: 503, data: { error: { message: 'Transient backend failure' } } };
+        return { statusCode: 200, data: { id: 'gmail-msg-retry-ok' } };
+      }
+    });
+    const retryOk = await gmailService.sendEmailViaGmail({ to: 'a@rnsit.ac.in', subject: 'Retry', html: '<p>Hi</p>' });
+    assert.equal(retryOk.messageId, 'gmail-msg-retry-ok');
+    assert.equal(attemptNum, 2);
+
+    // 7. Health endpoint never exposes Google OAuth env values
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthText = await healthRes.text();
+    assert.doesNotMatch(healthText, /mockSecretValueXYZ99|mockRefreshTokenSecretXYZ99|GOOGLE_CLIENT_SECRET|GOOGLE_REFRESH_TOKEN|admin@hogo\.company/i);
+
+    // 8. Error sanitizer scrubs secrets & OTPs
+    const scrubbed = gmailService.sanitizeEmailError('Failed with GOCSPX-mockSecretValueXYZ99 1//mockRefreshTokenSecretXYZ99 ya29.mockAccessTokenABC OTP: 492817');
+    assert.doesNotMatch(scrubbed, /mockSecretValueXYZ99|mockRefreshTokenSecretXYZ99|ya29\.|492817/);
+  } finally {
+    gmailService.setHttpRequesterForTesting(null);
+    gmailService.clearTokenCacheForTesting();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

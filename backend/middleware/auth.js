@@ -39,14 +39,17 @@ async function verifySessionAndStatus(decoded, res) {
     return null;
   }
 
-  if (decoded.sessionSeed) {
-    if (!user.currentSessionSeed || user.currentSessionSeed !== decoded.sessionSeed) {
-      res.status(401).json({
-        message: 'Session expired, replaced, or revoked. Please log in again.',
-        code: 'SESSION_REPLACED',
-      });
-      return null;
-    }
+  if (
+    typeof decoded.sessionSeed !== 'string' ||
+    !decoded.sessionSeed.trim() ||
+    !user.currentSessionSeed ||
+    user.currentSessionSeed !== decoded.sessionSeed
+  ) {
+    res.status(401).json({
+      message: 'Session expired, replaced, or revoked. Please log in again.',
+      code: 'SESSION_REPLACED',
+    });
+    return null;
   }
 
   return user;

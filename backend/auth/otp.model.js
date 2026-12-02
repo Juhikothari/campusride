@@ -16,14 +16,12 @@ const otpChallengeSchema = new mongoose.Schema(
         'reset_otp',
         'reset_token',
         'reg_email_otp',
-        'reg_phone_otp',
         'reg_email_verified',
-        'reg_phone_verified',
         'sos_contact_otp',
       ],
       index: true,
     },
-    // Exact normalized email or 10-digit phone number bound to this challenge/token
+    // Exact normalized email or phone number bound to this challenge/token
     target: {
       type: String,
       required: true,
@@ -41,6 +39,14 @@ const otpChallengeSchema = new mongoose.Schema(
     attempts: {
       type: Number,
       default: 0,
+    },
+    requestCount: {
+      type: Number,
+      default: 1,
+    },
+    windowStartAt: {
+      type: Date,
+      default: Date.now,
     },
     requestedAt: {
       type: Date,

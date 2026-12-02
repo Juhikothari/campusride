@@ -36,7 +36,7 @@ app.use(helmet({
       scriptSrc: ["'self'", "'unsafe-inline'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "https://res.cloudinary.com", "https://*.openstreetmap.org", "https://*.tile.openstreetmap.org", "https://tiles.openfreemap.org"],
-      connectSrc: ["'self'", "https://api.brevo.com", "https://api.cloudinary.com", "https://exp.host", "https://*.onrender.com", "https://tiles.openfreemap.org", "https://photon.komoot.io", "https://router.project-osrm.org"],
+      connectSrc: ["'self'", "https://oauth2.googleapis.com", "https://gmail.googleapis.com", "https://api.cloudinary.com", "https://exp.host", "https://*.onrender.com", "https://tiles.openfreemap.org", "https://photon.komoot.io", "https://router.project-osrm.org"],
       fontSrc: ["'self'", "data:"],
       objectSrc: ["'none'"],
       upgradeInsecureRequests: [],
@@ -109,10 +109,13 @@ const authLimiter = rateLimit({
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/register/send-email-otp', authLimiter);
+app.use('/api/auth/register/verify-email-otp', authLimiter);
 app.use('/api/auth/send-otp', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth/verify-otp', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/contact-support', authLimiter);
 
 // ==========================================
 // 5. REQUEST LOGGING (Sanitized: No credentials or tokens)
@@ -229,15 +232,18 @@ io.on("connection", (socket) => {
         });
       }
 
-      // Single-device session verification
-      if (decoded.sessionSeed) {
-        if (!user.currentSessionSeed || user.currentSessionSeed !== decoded.sessionSeed) {
-          return socket.emit('authenticated', {
-            success: false,
-            error: 'Session expired, replaced, or revoked. Please log in again.',
-            code: 'SESSION_REVOKED'
-          });
-        }
+      // Single-device session verification (strictly rejects missing, empty, or stale sessionSeed)
+      if (
+        typeof decoded.sessionSeed !== 'string' ||
+        !decoded.sessionSeed.trim() ||
+        !user.currentSessionSeed ||
+        user.currentSessionSeed !== decoded.sessionSeed
+      ) {
+        return socket.emit('authenticated', {
+          success: false,
+          error: 'Session expired, replaced, or revoked. Please log in again.',
+          code: 'SESSION_REVOKED'
+        });
       }
 
       // Clear previous rooms during legitimate re-authentication
@@ -620,7 +626,13 @@ if (require.main === module) {
       server.listen(PORT, () => {
         console.log(`🚀 Server running on port ${PORT}`);
         console.log(`📡 Socket.IO ready`);
-        console.log(`🌐 DNS: IPv4-first (OTP emails will work)`);
+        try {
+          const { validateGmailConfig } = require('./services/email/gmail.service');
+          validateGmailConfig(process.env);
+          console.log('📧 Email provider verified: gmail (Google Workspace OAuth2)');
+        } catch (mailCfgErr) {
+          console.warn('⚠️  Email configuration notice:', mailCfgErr.message);
+        }
 
         // Periodic 3-hour stale ride auto-cancel job (every 10 minutes)
         try {

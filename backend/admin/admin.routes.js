@@ -2,71 +2,71 @@
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
-const { isAdmin } = require('./admin.middleware');
+const { isAdmin, isSuperAdmin, requirePermission } = require('./admin.middleware');
 const controller = require('./admin.controller');
 
-// All routes require auth + admin role
+// All routes require auth + verified admin role
 router.use(auth, isAdmin);
 
 // ── Dashboard Stats ───────────────────────────────────────────────
-router.get('/stats', controller.getStats);
+router.get('/stats', requirePermission('reports', 'users', 'rides'), controller.getStats);
 
 // ── KYC Management ────────────────────────────────────────────────
-router.get('/kyc',               controller.getKYCSubmissions);
-router.post('/kyc/approve',      controller.approveKYC);
-router.put('/kyc/:userId/approve', controller.approveKYC);
-router.post('/kyc/reject',       controller.rejectKYC);
-router.put('/kyc/:userId/reject', controller.rejectKYC);
-router.post('/kyc/revoke',       controller.revokeKYC);
-router.put('/kyc/:userId/revoke', controller.revokeKYC);
-router.put('/kyc/:userId',       controller.reviewKYC);
+router.get('/kyc',                 requirePermission('verifications'), controller.getKYCSubmissions);
+router.post('/kyc/approve',        requirePermission('verifications'), controller.approveKYC);
+router.put('/kyc/:userId/approve', requirePermission('verifications'), controller.approveKYC);
+router.post('/kyc/reject',         requirePermission('verifications'), controller.rejectKYC);
+router.put('/kyc/:userId/reject',  requirePermission('verifications'), controller.rejectKYC);
+router.post('/kyc/revoke',         requirePermission('verifications'), controller.revokeKYC);
+router.put('/kyc/:userId/revoke',  requirePermission('verifications'), controller.revokeKYC);
+router.put('/kyc/:userId',         requirePermission('verifications'), controller.reviewKYC);
 
 // ── User Management ───────────────────────────────────────────────
-router.get('/users',             controller.getUsers);
-router.get('/users/:id',         controller.getUserDetail);
-router.post('/users/suspend',    controller.suspendUser);
-router.put('/users/:id/suspend', controller.suspendUser);
-router.post('/users/warn',       controller.warnUser);
-router.post('/users/:id/warn',   controller.warnUser);
-router.put('/users/:id/warn',    controller.warnUser);
-router.post('/users/revoke-sanctions',     controller.revokeSanctions);
-router.post('/users/:id/revoke-sanctions', controller.revokeSanctions);
-router.put('/users/:id/revoke-sanctions',  controller.revokeSanctions);
-router.post('/users/block',      controller.blockUser);
-router.post('/users/:id/block',  controller.blockUser);
-router.put('/users/:id/block',   controller.blockUser);
-router.post('/users/unblock',    controller.unblockUser);
-router.post('/users/:id/unblock',controller.unblockUser);
-router.put('/users/:id/unblock', controller.unblockUser);
-router.get('/users/blocked',     controller.getBlockedUsers);
-router.delete('/users/:userId',  controller.deleteUser);
-router.delete('/users/:id',      controller.deleteUser);
+router.get('/users',                        requirePermission('users'), controller.getUsers);
+router.get('/users/blocked',                requirePermission('users'), controller.getBlockedUsers);
+router.get('/users/:id',                    requirePermission('users'), controller.getUserDetail);
+router.post('/users/suspend',               requirePermission('users'), controller.suspendUser);
+router.put('/users/:id/suspend',            requirePermission('users'), controller.suspendUser);
+router.post('/users/warn',                  requirePermission('users'), controller.warnUser);
+router.post('/users/:id/warn',              requirePermission('users'), controller.warnUser);
+router.put('/users/:id/warn',               requirePermission('users'), controller.warnUser);
+router.post('/users/revoke-sanctions',      requirePermission('users'), controller.revokeSanctions);
+router.post('/users/:id/revoke-sanctions',  requirePermission('users'), controller.revokeSanctions);
+router.put('/users/:id/revoke-sanctions',   requirePermission('users'), controller.revokeSanctions);
+router.post('/users/block',                 requirePermission('users'), controller.blockUser);
+router.post('/users/:id/block',             requirePermission('users'), controller.blockUser);
+router.put('/users/:id/block',              requirePermission('users'), controller.blockUser);
+router.post('/users/unblock',               requirePermission('users'), controller.unblockUser);
+router.post('/users/:id/unblock',           requirePermission('users'), controller.unblockUser);
+router.put('/users/:id/unblock',            requirePermission('users'), controller.unblockUser);
+router.delete('/users/:userId',             isSuperAdmin, controller.deleteUser);
+router.delete('/users/:id',                 isSuperAdmin, controller.deleteUser);
 
 // ── Ride Management ───────────────────────────────────────────────
-router.get('/rides',             controller.getAllRides);
-router.post('/rides/force-cancel', controller.forceCancelRide);
-router.delete('/rides/:id',      controller.deleteRide);
+router.get('/rides',              requirePermission('rides'), controller.getAllRides);
+router.post('/rides/force-cancel',requirePermission('rides'), controller.forceCancelRide);
+router.delete('/rides/:id',       isSuperAdmin, controller.deleteRide);
 
 // ── Incident Management ───────────────────────────────────────────
-router.get('/incidents',         controller.getAllIncidents);
-router.put('/incidents/:id/status', controller.updateIncidentStatus);
+router.get('/incidents',            requirePermission('reports'), controller.getAllIncidents);
+router.put('/incidents/:id/status', requirePermission('reports'), controller.updateIncidentStatus);
 
-// ── Broadcast Notifications ───────────────────────────────────────
-router.post('/notifications/broadcast', controller.broadcastNotification);
+// ── Broadcast Notifications (Superadmin only) ─────────────────────
+router.post('/notifications/broadcast', isSuperAdmin, controller.broadcastNotification);
 
 // ── Audit Logs ────────────────────────────────────────────────────
-router.get('/audit-logs',        controller.getAuditLogs);
+router.get('/audit-logs', requirePermission('reports'), controller.getAuditLogs);
 
-// ── Settings & Export ─────────────────────────────────────────────
-router.get('/settings',          controller.getAllSettings);
-router.post('/settings',         controller.setSetting);
-router.get('/settings/:key',     controller.getSetting);
-router.get('/export/:type',      controller.exportData);
+// ── Settings & Export (Mutation & Export strictly Superadmin only) ──
+router.get('/settings',      requirePermission('settings'), controller.getAllSettings);
+router.post('/settings',     isSuperAdmin, controller.setSetting);
+router.get('/settings/:key', requirePermission('settings'), controller.getSetting);
+router.get('/export/:type',  isSuperAdmin, controller.exportData);
 
 // ── College Directory Management ──────────────────────────────────
-router.get('/colleges/pending',  controller.getPendingColleges);
-router.post('/colleges/approve', controller.approveCollege);
-router.post('/colleges/add',     controller.addCollege);
-router.delete('/colleges/:id',   controller.deleteCollege);
+router.get('/colleges/pending',  requirePermission('rides', 'verifications'), controller.getPendingColleges);
+router.post('/colleges/approve', requirePermission('rides', 'verifications'), controller.approveCollege);
+router.post('/colleges/add',     requirePermission('rides', 'verifications'), controller.addCollege);
+router.delete('/colleges/:id',   isSuperAdmin, controller.deleteCollege);
 
 module.exports = router;

@@ -2,7 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const auth = require('../middleware/auth');
-const { isAdmin } = require('../admin/admin.middleware');
+const { isAdmin, requirePermission } = require('../admin/admin.middleware');
 const controller = require('./sos.controller');
 
 // Per-user emergency activation limiter: high enough for real emergencies while preventing flood abuse
@@ -33,8 +33,8 @@ router.get('/ride/:rideId/active', auth, controller.getActiveSOSForRide);
 // Public Provider Webhooks (Twilio status callbacks)
 router.post('/webhook/twilio', express.urlencoded({ extended: false }), controller.handleTwilioWebhook);
 
-// Admin routes - strictly requires admin role (must precede /:sosId)
-router.get('/admin/all', auth, isAdmin, controller.getAllSOS);
+// Admin routes - strictly requires admin role & reports permission (must precede /:sosId)
+router.get('/admin/all', auth, isAdmin, requirePermission('reports'), controller.getAllSOS);
 
 // Parameterized SOS incident routes
 router.get('/:sosId/status', auth, controller.getSOSStatus);
