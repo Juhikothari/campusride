@@ -539,8 +539,8 @@ app.get('/api/health/live', (req, res) => {
   });
 });
 
-// Readiness probe: confirms database connection AND production Gmail OAuth2 readiness
-app.get('/api/health/ready', (req, res) => {
+// Readiness probe: confirms database connection AND live Google Workspace Gmail OAuth2 readiness
+app.get('/api/health/ready', async (req, res) => {
   const dbState = mongoose.connection.readyState;
   if (dbState !== 1) {
     return res.status(503).json({
@@ -553,14 +553,15 @@ app.get('/api/health/ready', (req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
     const { getGmailReadinessStatus } = require('./services/email/gmail.service');
-    const gmailStatus = getGmailReadinessStatus(process.env);
+    const gmailStatus = await getGmailReadinessStatus(process.env);
     if (!gmailStatus.ready) {
+      const isMissingConfig = ['GMAIL_CONFIG_INCOMPLETE', 'EMAIL_PROVIDER_INVALID'].includes(gmailStatus.code);
       return res.status(503).json({
         status: 'not_ready',
         database: 'connected',
-        email: 'unconfigured',
+        email: isMissingConfig ? 'unconfigured' : 'unavailable',
         code: gmailStatus.code,
-        error: 'Email OTP delivery is unavailable: Gmail OAuth2 configuration incomplete.',
+        error: gmailStatus.message || 'Email OTP delivery is unavailable: Gmail OAuth2 readiness check failed.',
       });
     }
   }

@@ -13,6 +13,7 @@ if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'campusride_test_jwt_secre
 const { server } = require('../server');
 const connectDB = require('../config/db');
 const User = require('../users/users.model');
+const Admin = require('../admin/admin.model');
 const Ride = require('../rides/rides.model');
 const Booking = require('../bookings/bookings.model');
 const SOS = require('../sos/sos.model');
@@ -469,5 +470,231 @@ test('P0 SOS CONTACT PRIVACY: Ride co-participants cannot read emergencyContacts
     await Booking.deleteOne({ _id: booking._id });
     await Ride.deleteOne({ _id: seekerRide._id });
     await User.deleteOne({ _id: coSeeker._id });
+  }
+});
+
+test('5. SOS Administrator Permission Boundaries: legacy admin, scoped admins, superadmin, owner, provider & accepted seeker', async () => {
+  const ts = Date.now() + 50;
+  const mkSeed = () => crypto.randomBytes(16).toString('hex');
+  const mkToken = (u, seed, role = u.role) => jwt.sign(
+    { userId: u._id, role, sessionSeed: seed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  const cleanupUserIds = [];
+  const cleanupAdminIds = [];
+  let permRide = null;
+  const cleanupBookingIds = [];
+
+  const mockSms = new MockSMSProvider();
+  smsService.setProvider(mockSms);
+
+  try {
+    const createAccount = async ({ name, prefix, role = 'admin', permissions = null, adminRole = 'admin' }) => {
+      const seed = mkSeed();
+      const user = await User.create({
+        name,
+        email: `${prefix}.${ts}@hogo.company`,
+        password: 'hashed_password_placeholder',
+        phone: `98${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+        role,
+        college: 'rns institute of technology (rnsit)',
+        currentSessionSeed: seed,
+        isLoggedIn: true,
+      });
+      cleanupUserIds.push(user._id);
+      if (permissions !== null) {
+        const adm = await Admin.create({
+          userId: user._id,
+          email: user.email,
+          role: adminRole,
+          permissions,
+        });
+        cleanupAdminIds.push(adm._id);
+      }
+      return { user, token: mkToken(user, seed, role) };
+    };
+
+    const [
+      providerAcc,
+      acceptedSeekerAcc,
+      legacyAdminAcc,
+      reportsOnlyAdminAcc,
+      sosViewAdminAcc,
+      sosManageAdminAcc,
+      sosSensitiveAdminAcc,
+      superAdminAcc,
+    ] = await Promise.all([
+      createAccount({ name: 'Ride Provider', prefix: 'sos.prov', role: 'provider' }),
+      createAccount({ name: 'Accepted Seeker Two', prefix: 'sos.seek2', role: 'seeker' }),
+      createAccount({ name: 'Legacy Admin No Record', prefix: 'sos.legacy' }),
+      createAccount({ name: 'Reports Only Admin', prefix: 'sos.rep', permissions: ['reports', 'users'] }),
+      createAccount({ name: 'SOS View Admin', prefix: 'sos.view', permissions: ['sos_view'] }),
+      createAccount({ name: 'SOS Manage Admin', prefix: 'sos.mgr', permissions: ['sos_manage'] }),
+      createAccount({ name: 'SOS Sensitive Admin', prefix: 'sos.sens', permissions: ['sos_sensitive'] }),
+      createAccount({ name: 'SOS Superadmin', prefix: 'sos.super', permissions: ['users'], adminRole: 'superadmin' }),
+    ]);
+
+    permRide = await Ride.create({
+      providerId: providerAcc.user._id,
+      college: 'rns institute of technology (rnsit)',
+      pickup: { address: 'Gate 1', coordinates: [77.52, 12.90] },
+      drop: { address: 'Metro', coordinates: [77.57, 12.95] },
+      date: new Date(),
+      time: '14:00',
+      seatsAvailable: 1,
+      totalSeats: 3,
+      costPerSeat: 30,
+      status: 'in-progress',
+    });
+
+    const [bOwner, bOtherSeeker] = await Promise.all([
+      Booking.create({ rideId: permRide._id, seekerId: user1._id, providerId: providerAcc.user._id, seats: 1, status: 'accepted' }),
+      Booking.create({ rideId: permRide._id, seekerId: acceptedSeekerAcc.user._id, providerId: providerAcc.user._id, seats: 1, status: 'accepted' }),
+    ]);
+    cleanupBookingIds.push(bOwner._id, bOtherSeeker._id);
+
+    // Owner (user1) triggers SOS with sensitive verified contacts
+    const trigRes = await fetch(`${baseUrl}/api/sos/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+      body: JSON.stringify({
+        rideId: String(permRide._id),
+        lat: 12.91,
+        lng: 77.52,
+        type: 'medical',
+        idempotencyKey: `sos-perm-${ts}`,
+      }),
+    });
+    assert.equal(trigRes.status, 201);
+    const trigData = await trigRes.json();
+    const sosId = trigData.sos._id;
+    createdSosIds.push(sosId);
+
+    const assertNoPrivateFields = (jsonObj, label) => {
+      const txt = JSON.stringify(jsonObj);
+      assert.doesNotMatch(txt, /9845011111|9845022222|Mom Primary|Dad Backup|emergencyContacts|notificationsSent|auditLog|idempotencyKey|processedCallbacks/, `${label} must not leak sensitive/raw fields`);
+    };
+    const assertHasSensitiveNoRawDb = (jsonObj, label) => {
+      const txt = JSON.stringify(jsonObj);
+      assert.match(txt, /9845011111/, `${label} should include authorized contact info`);
+      assert.doesNotMatch(txt, /idempotencyKey|processedCallbacks|"__v"/, `${label} must never expose raw MongoDB internal fields`);
+    };
+
+    // 1. Legacy admin (user.role === 'admin' with NO Admin doc) -> denied on all SOS routes
+    for (const ep of [
+      { path: '/api/sos/admin/all', method: 'GET' },
+      { path: `/api/sos/${sosId}`, method: 'GET' },
+      { path: `/api/sos/${sosId}/status`, method: 'GET' },
+      { path: `/api/sos/ride/${permRide._id}/active`, method: 'GET' },
+      { path: `/api/sos/${sosId}/acknowledge`, method: 'POST' },
+      { path: `/api/sos/${sosId}/resolve`, method: 'POST' },
+      { path: `/api/sos/${sosId}/cancel`, method: 'POST' },
+    ]) {
+      const r = await fetch(`${baseUrl}${ep.path}`, {
+        method: ep.method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${legacyAdminAcc.token}` },
+        ...(ep.method === 'POST' ? { body: JSON.stringify({}) } : {}),
+      });
+      assert.equal(r.status, 403, `Legacy admin must be denied on ${ep.method} ${ep.path}`);
+    }
+
+    // 2. Scoped admin without SOS permissions (reports/users only) -> denied everywhere including /admin/all
+    for (const ep of ['/api/sos/admin/all', `/api/sos/${sosId}`, `/api/sos/${sosId}/status`, `/api/sos/ride/${permRide._id}/active`]) {
+      const r = await fetch(`${baseUrl}${ep}`, { headers: { Authorization: `Bearer ${reportsOnlyAdminAcc.token}` } });
+      assert.equal(r.status, 403, `Non-SOS admin must be denied on ${ep}`);
+    }
+    const repAck = await fetch(`${baseUrl}/api/sos/${sosId}/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reportsOnlyAdminAcc.token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(repAck.status, 403);
+
+    // 3. Scoped sos_view admin -> can read summary/status/active WITHOUT private contacts or notifications; blocked from /admin/all & manage actions
+    for (const ep of [`/api/sos/${sosId}`, `/api/sos/${sosId}/status`, `/api/sos/ride/${permRide._id}/active`]) {
+      const r = await fetch(`${baseUrl}${ep}`, { headers: { Authorization: `Bearer ${sosViewAdminAcc.token}` } });
+      assert.equal(r.status, 200, `sos_view admin should read ${ep}`);
+      assertNoPrivateFields(await r.json(), `sos_view ${ep}`);
+    }
+    assert.equal((await fetch(`${baseUrl}/api/sos/admin/all`, { headers: { Authorization: `Bearer ${sosViewAdminAcc.token}` } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/sos/${sosId}/acknowledge`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sosViewAdminAcc.token}` }, body: JSON.stringify({}),
+    })).status, 403);
+
+    // 4. Ride participants: Accepted seeker & Provider receive basic SOS info only, never private contacts/phones
+    for (const [label, acc] of [['acceptedSeeker', acceptedSeekerAcc], ['provider', providerAcc]]) {
+      for (const ep of [`/api/sos/${sosId}`, `/api/sos/${sosId}/status`, `/api/sos/ride/${permRide._id}/active`]) {
+        const r = await fetch(`${baseUrl}${ep}`, { headers: { Authorization: `Bearer ${acc.token}` } });
+        assert.equal(r.status, 200, `${label} should view ${ep}`);
+        assertNoPrivateFields(await r.json(), `${label} ${ep}`);
+      }
+    }
+    // Accepted seeker cannot acknowledge/resolve/cancel another participant's SOS
+    for (const action of ['acknowledge', 'resolve', 'cancel']) {
+      const r = await fetch(`${baseUrl}/api/sos/${sosId}/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${acceptedSeekerAcc.token}` },
+        body: JSON.stringify({}),
+      });
+      assert.equal(r.status, 403, `Accepted non-owner seeker must not ${action}`);
+    }
+
+    // 5. Scoped sos_sensitive admin -> can access /admin/all and view sensitive fields on single SOS, NOT raw MongoDB internals, and cannot manage without sos_manage
+    const allSens = await fetch(`${baseUrl}/api/sos/admin/all`, { headers: { Authorization: `Bearer ${sosSensitiveAdminAcc.token}` } });
+    assert.equal(allSens.status, 200);
+    const allSensJson = await allSens.json();
+    assert.ok(Array.isArray(allSensJson.sosList) && allSensJson.sosList.some(s => String(s._id) === String(sosId)));
+    assertHasSensitiveNoRawDb(allSensJson, 'sos_sensitive /admin/all');
+
+    const getSens = await fetch(`${baseUrl}/api/sos/${sosId}`, { headers: { Authorization: `Bearer ${sosSensitiveAdminAcc.token}` } });
+    assert.equal(getSens.status, 200);
+    assertHasSensitiveNoRawDb(await getSens.json(), 'sos_sensitive /sos/:id');
+
+    const sensAck = await fetch(`${baseUrl}/api/sos/${sosId}/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sosSensitiveAdminAcc.token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(sensAck.status, 403);
+
+    // 6. Scoped sos_manage admin -> can acknowledge without receiving private contact numbers/notificationsSent; blocked from /admin/all
+    assert.equal((await fetch(`${baseUrl}/api/sos/admin/all`, { headers: { Authorization: `Bearer ${sosManageAdminAcc.token}` } })).status, 403);
+    const mgrAck = await fetch(`${baseUrl}/api/sos/${sosId}/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sosManageAdminAcc.token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(mgrAck.status, 200);
+    const mgrAckJson = await mgrAck.json();
+    assert.equal(mgrAckJson.sos.status, 'acknowledged');
+    assertNoPrivateFields(mgrAckJson, 'sos_manage /acknowledge');
+
+    // 7. Superadmin -> authorized on /admin/all and resolveSOS with full sensitive DTOs (never raw DB internals)
+    const superAll = await fetch(`${baseUrl}/api/sos/admin/all`, { headers: { Authorization: `Bearer ${superAdminAcc.token}` } });
+    assert.equal(superAll.status, 200);
+    assertHasSensitiveNoRawDb(await superAll.json(), 'superadmin /admin/all');
+
+    const superResolve = await fetch(`${baseUrl}/api/sos/${sosId}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminAcc.token}` },
+      body: JSON.stringify({ resolutionNotes: 'Resolved by verified superadmin' }),
+    });
+    assert.equal(superResolve.status, 200);
+    const superResolveJson = await superResolve.json();
+    assert.equal(superResolveJson.sos.status, 'resolved');
+    assertHasSensitiveNoRawDb(superResolveJson, 'superadmin /resolve');
+
+    // 8. Owner -> still sees own sensitive contacts cleanly
+    const ownerGet = await fetch(`${baseUrl}/api/sos/${sosId}`, { headers: { Authorization: `Bearer ${token1}` } });
+    assert.equal(ownerGet.status, 200);
+    assertHasSensitiveNoRawDb(await ownerGet.json(), 'owner /sos/:id');
+  } finally {
+    smsService.setProvider(null);
+    if (cleanupBookingIds.length) await Booking.deleteMany({ _id: { $in: cleanupBookingIds } });
+    if (permRide) await Ride.deleteOne({ _id: permRide._id });
+    if (cleanupAdminIds.length) await Admin.deleteMany({ _id: { $in: cleanupAdminIds } });
+    if (cleanupUserIds.length) await User.deleteMany({ _id: { $in: cleanupUserIds } });
   }
 });

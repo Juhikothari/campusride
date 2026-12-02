@@ -7,8 +7,84 @@ const { smsService } = require('../services/sms/sms.service');
 const SOS = require('./sos.model');
 const Ride = require('../rides/rides.model');
 const User = require('../users/users.model');
+const Admin = require('../admin/admin.model');
 const Booking = require('../bookings/bookings.model');
 const OtpChallenge = require('../auth/otp.model');
+
+const SOS_ADMIN_PERMISSIONS = Object.freeze({
+  VIEW: 'sos_view',
+  SENSITIVE: 'sos_sensitive',
+  MANAGE: 'sos_manage',
+});
+
+/**
+ * Verifies administrator status against BOTH User and Admin collections.
+ * Legacy user.role === 'admin' accounts without an explicit Admin record are rejected.
+ */
+async function resolveVerifiedSosAdmin(userId) {
+  if (!userId) {
+    return {
+      user: null,
+      adminRecord: null,
+      isRestricted: false,
+      isVerifiedAdmin: false,
+      isSuperAdmin: false,
+      permissions: [],
+    };
+  }
+
+  const [user, adminRecord] = await Promise.all([
+    User.findById(userId).select('role blocked isBlocked suspended'),
+    Admin.findOne({ userId }).select('role permissions'),
+  ]);
+
+  const isRestricted = Boolean(!user || user.blocked || user.isBlocked || user.suspended);
+  const isVerifiedAdmin = Boolean(
+    !isRestricted &&
+    user &&
+    user.role === 'admin' &&
+    adminRecord &&
+    ['admin', 'superadmin'].includes(adminRecord.role)
+  );
+  const isSuperAdmin = Boolean(isVerifiedAdmin && adminRecord.role === 'superadmin');
+  const permissions = isVerifiedAdmin && Array.isArray(adminRecord.permissions)
+    ? adminRecord.permissions
+    : [];
+
+  return { user, adminRecord, isRestricted, isVerifiedAdmin, isSuperAdmin, permissions };
+}
+
+function hasSosPermission(adminCtx, ...requiredPerms) {
+  if (!adminCtx || !adminCtx.isVerifiedAdmin) return false;
+  if (adminCtx.isSuperAdmin) return true;
+  return requiredPerms.some((perm) => adminCtx.permissions.includes(perm));
+}
+
+function sanitizeEmergencyContactsList(contacts) {
+  if (!Array.isArray(contacts)) return [];
+  return contacts.map((c) => ({
+    name: c.name || 'Emergency Contact',
+    phone: c.phone || '',
+    relation: c.relation || 'Emergency',
+    deliveryStatus: c.deliveryStatus || 'pending',
+    provider: c.provider || null,
+    notifiedAt: c.notifiedAt || null,
+  }));
+}
+
+function sanitizeNotificationsSentList(notifications) {
+  if (!Array.isArray(notifications)) return [];
+  return notifications.map((n) => ({
+    type: n.type || null,
+    recipient: n.recipient || '',
+    status: n.status || 'pending',
+    provider: n.provider || null,
+    attempts: n.attempts || 1,
+    error: n.error || null,
+    notes: n.notes || null,
+    sentAt: n.sentAt || n.createdAt || null,
+  }));
+}
 
 const hashSecret = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 
@@ -122,7 +198,7 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
       if (existingKeySOS) {
         return res.status(200).json({
           message: 'SOS alert already processed for this idempotency key',
-          sos: existingKeySOS,
+          sos: serializeSosForViewer(existingKeySOS, { isOwner: true, canViewSensitive: true }),
           emergencyContactsNotified: existingKeySOS.emergencyContacts.filter(c => c.deliveryStatus === 'delivered').length,
           idempotentReplay: true,
         });
@@ -383,7 +459,7 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
 
     res.status(201).json({
       message: 'SOS activated cleanly',
-      sos,
+      sos: serializeSosForViewer(sos, { isOwner: true, canViewSensitive: true }),
       emergencyContactsNotified: confirmedNotifiedCount,
       smsDelivery: {
         mode: sentOrAcceptedCount > 0 ? 'gateway' : 'client_action_required',
@@ -416,22 +492,33 @@ exports.activateSOS = (req, res) => handleSOSActivation(req, res, { allowNoRide:
 
 /**
  * Explicit allowlist serializer for SOS incident responses.
- * Only the SOS owner and verified administrators may receive emergencyContacts,
- * notificationsSent, triggerer phone numbers, or internal audit trails.
+ * Only the SOS owner and administrators with explicit sos_sensitive (or superadmin)
+ * authorization may receive emergencyContacts, phone numbers, notificationsSent, or audit trails.
+ * Never returns raw Mongoose documents or internal deduplication/webhook keys.
  */
-function serializeSosForViewer(sosDoc, { isOwner = false, isAdmin = false } = {}) {
+function serializeSosForViewer(sosDoc, { isOwner = false, isAdmin = false, canViewSensitive } = {}) {
   if (!sosDoc) return null;
   const obj = typeof sosDoc.toObject === 'function' ? sosDoc.toObject() : sosDoc;
-  const canViewPrivate = Boolean(isOwner || isAdmin);
+  const allowSensitive = typeof canViewSensitive === 'boolean'
+    ? Boolean(isOwner || canViewSensitive)
+    : Boolean(isOwner || isAdmin);
 
   const rawTriggerer = obj.triggeredBy && typeof obj.triggeredBy === 'object' ? obj.triggeredBy : {};
-  const triggererUser = rawTriggerer.userId && typeof rawTriggerer.userId === 'object' ? rawTriggerer.userId : null;
+  const candidateUser = rawTriggerer.userId;
+  const isPopulatedTriggerer = Boolean(
+    candidateUser &&
+    typeof candidateUser === 'object' &&
+    !candidateUser._bsontype &&
+    typeof candidateUser.toHexString !== 'function' &&
+    (candidateUser._id != null || candidateUser.name != null)
+  );
+  const triggererUser = isPopulatedTriggerer ? candidateUser : null;
   const sanitizedTriggeredBy = {
     userId: triggererUser ? {
       _id: triggererUser._id,
       name: triggererUser.name || rawTriggerer.name || 'Commuter',
-      ...(canViewPrivate && triggererUser.phone ? { phone: triggererUser.phone } : {}),
-    } : (rawTriggerer.userId || null),
+      ...(allowSensitive && triggererUser.phone ? { phone: triggererUser.phone } : {}),
+    } : (candidateUser || null),
     role: rawTriggerer.role || null,
     name: rawTriggerer.name || triggererUser?.name || 'Commuter',
   };
@@ -456,21 +543,28 @@ function serializeSosForViewer(sosDoc, { isOwner = false, isAdmin = false } = {}
     updatedAt: obj.updatedAt || null,
   };
 
-  if (!canViewPrivate) {
+  if (!allowSensitive) {
     return baseDto;
   }
 
   return {
     ...baseDto,
-    emergencyContacts: Array.isArray(obj.emergencyContacts) ? obj.emergencyContacts : [],
-    notificationsSent: Array.isArray(obj.notificationsSent) ? obj.notificationsSent : [],
+    emergencyContacts: sanitizeEmergencyContactsList(obj.emergencyContacts),
+    notificationsSent: sanitizeNotificationsSentList(obj.notificationsSent),
     resolutionNotes: obj.resolutionNotes || '',
     cancellationReason: obj.cancellationReason || '',
-    auditLog: Array.isArray(obj.auditLog) ? obj.auditLog : [],
+    auditLog: Array.isArray(obj.auditLog)
+      ? obj.auditLog.map((entry) => ({
+          action: entry.action,
+          performedBy: entry.performedBy || null,
+          timestamp: entry.timestamp || null,
+          notes: entry.notes || '',
+        }))
+      : [],
   };
 }
 
-// Acknowledge SOS (admin or provider only)
+// Acknowledge SOS (verified sos_manage admin or ride provider only)
 exports.acknowledgeSOS = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -483,20 +577,23 @@ exports.acknowledgeSOS = async (req, res) => {
       return res.status(400).json({ message: `Cannot acknowledge SOS: current status is ${sos.status}` });
     }
 
-    const [user, ride] = await Promise.all([
-      User.findById(userId).select('role blocked suspended'),
+    const [adminCtx, ride] = await Promise.all([
+      resolveVerifiedSosAdmin(userId),
       Ride.findById(sos.rideId).select('providerId')
     ]);
 
-    if (!user || user.blocked || user.suspended) {
+    if (adminCtx.isRestricted) {
       return res.status(403).json({ message: 'Account is restricted' });
     }
 
-    const isAdmin = user.role === 'admin';
+    const isManageAdmin = hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.MANAGE);
     const isProvider = ride && ride.providerId.toString() === userId.toString();
 
-    if (!isAdmin && !isProvider) {
-      return res.status(403).json({ message: 'Access denied: Only administrators or the ride provider can acknowledge this alert.' });
+    if (!isManageAdmin && !isProvider) {
+      return res.status(403).json({
+        message: 'Access denied: Only authorized SOS administrators or the ride provider can acknowledge this alert.',
+        code: 'SOS_MANAGE_FORBIDDEN',
+      });
     }
     
     sos.status = 'acknowledged';
@@ -506,7 +603,7 @@ exports.acknowledgeSOS = async (req, res) => {
       action: 'acknowledged',
       performedBy: userId,
       timestamp: new Date(),
-      notes: `SOS acknowledged by ${user.role === 'admin' ? 'Administrator' : 'Provider'}`
+      notes: `SOS acknowledged by ${isManageAdmin ? 'Administrator' : 'Provider'}`
     });
     await sos.save();
     
@@ -521,13 +618,14 @@ exports.acknowledgeSOS = async (req, res) => {
     }
 
     const isOwner = String(sos.triggeredBy?.userId) === String(userId);
-    res.json({ message: 'SOS acknowledged', sos: serializeSosForViewer(sos, { isOwner, isAdmin }) });
+    const canViewSensitive = isOwner || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
+    res.json({ message: 'SOS acknowledged', sos: serializeSosForViewer(sos, { isOwner, canViewSensitive }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Resolve SOS (admin, provider, or caller who triggered)
+// Resolve SOS (verified sos_manage admin, ride provider, or triggerer)
 exports.resolveSOS = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -541,21 +639,24 @@ exports.resolveSOS = async (req, res) => {
       return res.status(400).json({ message: `Cannot resolve SOS: current status is ${sos.status}` });
     }
 
-    const [user, ride] = await Promise.all([
-      User.findById(userId).select('role blocked suspended'),
+    const [adminCtx, ride] = await Promise.all([
+      resolveVerifiedSosAdmin(userId),
       Ride.findById(sos.rideId).select('providerId')
     ]);
 
-    if (!user || user.blocked || user.suspended) {
+    if (adminCtx.isRestricted) {
       return res.status(403).json({ message: 'Account is restricted' });
     }
 
-    const isAdmin = user.role === 'admin';
+    const isManageAdmin = hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.MANAGE);
     const isProvider = ride && ride.providerId.toString() === userId.toString();
     const isTriggerer = sos.triggeredBy?.userId?.toString() === userId.toString();
 
-    if (!isAdmin && !isProvider && !isTriggerer) {
-      return res.status(403).json({ message: 'Access denied: Only authorized administrators, the provider, or the triggerer can resolve this alert.' });
+    if (!isManageAdmin && !isProvider && !isTriggerer) {
+      return res.status(403).json({
+        message: 'Access denied: Only authorized SOS administrators, the provider, or the triggerer can resolve this alert.',
+        code: 'SOS_MANAGE_FORBIDDEN',
+      });
     }
     
     sos.status = isFalseAlarm ? 'false_alarm' : 'resolved';
@@ -579,13 +680,14 @@ exports.resolveSOS = async (req, res) => {
       });
     }
 
-    res.json({ message: 'SOS resolved', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }) });
+    const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
+    res.json({ message: 'SOS resolved', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Cancel SOS (triggerer or admin only)
+// Cancel SOS (triggerer or verified sos_manage admin only)
 exports.cancelSOS = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -599,16 +701,19 @@ exports.cancelSOS = async (req, res) => {
       return res.status(400).json({ message: `Cannot cancel SOS: current status is ${sos.status}` });
     }
 
-    const user = await User.findById(userId).select('role blocked suspended');
-    if (!user || user.blocked || user.suspended) {
+    const adminCtx = await resolveVerifiedSosAdmin(userId);
+    if (adminCtx.isRestricted) {
       return res.status(403).json({ message: 'Account is restricted' });
     }
 
-    const isAdmin = user.role === 'admin';
+    const isManageAdmin = hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.MANAGE);
     const isTriggerer = sos.triggeredBy?.userId?.toString() === userId.toString();
 
-    if (!isAdmin && !isTriggerer) {
-      return res.status(403).json({ message: 'Access denied: Only the user who triggered the SOS or an admin can cancel it.' });
+    if (!isManageAdmin && !isTriggerer) {
+      return res.status(403).json({
+        message: 'Access denied: Only the user who triggered the SOS or an authorized SOS administrator can cancel it.',
+        code: 'SOS_MANAGE_FORBIDDEN',
+      });
     }
 
     sos.status = 'cancelled';
@@ -631,13 +736,14 @@ exports.cancelSOS = async (req, res) => {
       });
     }
 
-    res.json({ message: 'SOS cancelled successfully', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }) });
+    const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
+    res.json({ message: 'SOS cancelled successfully', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Get SOS details (strict IDOR & emergency contact privacy DTO allowlist)
+// Get SOS details (strict IDOR & scoped SOS admin permission enforcement)
 exports.getSOS = async (req, res) => {
   try {
     const { sosId } = req.params;
@@ -649,11 +755,20 @@ exports.getSOS = async (req, res) => {
     
     if (!sos) return res.status(404).json({ message: 'SOS not found' });
     
-    const user = await User.findById(req.user.userId).select('role');
-    const isAdmin = user?.role === 'admin';
+    const adminCtx = await resolveVerifiedSosAdmin(req.user.userId);
+    if (adminCtx.isRestricted) {
+      return res.status(403).json({ message: 'Account is restricted' });
+    }
+
+    const isViewAdmin = hasSosPermission(
+      adminCtx,
+      SOS_ADMIN_PERMISSIONS.VIEW,
+      SOS_ADMIN_PERMISSIONS.SENSITIVE,
+      SOS_ADMIN_PERMISSIONS.MANAGE
+    );
     const isTriggerer = String(sos.triggeredBy?.userId?._id || sos.triggeredBy?.userId) === String(req.user.userId);
     
-    if (!isAdmin && !isTriggerer) {
+    if (!isViewAdmin && !isTriggerer) {
       let isProvider = false;
       let isSeeker = false;
       if (sos.rideId) {
@@ -671,24 +786,34 @@ exports.getSOS = async (req, res) => {
       }
     }
     
-    res.json(serializeSosForViewer(sos, { isOwner: isTriggerer, isAdmin }));
+    const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
+    res.json(serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// GET /api/sos/:sosId/status — Status summary (contacts restricted strictly to owner/admin)
+// GET /api/sos/:sosId/status — Status summary (sensitive contacts strictly owner or sos_sensitive admin)
 exports.getSOSStatus = async (req, res) => {
   try {
     const { sosId } = req.params;
     const sos = await SOS.findById(sosId);
     if (!sos) return res.status(404).json({ message: 'SOS not found' });
 
-    const user = await User.findById(req.user.userId).select('role');
-    const isAdmin = user?.role === 'admin';
+    const adminCtx = await resolveVerifiedSosAdmin(req.user.userId);
+    if (adminCtx.isRestricted) {
+      return res.status(403).json({ message: 'Account is restricted' });
+    }
+
+    const isViewAdmin = hasSosPermission(
+      adminCtx,
+      SOS_ADMIN_PERMISSIONS.VIEW,
+      SOS_ADMIN_PERMISSIONS.SENSITIVE,
+      SOS_ADMIN_PERMISSIONS.MANAGE
+    );
     const isTriggerer = String(sos.triggeredBy?.userId) === String(req.user.userId);
 
-    if (!isAdmin && !isTriggerer) {
+    if (!isViewAdmin && !isTriggerer) {
       let isParticipant = false;
       if (sos.rideId) {
         const ride = await Ride.findById(sos.rideId).select('providerId');
@@ -711,9 +836,10 @@ exports.getSOSStatus = async (req, res) => {
       lastLocationSmsAt: sos.lastLocationSmsAt || null,
     };
 
-    if (isAdmin || isTriggerer) {
-      baseStatus.emergencyContactsStatus = sos.emergencyContacts;
-      baseStatus.notificationsSent = sos.notificationsSent;
+    const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
+    if (canViewSensitive) {
+      baseStatus.emergencyContactsStatus = sanitizeEmergencyContactsList(sos.emergencyContacts);
+      baseStatus.notificationsSent = sanitizeNotificationsSentList(sos.notificationsSent);
     }
 
     res.json(baseStatus);
@@ -830,16 +956,25 @@ exports.updateSOSLocation = async (req, res) => {
   }
 };
 
-// Get active SOS for a ride (participants or admin only)
+// Get active SOS for a ride (participants or verified SOS admin only)
 exports.getActiveSOSForRide = async (req, res) => {
   try {
     const { rideId } = req.params;
     const userId = req.user.userId;
 
-    const user = await User.findById(userId).select('role');
-    const isAdmin = user?.role === 'admin';
+    const adminCtx = await resolveVerifiedSosAdmin(userId);
+    if (adminCtx.isRestricted) {
+      return res.status(403).json({ message: 'Account is restricted' });
+    }
 
-    if (!isAdmin) {
+    const isViewAdmin = hasSosPermission(
+      adminCtx,
+      SOS_ADMIN_PERMISSIONS.VIEW,
+      SOS_ADMIN_PERMISSIONS.SENSITIVE,
+      SOS_ADMIN_PERMISSIONS.MANAGE
+    );
+
+    if (!isViewAdmin) {
       const ride = await Ride.findById(rideId).select('providerId');
       const isProvider = ride && ride.providerId.toString() === userId.toString();
       const isSeeker = await Booking.exists({
@@ -861,36 +996,48 @@ exports.getActiveSOSForRide = async (req, res) => {
     const isOwner = sos
       ? String(sos.triggeredBy?.userId?._id || sos.triggeredBy?.userId) === String(userId)
       : false;
+    const canViewSensitive = isOwner || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
     res.json({
       hasActiveSOS: !!sos,
-      sos: sos ? serializeSosForViewer(sos, { isOwner, isAdmin }) : null,
+      sos: sos ? serializeSosForViewer(sos, { isOwner, canViewSensitive }) : null,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-// Get all SOS alerts (admin only)
+// Get all SOS alerts (strictly verified sos_sensitive / superadmin only; returns sanitized DTOs)
 exports.getAllSOS = async (req, res) => {
   try {
-    const { status, page = 1, limit = 20 } = req.query;
+    const adminCtx = await resolveVerifiedSosAdmin(req.user.userId);
+    if (!hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE)) {
+      return res.status(403).json({
+        message: 'Access denied: Sensitive SOS permission (sos_sensitive) is required.',
+        code: 'SOS_SENSITIVE_FORBIDDEN',
+      });
+    }
+
+    const { status } = req.query;
+    const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     
     const query = {};
-    if (status) query.status = status;
+    if (status) query.status = String(status);
     
-    const sosList = await SOS.find(query)
+    const rawList = await SOS.find(query)
       .populate('triggeredBy.userId', 'name phone')
-      .populate('rideId', 'pickup drop date')
+      .populate('rideId', '_id pickup drop date status providerId')
       .sort({ createdAt: -1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
+      .limit(limitNum)
+      .skip((pageNum - 1) * limitNum);
     
     const count = await SOS.countDocuments(query);
+    const sosList = rawList.map((doc) => serializeSosForViewer(doc, { isOwner: false, canViewSensitive: true }));
     
     res.json({
       sosList,
-      totalPages: Math.ceil(count / limit),
-      currentPage: page,
+      totalPages: Math.ceil(count / limitNum),
+      currentPage: pageNum,
       total: count
     });
   } catch (error) {

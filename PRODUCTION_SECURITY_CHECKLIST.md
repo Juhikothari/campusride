@@ -2,7 +2,7 @@
 
 **Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 159/159 Automated Backend Checks Passing)  
+**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 161/161 Automated Backend Checks Passing)  
 
 ---
 
@@ -60,7 +60,8 @@
 - [x] MongoDB URI format validated regex (`^mongodb(\+srv)?:\/\/`).
 - [x] Production connection pooling enabled (`maxPoolSize: 50`, `minPoolSize: 5`).
 - [x] Database connection awaited before server begins listening.
-- [x] Liveness probe (`/api/health/live`) and readiness probe (`/api/health/ready`) implemented (readiness returns HTTP `503` in `NODE_ENV=production` if Gmail OAuth2 config is missing/invalid).
+- [x] Liveness probe (`/api/health/live`) and Render-configured readiness probe (`render.yaml` `healthCheckPath: /api/health/ready`) implemented (readiness verifies MongoDB AND cached live Gmail OAuth2 refresh in `NODE_ENV=production`, returning HTTP `503` on missing config, revoked tokens, or timeout while keeping `/api/health/live` independent).
+- [x] SOS administrator endpoints enforce verified `Admin` database records and explicit `sos_view` / `sos_sensitive` / `sos_manage` permissions, blocking legacy unrecorded admins and returning allowlisted DTOs without raw MongoDB internals.
 - [x] Insecure plaintext token fallback to `AsyncStorage` removed from mobile app.
 - [x] Query-string tokens/secrets redacted across 404 responses, error handlers, and logs (`backend/utils/sanitize.js`).
 - [x] CI/CD workflows enforce failure checks (no `|| true`, `if-no-files-found: error`).

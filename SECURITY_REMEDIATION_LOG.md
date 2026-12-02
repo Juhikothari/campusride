@@ -2,7 +2,7 @@
 
 **Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (159/159 Automated Backend Tests Passing: 78 Security + 9 Registration/Gmail OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps)  
+**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (161/161 Automated Backend Tests Passing: 78 Security + 10 Registration/Gmail OTP + 5 SOS System + 60 Chatbot + 8 Ola Maps)  
 
 ---
 
@@ -290,4 +290,16 @@
   - Replaced read-then-write OTP cooldown checking with an atomic MongoDB aggregation-pipeline `findOneAndUpdate(..., { upsert: true, returnDocument: 'after' })` reservation (`reserveEmailOtpSlot`) backed by the unique `key` index so concurrent bursts cannot bypass the 60s resend cooldown or 15-minute limit; added `otpAuthLimiter` on OTP routes and scoped `/api/auth/register` `authLimiter` strictly to `req.path === '/'` so OTP endpoints are never double-counted.
   - Added regression tests 16 (`role=admin`/invalid role rejection), 17 (production `/api/health/ready` Gmail check + `/api/health/live`), and 18 (5-way concurrent burst cooldown race) in `backend/tests/registrationOtp.test.js`; also synchronized the shared `PRERIDE_CHECKLIST_ITEMS` to 3 items in `ExtraScreens.jsx`.
 - **Status:** **VERIFIED** via `npm test` (`159 / 159` passing in `9,556.70 ms`: `78` Security + `9` Registration/Gmail OTP + `4` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed).
+
+---
+
+### [2026-12-03] REM-27: Version 17 Final Pre-Launch Patch — Scoped SOS Admin Permissions, Render Readiness Path & Live Gmail OAuth Readiness
+- **Affected Components:** `backend/sos/sos.controller.js`, `backend/sos/sos.routes.js`, `backend/admin/admin.model.js`, `backend/services/email/gmail.service.js`, `backend/server.js`, `render.yaml`, `backend/tests/sosSystem.test.js`, `backend/tests/registrationOtp.test.js`
+- **Actions Taken:**
+  - Replaced direct `user.role === 'admin'` checks across `getSOS`, `getSOSStatus`, `acknowledgeSOS`, `resolveSOS`, `cancelSOS`, `getActiveSOSForRide`, and `getAllSOS` with verified `resolveVerifiedSosAdmin()` (`User.role === 'admin'` + explicit `Admin` collection record) and scoped permission enforcement (`sos_view`, `sos_sensitive`, `sos_manage`) added to `backend/admin/admin.model.js` and `backend/sos/sos.routes.js` (`GET /api/sos/admin/all` now requires `sos_sensitive`).
+  - Ensured legacy `user.role === 'admin'` accounts without an explicit `Admin` record are denied SOS admin operations, restricted `emergencyContacts` / phones / `notificationsSent` strictly to SOS owners, `sos_sensitive` admins, or superadmins, and serialized all SOS outputs (including `activateSOS`, `triggerSOS`, idempotent replays, and `getAllSOS`) via allowlisted `serializeSosForViewer()` DTOs without raw MongoDB internals.
+  - Updated `render.yaml` `healthCheckPath` from `/api/health` to `/api/health/ready`.
+  - Upgraded `backend/services/email/gmail.service.js` (`verifyGmailOAuthReadiness` / `getGmailReadinessStatus`) and `GET /api/health/ready` in `backend/server.js` to verify live Google OAuth token refresh (without sending OTP emails), cache healthy verifications for 5 minutes (shared token cache), enforce a `5000ms` readiness timeout, handle `invalid_grant` / revoked tokens safely with HTTP `503` in production, recover cleanly when credentials/network recover, keep `/api/health/live` independent, and redact all credentials/tokens.
+  - Added regression tests covering legacy admins, scoped SOS admins, superadmins, owners, providers, and accepted seekers (`sosSystem.test.js` Test 5) plus missing config, valid mocked OAuth refresh & caching, `invalid_grant` revocation, strict timeout, and readiness recovery (`registrationOtp.test.js` Tests 17 & 19).
+- **Status:** **VERIFIED** via `npm test` (`161 / 161` passing in `10,465.00 ms`: `78` Security + `10` Registration/Gmail OTP + `5` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed). Note: live Google Workspace Gmail & Twilio SMS delivery remain subject to live production credentials on Render.
 

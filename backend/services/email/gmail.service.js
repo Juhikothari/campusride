@@ -3,6 +3,7 @@
 // Scope used: https://www.googleapis.com/auth/gmail.send (least-privilege Gmail send scope).
 
 const https = require('https');
+const crypto = require('crypto');
 
 const GOOGLE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
@@ -12,13 +13,19 @@ const GMAIL_SEND_PATH = '/gmail/v1/users/me/messages/send';
 const GMAIL_PROFILE_PATH = '/gmail/v1/users/me/profile';
 
 const OAUTH_TIMEOUT_MS = 10000;
+const OAUTH_READINESS_TIMEOUT_MS = 5000;
+const READINESS_CACHE_TTL_MS = 5 * 60 * 1000;
 const GMAIL_API_TIMEOUT_MS = 15000;
 
 let cachedAccessToken = null;
 let cachedAccessTokenExpiryMs = 0;
+let cachedReadinessVerifiedAtMs = 0;
+let cachedReadinessConfigHash = null;
+let inflightReadinessPromise = null;
 
 let testEmailSender = null;
 let testHttpsRequester = null;
+let testHooksArmedInTestEnv = false;
 
 function setEmailSenderForTesting(fn) {
   if (process.env.NODE_ENV === 'test') {
@@ -29,6 +36,7 @@ function setEmailSenderForTesting(fn) {
 function setHttpRequesterForTesting(fn) {
   if (process.env.NODE_ENV === 'test') {
     testHttpsRequester = typeof fn === 'function' ? fn : null;
+    testHooksArmedInTestEnv = typeof fn === 'function';
   }
 }
 
@@ -36,6 +44,9 @@ function clearTokenCacheForTesting() {
   if (process.env.NODE_ENV === 'test') {
     cachedAccessToken = null;
     cachedAccessTokenExpiryMs = 0;
+    cachedReadinessVerifiedAtMs = 0;
+    cachedReadinessConfigHash = null;
+    inflightReadinessPromise = null;
   }
 }
 
@@ -104,15 +115,40 @@ function validateGmailConfig(env = process.env) {
   };
 }
 
+function computeGmailConfigFingerprint(config) {
+  return crypto
+    .createHash('sha256')
+    .update(`${config.googleEmail}|${config.clientId}|${config.clientSecret}|${config.refreshToken}`)
+    .digest('hex');
+}
+
+function raceWithTimeout(promise, timeoutMs, errorCode = 'GMAIL_OAUTH_TIMEOUT') {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      const err = new Error(`Google OAuth2 request timed out after ${timeoutMs}ms`);
+      err.code = errorCode;
+      err.retryable = true;
+      reject(err);
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId) clearTimeout(timerId);
+  });
+}
+
 /**
- * Non-throwing readiness inspector for health probes.
- * Never exposes credential values, secrets, or email addresses.
+ * Verifies Google Workspace Gmail OAuth2 configuration AND live OAuth token refresh.
+ * Caches successful readiness verifications to avoid hammering oauth2.googleapis.com
+ * on every health check request. Never sends emails/OTPs and never exposes secrets or tokens.
  */
-function getGmailReadinessStatus(env = process.env) {
+async function verifyGmailOAuthReadiness(env = process.env, { force = false, timeoutMs } = {}) {
+  let config;
   try {
-    validateGmailConfig(env);
-    return { ready: true, provider: 'gmail', scope: GOOGLE_OAUTH_SCOPE };
+    config = validateGmailConfig(env);
   } catch (err) {
+    cachedReadinessVerifiedAtMs = 0;
+    cachedReadinessConfigHash = null;
     return {
       ready: false,
       provider: String(env.EMAIL_PROVIDER || '').trim().toLowerCase() || 'unconfigured',
@@ -120,10 +156,81 @@ function getGmailReadinessStatus(env = process.env) {
       message: sanitizeEmailError(err.message),
     };
   }
+
+  const configHash = computeGmailConfigFingerprint(config);
+  const now = Date.now();
+  const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? Number(timeoutMs)
+    : (Number(env.GMAIL_READINESS_TIMEOUT_MS) > 0 ? Number(env.GMAIL_READINESS_TIMEOUT_MS) : OAUTH_READINESS_TIMEOUT_MS);
+
+  if (
+    !force &&
+    cachedReadinessConfigHash === configHash &&
+    cachedReadinessVerifiedAtMs > 0 &&
+    (now - cachedReadinessVerifiedAtMs) < READINESS_CACHE_TTL_MS &&
+    cachedAccessToken &&
+    (cachedAccessTokenExpiryMs - 60000) > now
+  ) {
+    return {
+      ready: true,
+      provider: 'gmail',
+      scope: GOOGLE_OAUTH_SCOPE,
+      cached: true,
+      verifiedAt: new Date(cachedReadinessVerifiedAtMs).toISOString(),
+    };
+  }
+
+  if (inflightReadinessPromise && !force) {
+    return inflightReadinessPromise;
+  }
+
+  const runCheck = async () => {
+    try {
+      await raceWithTimeout(
+        fetchGoogleAccessToken(config, cachedReadinessConfigHash !== configHash, effectiveTimeoutMs),
+        effectiveTimeoutMs,
+        'GMAIL_OAUTH_TIMEOUT'
+      );
+      cachedReadinessConfigHash = configHash;
+      cachedReadinessVerifiedAtMs = Date.now();
+      return {
+        ready: true,
+        provider: 'gmail',
+        scope: GOOGLE_OAUTH_SCOPE,
+        cached: false,
+        verifiedAt: new Date(cachedReadinessVerifiedAtMs).toISOString(),
+      };
+    } catch (err) {
+      cachedReadinessVerifiedAtMs = 0;
+      cachedReadinessConfigHash = null;
+      const msg = sanitizeEmailError(err?.message || 'Gmail OAuth2 verification failed');
+      const isTimeout = err?.code === 'GMAIL_OAUTH_TIMEOUT' || /timed out/i.test(msg);
+      return {
+        ready: false,
+        provider: 'gmail',
+        code: isTimeout ? 'GMAIL_OAUTH_TIMEOUT' : (err?.code || 'GMAIL_TOKEN_REFRESH_FAILED'),
+        message: msg,
+      };
+    } finally {
+      if (inflightReadinessPromise === activeCheck) {
+        inflightReadinessPromise = null;
+      }
+    }
+  };
+
+  const activeCheck = runCheck();
+  if (!force) {
+    inflightReadinessPromise = activeCheck;
+  }
+  return activeCheck;
+}
+
+async function getGmailReadinessStatus(env = process.env, options = {}) {
+  return verifyGmailOAuthReadiness(env, options);
 }
 
 function httpsJsonRequest({ hostname, path, method = 'GET', headers = {}, body = null, timeoutMs = 15000 }) {
-  if (process.env.NODE_ENV === 'test' && typeof testHttpsRequester === 'function') {
+  if ((process.env.NODE_ENV === 'test' || testHooksArmedInTestEnv) && typeof testHttpsRequester === 'function') {
     return testHttpsRequester({ hostname, path, method, headers, body, timeoutMs });
   }
 
@@ -162,7 +269,9 @@ function httpsJsonRequest({ hostname, path, method = 'GET', headers = {}, body =
     });
 
     req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error(`Google request timed out after ${timeoutMs}ms`));
+      const timeoutErr = new Error(`Google request timed out after ${timeoutMs}ms`);
+      timeoutErr.code = 'GMAIL_OAUTH_TIMEOUT';
+      req.destroy(timeoutErr);
     });
 
     if (bodyBuf) req.write(bodyBuf);
@@ -170,9 +279,15 @@ function httpsJsonRequest({ hostname, path, method = 'GET', headers = {}, body =
   });
 }
 
-async function fetchGoogleAccessToken(config, forceRefresh = false) {
+async function fetchGoogleAccessToken(config, forceRefresh = false, timeoutMs = OAUTH_TIMEOUT_MS) {
   const now = Date.now();
-  if (!forceRefresh && cachedAccessToken && cachedAccessTokenExpiryMs - 60000 > now) {
+  const configHash = computeGmailConfigFingerprint(config);
+  if (
+    !forceRefresh &&
+    cachedAccessToken &&
+    cachedAccessTokenExpiryMs - 60000 > now &&
+    (!cachedReadinessConfigHash || cachedReadinessConfigHash === configHash)
+  ) {
     return cachedAccessToken;
   }
 
@@ -192,12 +307,14 @@ async function fetchGoogleAccessToken(config, forceRefresh = false) {
       'Accept': 'application/json',
     },
     body: formBody,
-    timeoutMs: OAUTH_TIMEOUT_MS,
+    timeoutMs,
   });
 
   if (tokenResp.statusCode < 200 || tokenResp.statusCode >= 300 || !tokenResp.data?.access_token) {
     cachedAccessToken = null;
     cachedAccessTokenExpiryMs = 0;
+    cachedReadinessVerifiedAtMs = 0;
+    cachedReadinessConfigHash = null;
 
     const oauthErr = String(tokenResp.data?.error || '').toLowerCase();
     const isRevoked = oauthErr === 'invalid_grant' || oauthErr === 'invalid_client';
@@ -370,7 +487,10 @@ async function sendEmailViaGmail({ to, toName, subject, html, replyTo, fromName 
 
 module.exports = {
   GOOGLE_OAUTH_SCOPE,
+  OAUTH_READINESS_TIMEOUT_MS,
+  READINESS_CACHE_TTL_MS,
   validateGmailConfig,
+  verifyGmailOAuthReadiness,
   getGmailReadinessStatus,
   fetchGoogleAccessToken,
   sendEmailViaGmail,

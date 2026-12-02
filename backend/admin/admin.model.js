@@ -15,7 +15,7 @@ const adminSchema = new mongoose.Schema({
   },
   permissions: [{
     type: String,
-    enum: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings']
+    enum: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings', 'sos_view', 'sos_sensitive', 'sos_manage']
   }],
   lastLogin: { type: Date },
   createdAt: { type: Date, default: Date.now }

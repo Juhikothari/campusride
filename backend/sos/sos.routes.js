@@ -33,8 +33,8 @@ router.get('/ride/:rideId/active', auth, controller.getActiveSOSForRide);
 // Public Provider Webhooks (Twilio status callbacks)
 router.post('/webhook/twilio', express.urlencoded({ extended: false }), controller.handleTwilioWebhook);
 
-// Admin routes - strictly requires admin role & reports permission (must precede /:sosId)
-router.get('/admin/all', auth, isAdmin, requirePermission('reports'), controller.getAllSOS);
+// Admin routes - strictly requires verified Admin record & sos_sensitive permission (must precede /:sosId)
+router.get('/admin/all', auth, isAdmin, requirePermission('sos_sensitive'), controller.getAllSOS);
 
 // Parameterized SOS incident routes
 router.get('/:sosId/status', auth, controller.getSOSStatus);

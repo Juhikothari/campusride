@@ -747,7 +747,7 @@ test('16. Rejects role=admin/invalid role bypass on registration email OTP while
   }
 });
 
-test('17. Production readiness (/api/health/ready) requires Gmail OAuth2 configuration while preserving liveness (/api/health/live)', async () => {
+test('17. Production readiness (/api/health/ready) requires Gmail OAuth2 verification while preserving liveness (/api/health/live)', async () => {
   const prevEnv = {
     NODE_ENV: process.env.NODE_ENV,
     EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
@@ -755,9 +755,28 @@ test('17. Production readiness (/api/health/ready) requires Gmail OAuth2 configu
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN,
+    GMAIL_READINESS_TIMEOUT_MS: process.env.GMAIL_READINESS_TIMEOUT_MS,
   };
 
+  let oauthRefreshCalls = 0;
+  let mailSendCalls = 0;
+
   try {
+    gmailService.clearTokenCacheForTesting();
+    gmailService.setHttpRequesterForTesting(async ({ hostname, path }) => {
+      if (hostname === 'oauth2.googleapis.com' && path === '/token') {
+        oauthRefreshCalls++;
+        return {
+          statusCode: 200,
+          data: { access_token: 'ya29.prodReadyAccessTokenDoNotLeak', expires_in: 3600 },
+        };
+      }
+      if (hostname === 'gmail.googleapis.com') {
+        mailSendCalls++;
+      }
+      throw new Error(`Unexpected external request: ${hostname}${path}`);
+    });
+
     process.env.NODE_ENV = 'production';
     delete process.env.EMAIL_PROVIDER;
     delete process.env.GOOGLE_EMAIL;
@@ -776,25 +795,132 @@ test('17. Production readiness (/api/health/ready) requires Gmail OAuth2 configu
     const notReadyBody = await notReadyRes.json();
     assert.equal(notReadyBody.status, 'not_ready');
     assert.equal(notReadyBody.email, 'unconfigured');
+    assert.equal(oauthRefreshCalls, 0);
 
     // Partial Gmail config still returns 503
     process.env.EMAIL_PROVIDER = 'gmail';
     process.env.GOOGLE_EMAIL = 'admin@hogo.company';
     const partialRes = await fetch(`${baseUrl}/api/health/ready`);
     assert.equal(partialRes.status, 503);
+    assert.equal(oauthRefreshCalls, 0);
 
-    // Full Gmail OAuth2 config passes readiness 200 without leaking credentials
+    // Full Gmail OAuth2 config performs safe OAuth refresh once and caches result without exposing secrets or sending emails
     process.env.GOOGLE_CLIENT_ID = 'prod-client-id';
     process.env.GOOGLE_CLIENT_SECRET = 'GOCSPX-prodSecretDoNotLeak';
     process.env.GOOGLE_REFRESH_TOKEN = '1//prodRefreshTokenDoNotLeak';
-    const readyRes = await fetch(`${baseUrl}/api/health/ready`);
-    assert.equal(readyRes.status, 200);
-    const readyText = await readyRes.text();
-    assert.doesNotMatch(readyText, /prodSecretDoNotLeak|prodRefreshTokenDoNotLeak|admin@hogo\.company/);
+    const readyRes1 = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(readyRes1.status, 200);
+    const readyText = await readyRes1.text();
+    assert.doesNotMatch(readyText, /prodSecretDoNotLeak|prodRefreshTokenDoNotLeak|prodReadyAccessTokenDoNotLeak|admin@hogo\.company/);
     const readyJson = JSON.parse(readyText);
     assert.equal(readyJson.status, 'ready');
     assert.equal(readyJson.email, 'gmail');
+    assert.equal(oauthRefreshCalls, 1);
+
+    // Second health probe reuses cached readiness result (does NOT refresh Google OAuth on every poll)
+    const readyRes2 = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(readyRes2.status, 200);
+    assert.equal(oauthRefreshCalls, 1);
+    assert.equal(mailSendCalls, 0, 'Health probe must NEVER send any email or OTP');
   } finally {
+    process.env.NODE_ENV = 'test';
+    gmailService.setHttpRequesterForTesting(null);
+    gmailService.clearTokenCacheForTesting();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('19. Gmail OAuth readiness handles revoked token (invalid_grant), strict timeouts, caching, and readiness recovery', async () => {
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+    GOOGLE_EMAIL: process.env.GOOGLE_EMAIL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN,
+    GMAIL_READINESS_TIMEOUT_MS: process.env.GMAIL_READINESS_TIMEOUT_MS,
+  };
+
+  let mode = 'revoked';
+  let refreshAttempts = 0;
+
+  try {
+    gmailService.clearTokenCacheForTesting();
+    gmailService.setHttpRequesterForTesting(async ({ hostname, path }) => {
+      assert.equal(hostname, 'oauth2.googleapis.com');
+      assert.equal(path, '/token');
+      refreshAttempts++;
+
+      if (mode === 'revoked') {
+        return {
+          statusCode: 400,
+          data: { error: 'invalid_grant', error_description: 'Token has been expired or revoked. GOCSPX-secretShouldRedact' },
+        };
+      }
+      if (mode === 'hang') {
+        return await new Promise(() => {}); // Simulate network hang resolved by strict readiness timeout
+      }
+      return {
+        statusCode: 200,
+        data: { access_token: 'ya29.recoveredAccessTokenXYZ', expires_in: 3600 },
+      };
+    });
+
+    process.env.NODE_ENV = 'production';
+    process.env.EMAIL_PROVIDER = 'gmail';
+    process.env.GOOGLE_EMAIL = 'admin@hogo.company';
+    process.env.GOOGLE_CLIENT_ID = 'recovery-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'GOCSPX-recoverySecretXYZ';
+    process.env.GOOGLE_REFRESH_TOKEN = '1//recoveryRefreshXYZ';
+    process.env.GMAIL_READINESS_TIMEOUT_MS = '120';
+
+    // 1. Revoked refresh token -> 503 unavailable, liveness stays 200, zero leaked secrets
+    const revRes = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(revRes.status, 503);
+    const revText = await revRes.text();
+    assert.doesNotMatch(revText, /recoverySecretXYZ|recoveryRefreshXYZ|ya29\.|secretShouldRedact/);
+    const revJson = JSON.parse(revText);
+    assert.equal(revJson.status, 'not_ready');
+    assert.equal(revJson.email, 'unavailable');
+    assert.equal(revJson.code, 'GMAIL_TOKEN_REVOKED');
+
+    const liveWhileRevoked = await fetch(`${baseUrl}/api/health/live`);
+    assert.equal(liveWhileRevoked.status, 200);
+
+    // 2. OAuth timeout -> 503 quickly within strict timeout, liveness stays 200
+    mode = 'hang';
+    const startMs = Date.now();
+    const toRes = await fetch(`${baseUrl}/api/health/ready`);
+    const elapsedMs = Date.now() - startMs;
+    assert.equal(toRes.status, 503);
+    assert.ok(elapsedMs < 2000, `Strict timeout must abort promptly; took ${elapsedMs}ms`);
+    const toJson = await toRes.json();
+    assert.equal(toJson.code, 'GMAIL_OAUTH_TIMEOUT');
+
+    const liveWhileTimeout = await fetch(`${baseUrl}/api/health/live`);
+    assert.equal(liveWhileTimeout.status, 200);
+
+    // 3. Recovery -> once OAuth recovers, readiness flips back to 200 and caches without leaking token
+    mode = 'healthy';
+    const recRes1 = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(recRes1.status, 200);
+    const recText = await recRes1.text();
+    assert.doesNotMatch(recText, /recoveredAccessTokenXYZ|recoverySecretXYZ|recoveryRefreshXYZ/);
+    const recJson = JSON.parse(recText);
+    assert.equal(recJson.status, 'ready');
+    assert.equal(recJson.email, 'gmail');
+
+    const attemptsBeforeCachedPoll = refreshAttempts;
+    const recRes2 = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(recRes2.status, 200);
+    assert.equal(refreshAttempts, attemptsBeforeCachedPoll, 'Healthy readiness check must remain cached across subsequent health polls');
+  } finally {
+    process.env.NODE_ENV = 'test';
+    gmailService.setHttpRequesterForTesting(null);
+    gmailService.clearTokenCacheForTesting();
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
