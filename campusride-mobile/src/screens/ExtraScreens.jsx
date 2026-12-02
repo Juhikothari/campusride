@@ -58,9 +58,9 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
-        <View style={{ width: '100%', maxWidth: 360, backgroundColor: isDark ? '#101520' : '#ffffff', borderRadius: radius.xl, borderWidth: 1, borderColor: isDark ? '#1e2430' : '#e2e8f0', padding: 24, alignItems: 'center' }}>
+        <View style={{ width: '100%', maxWidth: 360, backgroundColor: isDark ? '#12345A' : '#ffffff', borderRadius: radius.xl, borderWidth: 1, borderColor: isDark ? '#214E7A' : '#e2e8f0', padding: 24, alignItems: 'center' }}>
           <Text style={{ fontSize: 36, marginBottom: 8 }}>⭐</Text>
-          <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>
+          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>
             Rate Your {targetRole === 'driver' ? 'Rider' : 'Buddy'}
           </Text>
           <Text style={{ color: isDark ? colors.text2 : '#64748b', fontSize: 13, textAlign: 'center', marginBottom: 16 }}>
@@ -81,11 +81,11 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
           <TextInput
             style={{
               width: '100%',
-              backgroundColor: isDark ? '#161c2a' : '#f1f5f9',
+              backgroundColor: isDark ? '#173F6B' : '#f1f5f9',
               borderWidth: 1,
               borderColor: isDark ? '#26344d' : '#cbd5e1',
               borderRadius: radius.md,
-              color: isDark ? '#ffffff' : '#0f172a',
+              color: isDark ? '#ffffff' : '#12345A',
               paddingHorizontal: 14,
               paddingVertical: 10,
               fontSize: 13,
@@ -172,18 +172,18 @@ export function RatingsScreen({ navigation }) {
     : '—';
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginBottom: 16 }}>
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14 }}>← Back</Text>
         </TouchableOpacity>
-        <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 22, fontWeight: '800', marginBottom: spacing.md }}>⭐ Ratings</Text>
+        <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 22, fontWeight: '800', marginBottom: spacing.md }}>⭐ Ratings</Text>
 
         {/* Summary or Lock Card */}
         {ratings.length < 10 ? (
           <View style={[styles.summaryCard, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
             <Text style={{ fontSize: 32, marginBottom: 6 }}>🔒</Text>
-            <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>
+            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 4 }}>
               Rating Locked ({ratings.length}/10 Rides)
             </Text>
             <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, textAlign: 'center', lineHeight: 18, maxWidth: 280 }}>
@@ -403,7 +403,7 @@ export function AdminDashboardScreen({ navigation }) {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
           <View>
             <Text style={{ color: colors.accent, fontSize: 22, fontWeight: '800' }}>🛡️ Admin Portal</Text>
-            <Text style={{ color: colors.text3, fontSize: 12, marginTop: 2 }}>CampusRide Document Verification & Governance</Text>
+            <Text style={{ color: colors.text3, fontSize: 12, marginTop: 2 }}>Hogo Document Verification & Governance</Text>
           </View>
           <TouchableOpacity onPress={loadData} style={{ paddingHorizontal: 12, paddingVertical: 6, backgroundColor: colors.surface2, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border }}>
             <Text style={{ color: colors.text2, fontSize: 12, fontWeight: '700' }}>↻ Refresh</Text>
@@ -1055,7 +1055,7 @@ export function AdminDashboardScreen({ navigation }) {
                 {selectedUserDetail?.phone ? (
                   <TouchableOpacity
                     onPress={() => Linking.openURL(`tel:${selectedUserDetail.phone}`)}
-                    style={{ flex: 1, backgroundColor: 'rgba(45,212,160,0.15)', borderWidth: 1, borderColor: colors.green, paddingVertical: 10, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}
+                    style={{ flex: 1, backgroundColor: 'rgba(0, 168, 150,0.15)', borderWidth: 1, borderColor: colors.green, paddingVertical: 10, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}
                     activeOpacity={0.75}
                   >
                     <Text style={{ fontSize: 14 }}>📞</Text>
@@ -1092,7 +1092,7 @@ export function AdminDashboardScreen({ navigation }) {
                     );
                   }}
                   disabled={acting[selectedUserDetail?._id]}
-                  style={{ flex: 1, backgroundColor: (selectedUserDetail?.isBlocked || selectedUserDetail?.blocked) ? 'rgba(45,212,160,0.15)' : 'rgba(255,82,82,0.15)', borderWidth: 1, borderColor: (selectedUserDetail?.isBlocked || selectedUserDetail?.blocked) ? colors.green : colors.red, paddingVertical: 10, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}
+                  style={{ flex: 1, backgroundColor: (selectedUserDetail?.isBlocked || selectedUserDetail?.blocked) ? 'rgba(0, 168, 150,0.15)' : 'rgba(255,82,82,0.15)', borderWidth: 1, borderColor: (selectedUserDetail?.isBlocked || selectedUserDetail?.blocked) ? colors.green : colors.red, paddingVertical: 10, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}
                   activeOpacity={0.75}
                 >
                   <Text style={{ color: (selectedUserDetail?.isBlocked || selectedUserDetail?.blocked) ? colors.green : colors.red, fontSize: 12, fontWeight: '800' }}>
@@ -1333,7 +1333,7 @@ export function ResetPasswordScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <TopHeader title="Reset Password" subtitle="Account Security" showBack={true} showNotification={false} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -1345,35 +1345,35 @@ export function ResetPasswordScreen({ navigation }) {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={true}
         >
-          <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 22, fontWeight: '800', marginBottom: 6, marginTop: 4 }}>🔐 Reset Password</Text>
+          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 22, fontWeight: '800', marginBottom: 6, marginTop: 4 }}>🔐 Reset Password</Text>
           <Alert message={error} />
 
           {step === STEP.EMAIL && (
             <>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: 16 }}>Enter your college email. We'll send an OTP.</Text>
-              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#0f172a', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={email} onChangeText={setEmail} placeholder="you@college.edu" placeholderTextColor={isDark ? colors.text3 : '#64748b'} keyboardType="email-address" autoCapitalize="none" />
+              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#12345A', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={email} onChangeText={setEmail} placeholder="you@college.edu" placeholderTextColor={isDark ? colors.text3 : '#64748b'} keyboardType="email-address" autoCapitalize="none" />
               <Btn label="Send OTP →" onPress={sendOtp} loading={loading} />
             </>
           )}
           {step === STEP.OTP && (
             <>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: 16 }}>Enter the OTP sent to {email}</Text>
-              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#0f172a', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={otp} onChangeText={setOtp} placeholder="6-digit OTP" placeholderTextColor={isDark ? colors.text3 : '#64748b'} keyboardType="number-pad" maxLength={6} />
+              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#12345A', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={otp} onChangeText={setOtp} placeholder="6-digit OTP" placeholderTextColor={isDark ? colors.text3 : '#64748b'} keyboardType="number-pad" maxLength={6} />
               <Btn label="Verify OTP →" onPress={verifyOtp} loading={loading} />
             </>
           )}
           {step === STEP.PASSWORD && (
             <>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: 16 }}>Enter your new password</Text>
-              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#0f172a', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={password} onChangeText={setPassword} placeholder="New password (min 6 chars)" placeholderTextColor={isDark ? colors.text3 : '#64748b'} secureTextEntry />
-              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#0f172a', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={confirm}  onChangeText={setConfirm}  placeholder="Confirm new password"       placeholderTextColor={isDark ? colors.text3 : '#64748b'} secureTextEntry />
+              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#12345A', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={password} onChangeText={setPassword} placeholder="New password (min 6 chars)" placeholderTextColor={isDark ? colors.text3 : '#64748b'} secureTextEntry />
+              <TextInput style={[inp, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#12345A', borderColor: isDark ? colors.border : '#cbd5e1' }]} value={confirm}  onChangeText={setConfirm}  placeholder="Confirm new password"       placeholderTextColor={isDark ? colors.text3 : '#64748b'} secureTextEntry />
               <Btn label="Reset Password" onPress={setNewPassword} loading={loading} />
             </>
           )}
           {step === STEP.DONE && (
             <View style={{ alignItems: 'center', paddingTop: 24 }}>
               <Text style={{ fontSize: 52, marginBottom: 16 }}>✅</Text>
-              <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 20, fontWeight: '800', marginBottom: 8 }}>Password Reset!</Text>
+              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 20, fontWeight: '800', marginBottom: 8 }}>Password Reset!</Text>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: 24 }}>You can now log in with your new password.</Text>
               <Btn label="Go to Login" onPress={() => navigation.navigate('Login')} style={{ width: '100%' }} />
             </View>
@@ -1532,12 +1532,12 @@ export function PreRideChecklistScreen({ route, navigation }) {
   const isLocked = isChecklistSaved || (rideDetails?.seekerChecklistCompleted && !isDriver) || rideDetails?.status === 'in-progress' || rideDetails?.status === 'completed';
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginBottom: 16 }}>
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14 }}>← Back</Text>
         </TouchableOpacity>
-        <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 22, fontWeight: '800', marginBottom: 4 }}>🛡️ Pre-Ride Safety Checklist</Text>
+        <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 22, fontWeight: '800', marginBottom: 4 }}>🛡️ Pre-Ride Safety Checklist</Text>
         <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: spacing.md }}>
           {isDriver
             ? 'Confirm safety checks before giving the option to start the ride for your buddies.'
@@ -1569,7 +1569,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
 
         {/* If Seeker's booking is still pending */}
         {!isDriver && bookingStatus === 'pending' && (
-          <View style={{ backgroundColor: 'rgba(245, 166, 35, 0.12)', borderWidth: 1.5, borderColor: colors.accent, borderRadius: radius.md, padding: 14, marginBottom: 16 }}>
+          <View style={{ backgroundColor: 'rgba(0, 168, 150, 0.12)', borderWidth: 1.5, borderColor: colors.accent, borderRadius: radius.md, padding: 14, marginBottom: 16 }}>
             <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 13 }}>⏳ Request Pending Acceptance</Text>
             <Text style={{ color: colors.text, fontSize: 12, marginTop: 4 }}>
               Please wait until the provider accepts your request. Vehicle details and checklist verification will unlock once accepted.
@@ -1592,7 +1592,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
                 📍 SEEKER PICKUP LOCATION
               </Text>
             </View>
-            <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '700', marginBottom: 2 }}>
+            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '700', marginBottom: 2 }}>
               Buddy Pickup Point
             </Text>
             <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, marginBottom: 8 }} numberOfLines={2}>
@@ -1633,7 +1633,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
         {rideDetails && (isDriver || bookingStatus === 'accepted') && (
           <View style={{ backgroundColor: isDark ? '#10141e' : '#ffffff', borderWidth: 1, borderColor: isDark ? colors.accent : '#cbd5e1', borderRadius: radius.lg, padding: 14, marginBottom: 16 }}>
             <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 6 }}>ASSIGNED RIDE DETAILS</Text>
-            <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 15, fontWeight: '700' }}>
+            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 15, fontWeight: '700' }}>
               🪪 USN: {getDisplayUSN(rideDetails.providerId || rideDetails.providerUsn, 'Buddy')} • 🏫 {rideDetails.college || 'Campus'}
             </Text>
             <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '800', marginTop: 4 }}>
@@ -1648,7 +1648,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
         )}
 
         {/* Progress bar */}
-        <View style={[styles.progressBg, { backgroundColor: isDark ? '#161c2a' : '#e2e8f0' }]}>
+        <View style={[styles.progressBg, { backgroundColor: isDark ? '#173F6B' : '#e2e8f0' }]}>
           <View style={[styles.progressFill, { width: `${(done / CHECKS.length) * 100}%` }]} />
         </View>
         <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, marginBottom: spacing.md }}>{done} / {CHECKS.length} completed</Text>
@@ -1663,7 +1663,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
             <View style={[styles.checkBox, checks[c.key] && styles.checkBoxDone]}>
               {checks[c.key] && <Text style={{ color: '#000', fontWeight: '800', fontSize: 12 }}>✓</Text>}
             </View>
-            <Text style={[styles.checkLabel, checks[c.key] && { color: isDark ? colors.text : '#0f172a' }]}>{c.label}</Text>
+            <Text style={[styles.checkLabel, checks[c.key] && { color: isDark ? colors.text : '#12345A' }]}>{c.label}</Text>
           </TouchableOpacity>
         ))}
 
@@ -1777,7 +1777,7 @@ export function ContactSupportScreen({ navigation }) {
         }),
       });
       setSent(true);
-    } catch (e) { setError(e.message || 'Failed to send. Email us at support@campusride.in'); }
+    } catch (e) { setError(e.message || 'Failed to send. Email us at admin@hogo.company'); }
     finally { setSending(false); }
   };
 
@@ -1786,7 +1786,7 @@ export function ContactSupportScreen({ navigation }) {
     borderWidth: 1,
     borderColor: isDark ? '#222b3e' : '#cbd5e1',
     borderRadius: radius.md,
-    color: isDark ? '#ffffff' : '#0f172a',
+    color: isDark ? '#ffffff' : '#12345A',
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
@@ -1794,7 +1794,7 @@ export function ContactSupportScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc' }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1806,8 +1806,8 @@ export function ContactSupportScreen({ navigation }) {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={true}
         >
-          <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 22, fontWeight: '800', marginBottom: 4 }}>📞 Contact Support</Text>
-          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: spacing.lg }}>We typically respond within 24 hours</Text>
+          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 22, fontWeight: '800', marginBottom: 4 }}>📞 Contact Support</Text>
+          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: spacing.lg }}>We typically respond within 24 hours • admin@hogo.company</Text>
 
           {/* FAQ */}
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, fontWeight: '700', marginBottom: 10 }}>FREQUENTLY ASKED QUESTIONS</Text>
@@ -1817,14 +1817,14 @@ export function ContactSupportScreen({ navigation }) {
               style={[
                 styles.faqRow,
                 {
-                  backgroundColor: isDark ? '#101520' : '#ffffff',
-                  borderColor: isDark ? '#1e2430' : '#e2e8f0',
+                  backgroundColor: isDark ? '#12345A' : '#ffffff',
+                  borderColor: isDark ? '#214E7A' : '#e2e8f0',
                   borderWidth: 1,
                 }
               ]}
               onPress={() => setOpenFaq(openFaq === i ? null : i)}
             >
-              <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, flex: 1, fontWeight: '600' }}>{f.q}</Text>
+              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, flex: 1, fontWeight: '600' }}>{f.q}</Text>
               <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 16 }}>{openFaq === i ? '▲' : '▼'}</Text>
               {openFaq === i && (
                 <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginTop: 8, lineHeight: 19, width: '100%' }}>{f.a}</Text>
@@ -1845,7 +1845,7 @@ export function ContactSupportScreen({ navigation }) {
                 onChangeText={setSubject}
                 placeholder="Subject"
                 placeholderTextColor={isDark ? '#8b96b0' : '#94a3b8'}
-                cursorColor="#f5a623"
+                cursorColor="#00a896"
               />
               <TextInput
                 style={[inp, { height: 100, textAlignVertical: 'top' }]}
@@ -1853,7 +1853,7 @@ export function ContactSupportScreen({ navigation }) {
                 onChangeText={setMessage}
                 placeholder="Describe your issue in detail…"
                 placeholderTextColor={isDark ? '#8b96b0' : '#94a3b8'}
-                cursorColor="#f5a623"
+                cursorColor="#00a896"
                 multiline
                 maxLength={1000}
               />
@@ -1867,7 +1867,7 @@ export function ContactSupportScreen({ navigation }) {
                   style={{
                     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
                     paddingVertical: 10, borderRadius: radius.md, borderWidth: 1,
-                    borderColor: isDark ? '#2a3548' : '#cbd5e1', backgroundColor: isDark ? '#141a26' : '#f8fafc',
+                    borderColor: isDark ? '#2a3548' : '#cbd5e1', backgroundColor: isDark ? '#141a26' : '#F4F7FA',
                   }}
                 >
                   <Text style={{ fontSize: 15 }}>🖼️</Text>
@@ -1880,7 +1880,7 @@ export function ContactSupportScreen({ navigation }) {
                   style={{
                     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
                     paddingVertical: 10, borderRadius: radius.md, borderWidth: 1,
-                    borderColor: isDark ? '#2a3548' : '#cbd5e1', backgroundColor: isDark ? '#141a26' : '#f8fafc',
+                    borderColor: isDark ? '#2a3548' : '#cbd5e1', backgroundColor: isDark ? '#141a26' : '#F4F7FA',
                   }}
                 >
                   <Text style={{ fontSize: 15 }}>📎</Text>
@@ -1894,7 +1894,7 @@ export function ContactSupportScreen({ navigation }) {
                   paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, borderRadius: radius.md,
                   backgroundColor: isDark ? '#141a26' : '#f1f5f9', borderWidth: 1, borderColor: colors.green,
                 }}>
-                  <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 12, flex: 1, marginRight: 8 }} numberOfLines={1}>
+                  <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 12, flex: 1, marginRight: 8 }} numberOfLines={1}>
                     {att.type === 'image' ? '🖼️' : '📄'} {att.name}
                   </Text>
                   <TouchableOpacity onPress={() => setAttachments(prev => prev.filter((_, i) => i !== idx))} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -2024,7 +2024,7 @@ const styles = StyleSheet.create({
   progressBg:   { height:6, backgroundColor:colors.surface2, borderRadius:3, marginBottom:8 },
   progressFill: { height:6, backgroundColor:colors.accent, borderRadius:3 },
   checkRow:   { flexDirection:'row', alignItems:'center', gap:12, backgroundColor:colors.surface2, borderRadius:radius.lg, borderWidth:1.5, borderColor:colors.border, padding:14, marginBottom:10 },
-  checkRowDone: { borderColor:colors.green+'55', backgroundColor:'rgba(45,212,160,0.06)' },
+  checkRowDone: { borderColor:colors.green+'55', backgroundColor:'rgba(0, 168, 150,0.06)' },
   checkBox:     { width:22, height:22, borderRadius:6, borderWidth:2, borderColor:colors.border, alignItems:'center', justifyContent:'center' },
   checkBoxDone: { backgroundColor:colors.accent, borderColor:colors.accent },
   checkLabel:   { color:colors.text2, fontSize:13, flex:1 },

@@ -263,7 +263,7 @@ export const getSharedSocket = (userId, userType) => {
       notifyAll('rideCompleted', data);
       showPushNotification({
         title: '🎉 Campus Trip Completed',
-        body: 'You have reached your destination safely. Thank you for riding with CampusRide!',
+        body: 'You have reached your destination safely. Thank you for riding with Hogo!',
         data,
       });
     });

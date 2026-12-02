@@ -84,13 +84,20 @@ function fromHsl({ h, s, l }, a = 1) {
 // ── light-mode mapping rules ──────────────────────────────────────────────────
 // Exact matches for the app's own dark palette -> its light palette (see theme/index.js)
 const PALETTE_MAP = {
-  '#07090d': '#f8fafc', // bg
-  '#0c0f17': '#f1f5f9', // bg2
-  '#101520': '#ffffff', // surface
-  '#161c2a': '#f1f5f9', // surface2
-  '#1d2438': '#e2e8f0', // surface3
-  '#212840': '#cbd5e1', // border
-  '#2c3454': '#94a3b8', // border2
+  '#091b2e': '#f4f7fa', // bg
+  '#0d243d': '#e9eff6', // bg2
+  '#12345a': '#ffffff', // surface
+  '#173f6b': '#f4f7fa', // surface2
+  '#1e4c7d': '#e2eaf2', // surface3
+  '#214e7a': '#d1dce8', // border
+  '#2f6294': '#a8bacd', // border2
+  '#07090d': '#f4f7fa',
+  '#0c0f17': '#e9eff6',
+  '#101520': '#ffffff',
+  '#161c2a': '#f4f7fa',
+  '#1d2438': '#e2eaf2',
+  '#212840': '#d1dce8',
+  '#2c3454': '#a8bacd',
 };
 
 // Backgrounds & borders: dark surfaces become light surfaces (same hue, kept subtle).

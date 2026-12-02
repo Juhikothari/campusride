@@ -84,16 +84,21 @@ exports.requestBooking = async (req, res) => {
       });
     }
 
-    // ── Block seeker if they already have an accepted booking ────────────
-    // A seeker can only have 1 active ride at a time
-    const activeBooking = await Booking.findOne({
+    // ── Block seeker if they already have an active OR pending booking ────────────
+    // A seeker can only book 1 active ride at a time
+    const existingSeekersBookings = await Booking.find({
       seekerId,
-      status: 'accepted',
+      status: { $in: ['pending', 'accepted'] },
     }).populate('rideId', 'date status');
 
-    if (activeBooking && activeBooking.rideId?.status !== 'completed' && activeBooking.rideId?.status !== 'cancelled') {
+    const activeBooking = existingSeekersBookings.find(
+      (b) => b.rideId && b.rideId.status !== 'completed' && b.rideId.status !== 'cancelled'
+    );
+
+    if (activeBooking) {
       return res.status(400).json({
-        message: 'You already have a confirmed ride. Complete or cancel it before booking another.',
+        code: 'ACTIVE_BOOKING_EXISTS',
+        message: 'You already have an active or pending booking. Complete or cancel it before booking another ride.',
         bookingId: activeBooking._id,
       });
     }
@@ -786,9 +791,9 @@ exports.updateStop = async (req, res) => {
         const pickupNotif = new Notification({
           userId: booking.seekerId,
           userType: 'seeker',
-          type: 'PASSENGER_PICKED_UP',
-          title: '🚗 Picked Up — Trip In Progress',
-          body: `Your buddy picked you up! En route to ${booking.drop?.address || ride.drop?.address || 'destination'}.`,
+          type: 'RIDE_STARTED',
+          title: '🚀 Trip In Progress',
+          body: `Your trip has started! En route to ${booking.drop?.address || ride.drop?.address || 'destination'}.`,
           data: {
             rideId: ride._id,
             bookingId: booking._id,

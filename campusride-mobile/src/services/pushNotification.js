@@ -24,7 +24,7 @@ export async function registerForPushNotificationsAsync(userId = '') {
           name: 'HOGO Notifications',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#f5a623',
+          lightColor: '#00a896',
           sound: 'default',
           enableVibrate: true,
           showBadge: true,

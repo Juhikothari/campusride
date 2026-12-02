@@ -50,7 +50,7 @@ export function AdminDashboardScreen({ navigation }) {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2dd4a0" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00a896" />}
         showsVerticalScrollIndicator={false}
       >
         {/* Header with Top-Right 3-Lines Menu */}
@@ -70,7 +70,7 @@ export function AdminDashboardScreen({ navigation }) {
 
         {/* ── Stat Cards ─────────────────────────── */}
         <View style={styles.grid}>
-          <StatCard label="Total Users"    value={stats?.totalUsers}    color="#2dd4a0" />
+          <StatCard label="Total Users"    value={stats?.totalUsers}    color="#00a896" />
           <StatCard label="Active Rides"   value={stats?.activeRides}   color="#3b82f6" />
           <StatCard label="Pending KYC"    value={stats?.pendingKyc}    color="#f59e0b" />
           <StatCard label="Pending Colleges" value={stats?.pendingColleges || 0} color="#00E5FF" onPress={() => navigation.navigate('More', { screen: 'AdminColleges' })} />
@@ -83,7 +83,7 @@ export function AdminDashboardScreen({ navigation }) {
           <Text style={styles.sectionTitle}>Rides — Last 7 Days</Text>
           <Text style={styles.sectionSub}>Daily ride frequency</Text>
         </View>
-        <SimpleLineChart data={stats?.ridesPerDay ?? []} color="#2dd4a0" />
+        <SimpleLineChart data={stats?.ridesPerDay ?? []} color="#00a896" />
 
         {/* ── New signups over last 7 days ─────────── */}
         <View style={styles.sectionHeader}>
@@ -96,10 +96,10 @@ export function AdminDashboardScreen({ navigation }) {
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actions}>
           <TouchableOpacity
-            style={[styles.actionBtn, { borderColor: '#2dd4a0' }]}
+            style={[styles.actionBtn, { borderColor: '#00a896' }]}
             onPress={() => navigation.navigate('More', { screen: 'Broadcast' })}
           >
-            <Text style={[styles.actionText, { color: '#2dd4a0' }]}>📢 Broadcast Push</Text>
+            <Text style={[styles.actionText, { color: '#00a896' }]}>📢 Broadcast Push</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.actionBtn, { borderColor: '#3b82f6' }]}
@@ -128,7 +128,7 @@ export function AdminDashboardScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
   },
   container: {
     flex: 1,
@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   headerBadge: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     borderColor: '#30363d',
   },
   refreshBtnText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 12,
     fontWeight: '700',
   },

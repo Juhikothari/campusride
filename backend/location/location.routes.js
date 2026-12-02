@@ -289,7 +289,7 @@ router.get('/search', auth, async (req, res) => {
         bounded: '0'
       });
       const nomResp = await fetch(`${NOMINATIM_BASE_URL}/search?${nomParams.toString()}`, {
-        headers: { 'User-Agent': 'HOGO-CampusRide/1.1 (support@hogo.app)' },
+        headers: { 'User-Agent': 'Hogo/1.1 (admin@hogo.company)' },
         signal: AbortSignal.timeout(5000)
       });
       const nomData = await safeParseJson(nomResp);
@@ -420,7 +420,7 @@ router.get('/reverse', auth, async (req, res) => {
         const nomResp = await fetch(
           `${NOMINATIM_BASE_URL}/reverse?lat=${lat}&lon=${lng}&format=jsonv2`,
           {
-            headers: { 'User-Agent': 'HOGO-CampusRide/1.1 (support@hogo.app)' },
+            headers: { 'User-Agent': 'Hogo/1.1 (admin@hogo.company)' },
             signal: AbortSignal.timeout(5000)
           }
         );
@@ -673,7 +673,7 @@ router.get('/geocode', auth, async (req, res) => {
           countrycodes: 'in',
         });
         const resp = await fetch(`${NOMINATIM_BASE_URL}/search?${nomParams.toString()}`, {
-          headers: { 'User-Agent': 'HOGO-CampusRide/1.1 (support@hogo.app)' },
+          headers: { 'User-Agent': 'Hogo/1.1 (admin@hogo.company)' },
           signal: AbortSignal.timeout(5000),
         });
         if (resp.ok) {

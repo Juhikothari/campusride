@@ -2,7 +2,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
-export function SimpleLineChart({ data = [], color = '#2dd4a0' }) {
+export function SimpleLineChart({ data = [], color = '#00a896' }) {
   if (!data || data.length === 0) {
     return (
       <View style={styles.chartCard}>

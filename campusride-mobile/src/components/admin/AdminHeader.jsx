@@ -139,14 +139,14 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#21262d',
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
   },
   leftCol: {
     flex: 1,
     paddingRight: 8,
   },
   badge: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   line: {
     width: '100%',
     height: 2.5,
-    backgroundColor: '#2dd4a0',
+    backgroundColor: '#00a896',
     borderRadius: 2,
     marginVertical: 2,
   },
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   drawerBadge: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1,
@@ -263,9 +263,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   navRowActive: {
-    backgroundColor: 'rgba(45, 212, 160, 0.12)',
+    backgroundColor: 'rgba(0, 168, 150, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(45, 212, 160, 0.25)',
+    borderColor: 'rgba(0, 168, 150, 0.25)',
   },
   navIcon: {
     fontSize: 16,
@@ -278,15 +278,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   navLabelActive: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontWeight: '700',
   },
   activePill: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 8,
     fontWeight: '800',
     letterSpacing: 0.5,
-    backgroundColor: 'rgba(45, 212, 160, 0.2)',
+    backgroundColor: 'rgba(0, 168, 150, 0.2)',
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 4,

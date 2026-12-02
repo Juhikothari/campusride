@@ -45,6 +45,11 @@ function getAddress(field) {
       return `${nLat.toFixed(3)}°N, ${nLng.toFixed(3)}°E`;
     }
   }
+  const lat = Number(field.lat ?? field.latitude);
+  const lng = Number(field.lng ?? field.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)) {
+    return `${lat.toFixed(3)}°N, ${lng.toFixed(3)}°E`;
+  }
   return '—';
 }
 
@@ -69,7 +74,7 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={{ fontSize: 22 }}>{vehicleIcon}</Text>
           <View>
-            <Text style={[styles.vehicleName, { color: isDark ? colors.text : '#0f172a' }]}>
+            <Text style={[styles.vehicleName, { color: isDark ? colors.text : '#12345A' }]}>
               {ride.vehicleName || (ride.vehicleType ? ride.vehicleType.charAt(0).toUpperCase() + ride.vehicleType.slice(1) : 'Ride')}
             </Text>
             <Text style={[styles.providerName, { color: isDark ? colors.text2 : '#475569' }]}>
@@ -87,12 +92,12 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
       <View style={styles.route}>
         <View style={styles.routePoint}>
           <View style={[styles.dot, { backgroundColor: colors.green }]} />
-          <Text style={[styles.routeText, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>{pickup}</Text>
+          <Text style={[styles.routeText, { color: isDark ? colors.text : '#12345A' }]} numberOfLines={2}>{pickup}</Text>
         </View>
         <View style={styles.routeLine} />
         <View style={styles.routePoint}>
           <View style={[styles.dot, { backgroundColor: colors.red }]} />
-          <Text style={[styles.routeText, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>{drop}</Text>
+          <Text style={[styles.routeText, { color: isDark ? colors.text : '#12345A' }]} numberOfLines={2}>{drop}</Text>
         </View>
       </View>
 
@@ -129,7 +134,7 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
           ]}
           onPress={() => onView?.(ride._id)}
         >
-          <Text style={[styles.viewBtnText, { color: isDark ? colors.text : '#0f172a' }]}>View Details</Text>
+          <Text style={[styles.viewBtnText, { color: isDark ? colors.text : '#12345A' }]}>View Details</Text>
         </TouchableOpacity>
         {onBook && !isBooked && (
           <TouchableOpacity style={styles.bookBtn} onPress={() => onBook(ride._id)}>

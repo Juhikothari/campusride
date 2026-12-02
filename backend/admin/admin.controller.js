@@ -643,7 +643,7 @@ exports.unblockUser = async (req, res) => {
     await notifyUser(
       userId,
       'Account Unblocked',
-      'Your account restriction has been lifted. You can now access CampusRide.',
+      'Your account restriction has been lifted. You can now access Hogo.',
       'account_unblocked'
     );
 

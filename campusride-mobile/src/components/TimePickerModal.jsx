@@ -67,7 +67,7 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
           <View style={styles.header}>
             <View>
               <Text style={styles.badge}>SCHEDULE DEPARTURE</Text>
-              <Text style={[styles.title, { color: isDark ? '#f0f6fc' : '#0f172a' }]}>Select Ride Time</Text>
+              <Text style={[styles.title, { color: isDark ? '#f0f6fc' : '#12345A' }]}>Select Ride Time</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: isDark ? '#161b22' : '#f1f5f9', borderColor: isDark ? '#30363d' : '#cbd5e1' }]}>
               <Text style={[styles.closeBtnText, { color: isDark ? '#8b949e' : '#475569' }]}>✕</Text>
@@ -75,12 +75,12 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
           </View>
 
           {/* Big Time Display */}
-          <View style={[styles.timePreviewCard, { backgroundColor: isDark ? '#161b22' : '#f8fafc', borderColor: '#f5a623' }]}>
+          <View style={[styles.timePreviewCard, { backgroundColor: isDark ? '#161b22' : '#F4F7FA', borderColor: '#00a896' }]}>
             <View style={styles.digitBox}>
               <Text style={styles.digitText}>{selectedHour}</Text>
               <Text style={[styles.digitSub, { color: isDark ? '#8b949e' : '#64748b' }]}>HR</Text>
             </View>
-            <Text style={[styles.colonText, { color: '#f5a623' }]}>:</Text>
+            <Text style={[styles.colonText, { color: '#00a896' }]}>:</Text>
             <View style={styles.digitBox}>
               <Text style={styles.digitText}>{selectedMin}</Text>
               <Text style={[styles.digitSub, { color: isDark ? '#8b949e' : '#64748b' }]}>MIN</Text>
@@ -107,11 +107,11 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                     return (
                       <TouchableOpacity
                         key={h}
-                        style={[styles.vChip, { backgroundColor: isDark ? '#161b22' : '#f8fafc', borderColor: isDark ? '#30363d' : '#e2e8f0' }, isSel && styles.vChipActive]}
+                        style={[styles.vChip, { backgroundColor: isDark ? '#161b22' : '#F4F7FA', borderColor: isDark ? '#30363d' : '#e2e8f0' }, isSel && styles.vChipActive]}
                         onPress={() => setSelectedHour(h)}
                         activeOpacity={0.7}
                       >
-                        <Text style={[styles.vChipText, { color: isDark ? '#c9d1d9' : '#0f172a' }, isSel && styles.vChipTextActive]}>{h}</Text>
+                        <Text style={[styles.vChipText, { color: isDark ? '#c9d1d9' : '#12345A' }, isSel && styles.vChipTextActive]}>{h}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -137,11 +137,11 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                     return (
                       <TouchableOpacity
                         key={m}
-                        style={[styles.vChip, { backgroundColor: isDark ? '#161b22' : '#f8fafc', borderColor: isDark ? '#30363d' : '#e2e8f0' }, isSel && styles.vChipActive]}
+                        style={[styles.vChip, { backgroundColor: isDark ? '#161b22' : '#F4F7FA', borderColor: isDark ? '#30363d' : '#e2e8f0' }, isSel && styles.vChipActive]}
                         onPress={() => setSelectedMin(m)}
                         activeOpacity={0.7}
                       >
-                        <Text style={[styles.vChipText, { color: isDark ? '#c9d1d9' : '#0f172a' }, isSel && styles.vChipTextActive]}>{m}</Text>
+                        <Text style={[styles.vChipText, { color: isDark ? '#c9d1d9' : '#12345A' }, isSel && styles.vChipTextActive]}>{m}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -166,7 +166,7 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                   style={[
                     styles.periodVBtn,
                     {
-                      backgroundColor: isDark ? '#161b22' : '#f8fafc',
+                      backgroundColor: isDark ? '#161b22' : '#F4F7FA',
                       borderColor: isDark ? '#30363d' : '#e2e8f0',
                     },
                     selectedPeriod === 'AM' && styles.periodVBtnActive
@@ -176,7 +176,7 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                 >
                   <Text style={[
                     styles.periodVBtnText,
-                    { color: isDark ? '#c9d1d9' : '#0f172a' },
+                    { color: isDark ? '#c9d1d9' : '#12345A' },
                     selectedPeriod === 'AM' && styles.periodVBtnTextActive
                   ]}>
                     AM
@@ -193,7 +193,7 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                   style={[
                     styles.periodVBtn,
                     {
-                      backgroundColor: isDark ? '#161b22' : '#f8fafc',
+                      backgroundColor: isDark ? '#161b22' : '#F4F7FA',
                       borderColor: isDark ? '#30363d' : '#e2e8f0',
                     },
                     selectedPeriod === 'PM' && styles.periodVBtnActive
@@ -203,7 +203,7 @@ export function TimePickerModal({ visible, value, onConfirm, onClose }) {
                 >
                   <Text style={[
                     styles.periodVBtnText,
-                    { color: isDark ? '#c9d1d9' : '#0f172a' },
+                    { color: isDark ? '#c9d1d9' : '#12345A' },
                     selectedPeriod === 'PM' && styles.periodVBtnTextActive
                   ]}>
                     PM
@@ -294,14 +294,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginBottom: 14,
     borderWidth: 1.5,
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
   },
   digitBox: {
     alignItems: 'center',
     minWidth: 64,
   },
   digitText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 34,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   colonText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 32,
     fontWeight: '900',
     marginHorizontal: 10,
@@ -334,8 +334,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   periodBtnActive: {
-    backgroundColor: '#f5a623',
-    borderColor: '#f5a623',
+    backgroundColor: '#00a896',
+    borderColor: '#00a896',
   },
   periodBtnText: {
     color: '#8b949e',
@@ -383,8 +383,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chipActive: {
-    backgroundColor: 'rgba(245, 166, 35, 0.15)',
-    borderColor: '#f5a623',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
+    borderColor: '#00a896',
   },
   chipText: {
     color: '#c9d1d9',
@@ -392,11 +392,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#f5a623',
+    color: '#00a896',
     fontWeight: '800',
   },
   confirmBtn: {
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
@@ -455,8 +455,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   vChipActive: {
-    backgroundColor: 'rgba(245, 166, 35, 0.2)',
-    borderColor: '#f5a623',
+    backgroundColor: 'rgba(0, 168, 150, 0.2)',
+    borderColor: '#00a896',
   },
   vChipText: {
     color: '#c9d1d9',
@@ -464,7 +464,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   vChipTextActive: {
-    color: '#f5a623',
+    color: '#00a896',
     fontWeight: '900',
   },
   vColDivider: {
@@ -488,8 +488,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   periodVBtnActive: {
-    backgroundColor: '#f5a623',
-    borderColor: '#f5a623',
+    backgroundColor: '#00a896',
+    borderColor: '#00a896',
   },
   periodVBtnText: {
     color: '#8b949e',

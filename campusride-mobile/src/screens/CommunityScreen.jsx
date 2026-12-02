@@ -84,7 +84,7 @@ export function getCategoryBadge(type) {
     case 'alert':
       return { label: '🚨 CAMPUS ALERT', bg: 'rgba(255, 82, 82, 0.15)', border: '#ff5252', text: '#ff5252' };
     case 'tip':
-      return { label: '💡 COMMUTE TIP', bg: 'rgba(245, 166, 35, 0.15)', border: '#f5a623', text: '#f5a623' };
+      return { label: '💡 COMMUTE TIP', bg: 'rgba(0, 168, 150, 0.15)', border: '#00a896', text: '#00a896' };
     case 'question':
       return { label: '❓ QUESTION', bg: 'rgba(0, 229, 255, 0.15)', border: '#00e5ff', text: '#00e5ff' };
     case 'general':
@@ -513,8 +513,8 @@ function PostsTab({ user }) {
           </ScrollView>
           <TextInput
             style={[styles.composeInput, {
-              color: isDark ? '#ffffff' : '#0f172a',
-              backgroundColor: isDark ? colors.surface2 : '#f8fafc',
+              color: isDark ? '#ffffff' : '#12345A',
+              backgroundColor: isDark ? colors.surface2 : '#F4F7FA',
               borderColor: isDark ? colors.border : '#cbd5e1',
               maxHeight: 160,
             }]}
@@ -522,8 +522,8 @@ function PostsTab({ user }) {
             onChangeText={setContent}
             placeholder={`Share something with ${sitcomLounge.name}…`}
             placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-            cursorColor="#f5a623"
-            selectionColor="rgba(245,166,35,0.3)"
+            cursorColor="#00a896"
+            selectionColor="rgba(0, 168, 150,0.3)"
             multiline
             scrollEnabled={true}
             maxLength={500}
@@ -533,7 +533,7 @@ function PostsTab({ user }) {
             <View style={[styles.attachmentPreviewRow, { backgroundColor: isDark ? '#162235' : '#f1f5f9', borderColor: colors.green, borderWidth: 1.5 }]}>
               <Image source={{ uri: attachment.uri }} style={styles.attachmentPreviewThumb} />
               <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                <Text style={[styles.attachmentPreviewName, { color: isDark ? '#ffffff' : '#0f172a' }]} numberOfLines={1}>{attachment.name}</Text>
+                <Text style={[styles.attachmentPreviewName, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>{attachment.name}</Text>
                 <Text style={{ color: colors.green, fontSize: 11, fontWeight: '700' }}>
                   ✓ Photo attached
                 </Text>
@@ -617,7 +617,7 @@ function PostsTab({ user }) {
               }}
               activeOpacity={0.8}
             >
-              <View style={[styles.attachIconWrap, { backgroundColor: 'rgba(45, 212, 160, 0.15)' }]}>
+              <View style={[styles.attachIconWrap, { backgroundColor: 'rgba(0, 168, 150, 0.15)' }]}>
                 <Text style={{ fontSize: 20 }}>🖼️</Text>
               </View>
               <View style={{ flex: 1 }}>
@@ -644,7 +644,7 @@ function PostsTab({ user }) {
           }
         }}
       >
-        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#f8fafc' }}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#F4F7FA' }}>
           {/* Clean Top Bar: Back Arrow & Title */}
           <View style={{
             flexDirection: 'row',
@@ -668,16 +668,16 @@ function PostsTab({ user }) {
               style={{ padding: 6, marginRight: 12 }}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 24, fontWeight: '700' }}>←</Text>
+              <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 24, fontWeight: '700' }}>←</Text>
             </TouchableOpacity>
             <View>
-              <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 16, fontWeight: '800' }}>Crop & Attach Photo</Text>
+              <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 16, fontWeight: '800' }}>Crop & Attach Photo</Text>
               <Text style={{ color: isDark ? '#8b96b0' : '#475569', fontSize: 11 }}>Crop freely, rotate, or tap ✓ to attach</Text>
             </View>
           </View>
 
           {/* Interactive crop editor: drag the box / corners, pick a ratio */}
-          <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#0f172a' }}>
+          <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#12345A' }}>
             <CropView ref={cropRef} uri={stagedAttachment?.uri} accent={colors.accent} />
           </View>
 
@@ -728,7 +728,7 @@ function PostsTab({ user }) {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
-                backgroundColor: '#2dd4a0',
+                backgroundColor: '#00a896',
                 borderRadius: radius.md,
                 paddingVertical: 12,
                 paddingHorizontal: 8,
@@ -817,7 +817,7 @@ function PostsTab({ user }) {
               )}
             </View>
 
-            <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>{post.content}</Text>
+            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>{post.content}</Text>
             
             {Array.isArray(post.attachments) && post.attachments.map((att, attIdx) => att?.url ? (
               <TouchableOpacity
@@ -882,7 +882,7 @@ function PostsTab({ user }) {
                     flex: 1,
                     maxHeight: 110,
                     minHeight: 44,
-                    color: isDark ? '#ffffff' : '#0f172a',
+                    color: isDark ? '#ffffff' : '#12345A',
                     backgroundColor: isDark ? '#162235' : '#f1f5f9',
                     borderColor: isDark ? '#26344d' : '#cbd5e1',
                     fontSize: 14,
@@ -893,8 +893,8 @@ function PostsTab({ user }) {
                   onChangeText={t => setReplyText(r => ({ ...r, [post._id]: t }))}
                   placeholder="Write a reply…"
                   placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-                  cursorColor="#f5a623"
-                  selectionColor="rgba(245,166,35,0.3)"
+                  cursorColor="#00a896"
+                  selectionColor="rgba(0, 168, 150,0.3)"
                   multiline={true}
                   scrollEnabled={true}
                   onFocus={() => {
@@ -915,7 +915,7 @@ function PostsTab({ user }) {
               const canDeleteReply = replyAuthorId === myIdStr || postAuthorId === myIdStr || user?.role === 'admin';
 
               return (
-                <View key={r._id || i} style={[styles.reply, { backgroundColor: isDark ? colors.surface2 : '#f8fafc', borderColor: isDark ? colors.border : '#e2e8f0', borderWidth: 1 }]}>
+                <View key={r._id || i} style={[styles.reply, { backgroundColor: isDark ? colors.surface2 : '#F4F7FA', borderColor: isDark ? colors.border : '#e2e8f0', borderWidth: 1 }]}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '700' }}>
                       {r.authorName || 'User'}
@@ -1215,14 +1215,14 @@ function CollegeChatTab({ user }) {
                         style={[
                           styles.chatDocCard,
                           {
-                            backgroundColor: isMe ? 'rgba(0,0,0,0.1)' : (isDark ? '#0f172a' : '#ffffff'),
+                            backgroundColor: isMe ? 'rgba(0,0,0,0.1)' : (isDark ? '#12345A' : '#ffffff'),
                             borderColor: isMe ? 'rgba(0,0,0,0.15)' : (isDark ? '#334155' : '#cbd5e1')
                           }
                         ]}
                       >
                         <Text style={{ fontSize: 22, marginRight: 8 }}>📄</Text>
                         <View style={{ flex: 1, marginRight: 6 }}>
-                          <Text style={[styles.chatDocName, isMe ? { color: '#000000' } : { color: isDark ? '#ffffff' : '#0f172a' }]} numberOfLines={1}>
+                          <Text style={[styles.chatDocName, isMe ? { color: '#000000' } : { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>
                             {item.fileAttachment.name || 'Document.pdf'}
                           </Text>
                           <Text style={[styles.chatDocMeta, isMe ? { color: 'rgba(0,0,0,0.6)' } : { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1233,7 +1233,7 @@ function CollegeChatTab({ user }) {
                       </TouchableOpacity>
                     )}
                     {item.message ? (
-                      <Text style={[styles.msgText, isMe ? styles.msgTextMe : { color: isDark ? colors.text : '#0f172a' }]}>{item.message}</Text>
+                      <Text style={[styles.msgText, isMe ? styles.msgTextMe : { color: isDark ? colors.text : '#12345A' }]}>{item.message}</Text>
                     ) : null}
                     {timeStr ? (
                       <Text style={{
@@ -1263,7 +1263,7 @@ function CollegeChatTab({ user }) {
           ]}>
             <Text style={{ fontSize: 18, marginRight: 8 }}>📄</Text>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.chatFileName, { color: isDark ? '#ffffff' : '#0f172a' }]} numberOfLines={1}>
+              <Text style={[styles.chatFileName, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>
                 {chatFile.name}
               </Text>
               <Text style={{ color: isDark ? '#8b96b0' : '#64748b', fontSize: 10 }}>
@@ -1291,7 +1291,7 @@ function CollegeChatTab({ user }) {
               justifyContent: 'center',
               alignItems: 'center',
               borderRadius: radius.md,
-              backgroundColor: anonymous ? 'rgba(245, 166, 35, 0.16)' : 'transparent',
+              backgroundColor: anonymous ? 'rgba(0, 168, 150, 0.16)' : 'transparent',
             }}
             activeOpacity={0.7}
             accessibilityLabel={anonymous ? 'Anonymous mode active' : 'Named mode active'}
@@ -1310,7 +1310,7 @@ function CollegeChatTab({ user }) {
             style={[
               styles.chatTextInput,
               {
-                color: isDark ? '#ffffff' : '#0f172a',
+                color: isDark ? '#ffffff' : '#12345A',
                 backgroundColor: isDark ? '#162235' : '#f1f5f9',
                 borderColor: isDark ? '#26344d' : '#cbd5e1',
               }
@@ -1325,8 +1325,8 @@ function CollegeChatTab({ user }) {
             }}
             placeholder={anonymous ? 'Send anonymously…' : `Message ${sitcomLounge.name}…`}
             placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-            cursorColor="#f5a623"
-            selectionColor="rgba(245,166,35,0.3)"
+            cursorColor="#00a896"
+            selectionColor="rgba(0, 168, 150,0.3)"
             multiline={true}
             scrollEnabled={true}
             textAlignVertical="center"
@@ -1392,7 +1392,7 @@ export default function CommunityScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc' }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
       <TopHeader 
         title={sitcomLounge.name} 
         subtitle={sitcomLounge.tag} 
@@ -1412,7 +1412,7 @@ export default function CommunityScreen({ navigation }) {
               <Text style={[styles.tabText, activeTab === i && styles.tabTextActive]}>{tab}</Text>
               {count > 0 && (
                 <View style={{
-                  backgroundColor: '#f5a623',
+                  backgroundColor: '#00a896',
                   paddingHorizontal: 7,
                   paddingVertical: 2,
                   borderRadius: 10,
@@ -1627,7 +1627,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   cropActionBtn: {
-    backgroundColor: 'rgba(245,166,35,0.15)',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
     borderWidth: 1,
     borderColor: colors.accent,
     paddingHorizontal: 8,

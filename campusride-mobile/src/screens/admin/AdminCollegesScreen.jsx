@@ -177,7 +177,7 @@ export function AdminCollegesScreen({ navigation }) {
         <FlatList
           style={styles.container}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2dd4a0" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00a896" />}
           data={pending}
           keyExtractor={(item, index) => item._id || String(index)}
           ListHeaderComponent={
@@ -200,7 +200,7 @@ export function AdminCollegesScreen({ navigation }) {
           ListEmptyComponent={
             <View style={styles.emptyCard}>
               <Text style={{ fontSize: 32, marginBottom: 8 }}>✅</Text>
-              <Text style={{ color: '#edf0f7', fontSize: 15, fontWeight: '700' }}>No Pending College Requests</Text>
+              <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>No Pending College Requests</Text>
               <Text style={{ color: colors.text3, fontSize: 12, textAlign: 'center', marginTop: 4, maxWidth: 280 }}>
                 All user-submitted colleges have been approved and standardized.
               </Text>
@@ -252,9 +252,9 @@ export function AdminCollegesScreen({ navigation }) {
                 <Text style={styles.sectionTitle}>APPROVED DIRECTORY ({approved.length})</Text>
                 {approved.slice(0, 30).map((c, i) => (
                   <View key={c._id || i} style={styles.approvedRow}>
-                    <Text style={{ color: '#2dd4a0', fontSize: 14 }}>✓</Text>
+                    <Text style={{ color: '#00a896', fontSize: 14 }}>✓</Text>
                     <View style={{ flex: 1, marginLeft: 8 }}>
-                      <Text style={{ color: '#edf0f7', fontSize: 13, fontWeight: '700' }}>{c.name}</Text>
+                      <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>{c.name}</Text>
                       <Text style={{ color: colors.text3, fontSize: 11 }}>📍 {c.city || 'Bengaluru'} ({c.short || '—'})</Text>
                     </View>
                     <TouchableOpacity
@@ -331,7 +331,7 @@ export function AdminCollegesScreen({ navigation }) {
                 onPress={() => setModalVisible(false)}
                 disabled={submitting}
               >
-                <Text style={{ color: '#edf0f7', fontWeight: '700' }}>Cancel</Text>
+                <Text style={{ color: '#ffffff', fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.submitBtn}
@@ -357,7 +357,7 @@ export function AdminCollegesScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
   },
   container: {
     flex: 1,
@@ -405,21 +405,21 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   collegeName: {
-    color: '#edf0f7',
+    color: '#ffffff',
     fontSize: 15,
     fontWeight: '800',
     flex: 1,
   },
   pendingBadge: {
-    backgroundColor: 'rgba(245, 166, 35, 0.15)',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   pendingBadgeText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 9.5,
     fontWeight: '800',
   },
@@ -429,13 +429,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   studentCount: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11.5,
     fontWeight: '700',
     marginTop: 4,
   },
   actionBtn: {
-    backgroundColor: '#2dd4a0',
+    backgroundColor: '#00a896',
     borderRadius: radius.sm,
     paddingVertical: 10,
     alignItems: 'center',
@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   addBtn: {
-    backgroundColor: '#2dd4a0',
+    backgroundColor: '#00a896',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.sm,
@@ -569,7 +569,7 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     flex: 2,
-    backgroundColor: '#2dd4a0',
+    backgroundColor: '#00a896',
     paddingVertical: 10,
     borderRadius: radius.sm,
     alignItems: 'center',

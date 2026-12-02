@@ -203,7 +203,7 @@ export function AdminUsersScreen({ navigation }) {
                   </View>
                   <Text style={styles.userSub}>📞 {u.phone || 'No phone'} · 🎓 {u.collegeName || u.college || '—'}</Text>
                   <Text style={styles.userMeta}>
-                    KYC: <Text style={{ color: u.kycStatus === 'approved' ? '#2dd4a0' : '#f59e0b', fontWeight: '700' }}>{u.kycStatus || 'not_submitted'}</Text>
+                    KYC: <Text style={{ color: u.kycStatus === 'approved' ? '#00a896' : '#f59e0b', fontWeight: '700' }}>{u.kycStatus || 'not_submitted'}</Text>
                     {' · '}Rides: {u.totalRides ?? 0}
                     {u.usn ? ` · USN: ${u.usn}` : ''}
                     {blocked ? ' · 🚫 BLOCKED' : ''}
@@ -315,14 +315,14 @@ export function AdminUsersScreen({ navigation }) {
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>🪪 USN (Student ID):</Text>
-                  <Text style={[styles.detailValue, { color: '#f5a623', fontWeight: '800' }]}>{selectedUser?.usn || 'STUDENT'}</Text>
+                  <Text style={[styles.detailValue, { color: '#00a896', fontWeight: '800' }]}>{selectedUser?.usn || 'STUDENT'}</Text>
                 </View>
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>📞 Mobile Number:</Text>
                   {selectedUser?.phone ? (
                     <TouchableOpacity onPress={() => Linking.openURL(`tel:${selectedUser.phone}`)}>
-                      <Text style={[styles.detailValue, { color: '#2dd4a0', textDecorationLine: 'underline' }]}>
+                      <Text style={[styles.detailValue, { color: '#00a896', textDecorationLine: 'underline' }]}>
                         {selectedUser.phone} ↗
                       </Text>
                     </TouchableOpacity>
@@ -669,7 +669,7 @@ export function AdminUsersScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
   },
   container: {
     flex: 1,
@@ -700,8 +700,8 @@ const styles = StyleSheet.create({
     borderColor: '#30363d',
   },
   chipActive: {
-    backgroundColor: 'rgba(45,212,160,0.15)',
-    borderColor: '#2dd4a0',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   chipText: {
     color: '#8b949e',
@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontWeight: '800',
   },
   listContent: {
@@ -732,7 +732,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   tapDetailHint: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -774,11 +774,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   viewDetailsBtn: {
-    borderColor: '#2dd4a0',
-    backgroundColor: 'rgba(45,212,160,0.12)',
+    borderColor: '#00a896',
+    backgroundColor: 'rgba(0, 168, 150,0.12)',
   },
   viewDetailsBtnText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '800',
   },
@@ -787,8 +787,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(239,68,68,0.1)',
   },
   unblockBtn: {
-    borderColor: '#2dd4a0',
-    backgroundColor: 'rgba(45,212,160,0.1)',
+    borderColor: '#00a896',
+    backgroundColor: 'rgba(0, 168, 150,0.1)',
   },
   blockText: {
     color: '#ef4444',
@@ -796,7 +796,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   unblockText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -908,7 +908,7 @@ const styles = StyleSheet.create({
   /* ════════ User Details Modal Styles ════════ */
   detailSafe: {
     flex: 1,
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
   },
   detailHeaderBar: {
     flexDirection: 'row',
@@ -920,7 +920,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0d1117',
   },
   detailBadge: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -963,7 +963,7 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     borderWidth: 2,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
   },
   avatarPlaceholder: {
     width: 60,
@@ -976,7 +976,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatarPlaceholderText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 24,
     fontWeight: '800',
   },
@@ -994,7 +994,7 @@ const styles = StyleSheet.create({
     borderColor: '#30363d',
   },
   roleBadgeLgText: {
-    color: '#edf0f7',
+    color: '#ffffff',
     fontSize: 11,
     fontWeight: '800',
   },
@@ -1005,12 +1005,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   kycApproved: {
-    backgroundColor: 'rgba(45,212,160,0.15)',
-    borderColor: '#2dd4a0',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   kycPending: {
-    backgroundColor: 'rgba(245,166,35,0.15)',
-    borderColor: '#f5a623',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   kycRejected: {
     backgroundColor: 'rgba(239,68,68,0.15)',
@@ -1048,7 +1048,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   detailValue: {
-    color: '#edf0f7',
+    color: '#ffffff',
     fontSize: 13,
     fontWeight: '600',
     maxWidth: '60%',
@@ -1081,12 +1081,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   docTitle: {
-    color: '#edf0f7',
+    color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',
   },
   docUploadedText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '800',
   },
@@ -1101,7 +1101,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: '#07090d',
+    backgroundColor: '#091B2E',
     marginTop: 4,
   },
   docThumbnail: {
@@ -1117,10 +1117,10 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
   },
   docOverlayText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '800',
   },
@@ -1140,12 +1140,12 @@ const styles = StyleSheet.create({
     borderColor: '#21262d',
   },
   vehName: {
-    color: '#edf0f7',
+    color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',
   },
   vehPlate: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 12,
     fontWeight: '800',
     marginTop: 2,
@@ -1157,12 +1157,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   vehStatusApproved: {
-    backgroundColor: 'rgba(45,212,160,0.15)',
-    borderColor: '#2dd4a0',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   vehStatusPending: {
-    backgroundColor: 'rgba(245,166,35,0.15)',
-    borderColor: '#f5a623',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   vehStatusText: {
     color: '#ffffff',
@@ -1180,8 +1180,8 @@ const styles = StyleSheet.create({
     borderColor: '#ef4444',
   },
   unblockBtnLg: {
-    backgroundColor: 'rgba(45,212,160,0.15)',
-    borderColor: '#2dd4a0',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#00a896',
   },
   suspendBtnLg: {
     backgroundColor: 'rgba(245,158,11,0.15)',
@@ -1242,7 +1242,7 @@ const styles = StyleSheet.create({
     borderColor: '#30363d',
   },
   previewCloseText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 13,
     fontWeight: '800',
   },

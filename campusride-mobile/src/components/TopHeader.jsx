@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Modal,
+  View, Text, TouchableOpacity, StyleSheet, Modal, Image,
   ScrollView, Alert as RNAlert, DeviceEventEmitter, Platform, StatusBar as RNStatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,7 +32,9 @@ function getHeaderEmoji(title) {
   return '🛵';
 }
 
-export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy', showBack, highlightProfile = false, showNotification, showProfile = true }) {
+const HOGO_LOGO = require('../../assets/hogo-logo.png');
+
+export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match', showBack, highlightProfile = false, showNotification, showProfile = true }) {
   const navigation = useNavigation();
   const { user, logout } = useAuth();
   const { isDark, toggleTheme, colors: tc } = useTheme();
@@ -146,7 +148,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
   };
 
   const initials = (user?.name || 'U').split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  const isDashboard = (title === 'HOGO' || title === 'Dashboard') && subtitle === 'Find Your Match';
+  const isDashboard = (title === 'HOGO' || title === 'Hogo' || title === 'Dashboard') && subtitle === 'Find Your Match';
   const canGoBack = showBack === false || isDashboard ? false : (showBack === true ? true : (navigation?.canGoBack ? navigation.canGoBack() : false));
   const emoji = getHeaderEmoji(title);
 
@@ -156,7 +158,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
 
   return (
     <>
-      <View style={[styles.header, { backgroundColor: isDark ? colors.surface : "#ffffff", borderBottomColor: isDark ? colors.border : "#e2e8f0" }, fallbackTopPad > 0 && { paddingTop: 10 + fallbackTopPad }]}>
+      <View style={[styles.header, { backgroundColor: isDark ? '#12345A' : '#ffffff', borderBottomColor: isDark ? '#214E7A' : '#D1DCE8' }, fallbackTopPad > 0 && { paddingTop: 10 + fallbackTopPad }]}>
         {/* Brand with Back Button */}
         <View style={styles.brandContainer}>
           {canGoBack && (
@@ -180,13 +182,15 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
-              <Text style={{ fontSize: 26, fontWeight: '900', color: isDark ? '#ffffff' : '#0f172a' }}>←</Text>
+              <Text style={{ fontSize: 26, fontWeight: '900', color: isDark ? '#ffffff' : '#12345A' }}>←</Text>
             </TouchableOpacity>
           )}
-          <Text style={styles.brandLogo}>{emoji}</Text>
+          <View style={[styles.brandLogoFrame, { borderColor: '#00a896', backgroundColor: '#ffffff' }]}>
+            <Image source={HOGO_LOGO} style={styles.brandLogoImg} resizeMode="contain" />
+          </View>
           <View style={{ flexShrink: 1 }}>
-            <Text style={[styles.brandTitle, { color: isDark ? '#edf0f7' : '#0f172a' }]} numberOfLines={1}>{title}</Text>
-            {subtitle ? <Text style={[styles.brandSub, { color: isDark ? '#8b96b0' : '#475569' }]} numberOfLines={1}>{subtitle}</Text> : null}
+            <Text style={[styles.brandTitle, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>{title === 'HOGO' ? 'Hogo' : title}</Text>
+            {subtitle ? <Text style={[styles.brandSub, { color: isDark ? '#C5D4E4' : '#435D7A' }]} numberOfLines={1}>{subtitle}</Text> : null}
           </View>
         </View>
 
@@ -219,7 +223,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
           {/* Profile Avatar Button */}
           {showProfile && (
             <TouchableOpacity
-              style={[styles.avatarBtn, highlightProfile && { borderColor: '#f5a623', borderWidth: 2.5, backgroundColor: 'rgba(245,166,35,0.25)', shadowColor: '#f5a623', shadowRadius: 10, shadowOpacity: 0.8, elevation: 8 }]}
+              style={[styles.avatarBtn, highlightProfile && { borderColor: '#00a896', borderWidth: 2.5, backgroundColor: 'rgba(0, 168, 150,0.25)', shadowColor: '#00a896', shadowRadius: 10, shadowOpacity: 0.8, elevation: 8 }]}
               onPress={() => setModalVisible(true)}
               activeOpacity={0.8}
               accessibilityRole="button"
@@ -246,14 +250,14 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
           activeOpacity={1}
           onPress={() => setModalVisible(false)}
         >
-          <View style={[styles.dropdownCard, { backgroundColor: isDark ? "#101520" : "#ffffff", borderColor: isDark ? colors.border : "#cbd5e1" }]}>
+          <View style={[styles.dropdownCard, { backgroundColor: isDark ? "#12345A" : "#ffffff", borderColor: isDark ? colors.border : "#cbd5e1" }]}>
             {/* User Header with Bulb Theme Switcher */}
             <View style={styles.dropdownUser}>
               <View style={styles.largeAvatar}>
                 <Text style={styles.largeAvatarText}>{initials}</Text>
               </View>
               <View style={{ flex: 1, marginRight: 6 }}>
-                <Text style={[styles.userName, { color: isDark ? colors.text : "#0f172a" }]} numberOfLines={1}>{user?.name || 'HOGO User'}</Text>
+                <Text style={[styles.userName, { color: isDark ? colors.text : "#12345A" }]} numberOfLines={1}>{user?.name || 'HOGO User'}</Text>
                 <Text style={[styles.userEmail, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>{user?.email}</Text>
                 {user?.college && <Text style={[styles.userCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>🏫 {user.college}</Text>}
               </View>
@@ -264,8 +268,8 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
                 style={[
                   styles.themeBulbBtn,
                   {
-                    backgroundColor: isDark ? 'rgba(245,166,35,0.18)' : '#fef3c7',
-                    borderColor: isDark ? '#f5a623' : '#d97706',
+                    backgroundColor: isDark ? 'rgba(0,168,150,0.18)' : '#E0F7F4',
+                    borderColor: '#00a896',
                   }
                 ]}
                 activeOpacity={0.7}
@@ -315,7 +319,7 @@ export default function TopHeader({ title = 'HOGO', subtitle = 'Find Your Buddy'
 }
 
 function MenuItem({ icon, label, onPress, highlight, isDark }) {
-  const textColor = highlight ? colors.accent : (isDark ? '#edf0f7' : '#0f172a');
+  const textColor = highlight ? colors.accent : (isDark ? '#ffffff' : '#12345A');
   const arrowColor = isDark ? '#4e566d' : '#94a3b8';
   return (
     <TouchableOpacity
@@ -356,6 +360,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   brandLogo: { fontSize: 24 },
+  brandLogoFrame: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  brandLogoImg: {
+    width: 34,
+    height: 34,
+  },
   brandTitle: { color: colors.accent, fontSize: 18, fontWeight: '800' },
   brandSub: { color: colors.text3, fontSize: 11, fontWeight: '600' },
 

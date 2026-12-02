@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1.5,
   },
   badgeText: {
-    color: '#000',
+    color: '#ffffff',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,

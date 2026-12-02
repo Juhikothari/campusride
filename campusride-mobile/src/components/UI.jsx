@@ -9,7 +9,7 @@ import { colors, radius, spacing, commonStyles } from '../theme';
 
 // ── Button ────────────────────────────────────────────
 export function Btn({ label, onPress, variant = 'primary', loading = false, disabled = false, style, textStyle, icon }) {
-  const { isDark } = useTheme();
+  const { isDark, colors: tc } = useTheme();
   const isPrimary  = variant === 'primary';
   const isOutline  = variant === 'outline';
   const isGhost    = variant === 'ghost';
@@ -22,8 +22,8 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
       activeOpacity={0.75}
       style={[
         styles.btn,
-        isPrimary && styles.btnPrimary,
-        isOutline && [styles.btnOutline, { borderColor: isDark ? colors.border2 : '#cbd5e1' }],
+        isPrimary && { backgroundColor: tc?.accent || '#00a896' },
+        isOutline && [styles.btnOutline, { borderColor: isDark ? (tc?.border2 || '#2F6294') : '#A8BACD' }],
         isGhost   && styles.btnGhost,
         isDanger  && styles.btnDanger,
         (disabled || loading) && styles.btnDisabled,
@@ -31,7 +31,7 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isPrimary || isDanger ? '#000' : colors.accent} size="small" />
+        <ActivityIndicator color={isPrimary || isDanger ? '#ffffff' : (tc?.accent || '#00a896')} size="small" />
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {icon && <Text style={{ fontSize: 16 }}>{icon}</Text>}
@@ -39,8 +39,8 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
             style={[
               styles.btnText,
               isPrimary && styles.btnPrimaryText,
-              isOutline && [styles.btnOutlineText, { color: isDark ? colors.text : '#0f172a' }],
-              isGhost   && [styles.btnGhostText, { color: isDark ? colors.text2 : '#475569' }],
+              isOutline && [styles.btnOutlineText, { color: isDark ? '#ffffff' : '#12345A' }],
+              isGhost   && [styles.btnGhostText, { color: isDark ? '#C5D4E4' : '#435D7A' }],
               isDanger  && styles.btnDangerText,
               textStyle,
             ]}
@@ -69,7 +69,7 @@ export function Input({ label, error, icon, rightIcon, isPassword, style, contai
       <View style={[
         styles.inputWrap,
         {
-          backgroundColor: isDark ? '#161c2a' : '#ffffff',
+          backgroundColor: isDark ? '#173F6B' : '#ffffff',
           borderColor: error ? colors.red : (isDark ? '#26344d' : '#cbd5e1'),
         }
       ]}>
@@ -77,14 +77,14 @@ export function Input({ label, error, icon, rightIcon, isPassword, style, contai
         <TextInput
           style={[
             styles.input,
-            { color: isDark ? '#edf0f7' : '#0f172a' },
+            { color: isDark ? '#ffffff' : '#12345A' },
             icon && { paddingLeft: 40 },
             (rightIcon || isPassword) && { paddingRight: isPassword ? 48 : 44 },
             style
           ]}
           placeholderTextColor={isDark ? colors.text3 : '#94a3b8'}
-          cursorColor="#f5a623"
-          selectionColor="rgba(245,166,35,0.3)"
+          cursorColor="#00a896"
+          selectionColor="rgba(0, 168, 150,0.3)"
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -117,8 +117,8 @@ export function Input({ label, error, icon, rightIcon, isPassword, style, contai
 export function Card({ children, style, onPress }) {
   const { isDark } = useTheme();
   const cardTheme = {
-    backgroundColor: isDark ? '#101520' : '#ffffff',
-    borderColor: isDark ? '#212840' : '#e2e8f0',
+    backgroundColor: isDark ? '#12345A' : '#ffffff',
+    borderColor: isDark ? '#214E7A' : '#e2e8f0',
   };
   if (onPress) {
     return (
@@ -179,7 +179,7 @@ export function EmptyState({ icon, title, subtitle, action, actionLabel }) {
   return (
     <View style={styles.emptyState}>
       <Text style={{ fontSize: 52, marginBottom: 12 }}>{icon}</Text>
-      <Text style={[styles.emptyTitle, { color: isDark ? colors.text : '#0f172a' }]}>{title}</Text>
+      <Text style={[styles.emptyTitle, { color: isDark ? colors.text : '#12345A' }]}>{title}</Text>
       {subtitle && <Text style={[styles.emptySubtitle, { color: isDark ? colors.text2 : '#475569' }]}>{subtitle}</Text>}
       {action && actionLabel && (
         <Btn label={actionLabel} onPress={action} style={{ marginTop: 20, minWidth: 160 }} />
@@ -195,7 +195,7 @@ export function TogglePill({ options, value, onChange }) {
     <View style={[
       styles.toggleRow,
       {
-        backgroundColor: isDark ? '#161c2a' : '#f1f5f9',
+        backgroundColor: isDark ? '#173F6B' : '#f1f5f9',
         borderColor: isDark ? '#26344d' : '#cbd5e1',
         borderWidth: 1,
       }
@@ -218,8 +218,8 @@ export function TogglePill({ options, value, onChange }) {
             {opt.icon && <Text style={{ fontSize: 13, marginRight: 4 }}>{opt.icon}</Text>}
             <Text style={[
               styles.togglePillText,
-              { color: isDark ? '#8b96b0' : '#475569' },
-              isSel && { color: '#000000', fontWeight: '800' }
+              { color: isDark ? '#C5D4E4' : '#435D7A' },
+              isSel && { color: '#ffffff', fontWeight: '800' }
             ]}>
               {opt.label}
             </Text>
@@ -239,13 +239,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnPrimary:     { backgroundColor: colors.accent },
+  btnPrimary:     { backgroundColor: '#00a896' },
   btnOutline:     { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border2 },
   btnGhost:       { backgroundColor: 'transparent' },
   btnDanger:      { backgroundColor: colors.red },
   btnDisabled:    { opacity: 0.5 },
   btnText:        { fontSize: 15, fontWeight: '600' },
-  btnPrimaryText: { color: '#000', fontWeight: '700' },
+  btnPrimaryText: { color: '#ffffff', fontWeight: '700' },
   btnOutlineText: { color: colors.text },
   btnGhostText:   { color: colors.text2 },
   btnDangerText:  { color: '#fff', fontWeight: '700' },

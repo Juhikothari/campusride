@@ -2742,3 +2742,72 @@ test('MULTI-SEEKER CHECKLIST & STOP PICKUP PROGRESSION: Per-booking checklist is
     await Ride.deleteOne({ _id: multiRide._id });
   }
 });
+
+test('SEEKER BOOKING LIMIT: Seeker can only have 1 active/pending ride booking at a time', async () => {
+  const Ride = require('../rides/rides.model');
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+
+  const rideA = await Ride.create({
+    providerId: normalUser1._id,
+    pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNSIT Gate' },
+    drop: { type: 'Point', coordinates: [77.58, 12.95], address: 'Majestic' },
+    date: new Date(Date.now() + 3600 * 1000),
+    time: '10:00',
+    seatsAvailable: 2,
+    costPerSeat: 30,
+    vehicleType: 'car',
+    college: normalUser1.college,
+    status: 'active',
+  });
+
+  const rideB = await Ride.create({
+    providerId: adminUser._id,
+    pickup: { type: 'Point', coordinates: [77.51, 12.91], address: 'RNSIT Block B' },
+    drop: { type: 'Point', coordinates: [77.59, 12.96], address: 'MG Road' },
+    date: new Date(Date.now() + 7200 * 1000),
+    time: '11:00',
+    seatsAvailable: 2,
+    costPerSeat: 35,
+    vehicleType: 'car',
+    college: normalUser1.college,
+    status: 'active',
+  });
+
+  const origSeeker2Kyc = normalUser2.kycStatus;
+  await User.findByIdAndUpdate(normalUser2._id, { kycStatus: 'approved' });
+  try {
+    // 1. Seeker (normalUser2) requests rideA -> 201 pending
+    const r1 = await fetch(`${baseUrl}/api/booking/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser2}` },
+      body: JSON.stringify({ rideId: rideA._id.toString(), seats: 1 }),
+    });
+    assert.equal(r1.status, 201);
+    const b1 = await r1.json();
+
+    // 2. While pending on rideA, booking rideB must be rejected (400 ACTIVE_BOOKING_EXISTS)
+    const r2 = await fetch(`${baseUrl}/api/booking/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser2}` },
+      body: JSON.stringify({ rideId: rideB._id.toString(), seats: 1 }),
+    });
+    assert.equal(r2.status, 400);
+    const err2 = await r2.json();
+    assert.equal(err2.code, 'ACTIVE_BOOKING_EXISTS');
+
+    // 3. Cancel rideA booking -> now rideB booking succeeds
+    await Booking.findByIdAndUpdate(b1.booking._id, { status: 'cancelled' });
+    const r3 = await fetch(`${baseUrl}/api/booking/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser2}` },
+      body: JSON.stringify({ rideId: rideB._id.toString(), seats: 1 }),
+    });
+    assert.equal(r3.status, 201);
+  } finally {
+    await User.findByIdAndUpdate(normalUser2._id, { kycStatus: origSeeker2Kyc });
+    await Notification.deleteMany({ 'data.rideId': { $in: [rideA._id, rideB._id] } });
+    await Booking.deleteMany({ rideId: { $in: [rideA._id, rideB._id] } });
+    await Ride.deleteMany({ _id: { $in: [rideA._id, rideB._id] } });
+  }
+});

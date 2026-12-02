@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HOGO",
+    "name": "Hogo",
     "slug": "campusride",
     "version": "1.1.0",
     "orientation": "portrait",
@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#07090d"
+      "backgroundColor": "#F4F7FA"
     },
     "assetBundlePatterns": [
       "**/*"
@@ -28,7 +28,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#07090d"
+        "backgroundColor": "#F4F7FA"
       },
       "package": "com.campusride.app",
       "versionCode": 2,
@@ -60,13 +60,14 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/icon.png",
-          "color": "#f5a623"
+          "icon": "./assets/notification-icon.png",
+          "color": "#00a896"
         }
       ],
       "expo-font",
       "expo-secure-store",
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      "./plugins/withHogoSmsQueries"
     ],
     "extra": {
       "eas": {

@@ -9,21 +9,21 @@ export default function RewardsScreen({ navigation }) {
   const { isDark } = useTheme();
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <TopHeader title="Campus Rewards" subtitle="Milestone Perks & Offers" showBack={true} />
 
       <View style={styles.centerContainer}>
         <View style={[
           styles.iconCircle,
           {
-            backgroundColor: isDark ? 'rgba(245,166,35,0.15)' : '#fffbeb',
-            borderColor: isDark ? 'rgba(245,166,35,0.35)' : '#fde047',
+            backgroundColor: isDark ? 'rgba(0, 168, 150,0.15)' : '#fffbeb',
+            borderColor: isDark ? 'rgba(0, 168, 150,0.35)' : '#fde047',
           }
         ]}>
           <Text style={{ fontSize: 44 }}>🎁</Text>
         </View>
 
-        <Text style={[styles.title, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+        <Text style={[styles.title, { color: isDark ? '#ffffff' : '#12345A' }]}>
           Campus Rewards
         </Text>
         <Text style={[styles.subtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>

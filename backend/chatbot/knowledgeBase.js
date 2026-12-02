@@ -225,7 +225,7 @@ const KNOWLEDGE_SECTIONS = [
     keywords: ['delete account', 'remove account', 'close account', 'deactivate'],
     content: `Account Deletion Status:
 • Self-service in-app account deletion is NOT currently available as an automated button inside Profile.
-• To request permanent deletion of your account and associated rides/bookings, please submit a request via Menu > Contact Support (which emails campus support administrators) so an Admin can process deletion.`
+• To request permanent deletion of your account and associated rides/bookings, please submit a request via Menu > Contact Support or email admin@hogo.company so an Admin can process deletion.`
   },
   {
     id: 'privacy-data-protection',

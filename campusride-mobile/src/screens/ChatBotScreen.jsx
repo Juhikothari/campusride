@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
   ScrollView, KeyboardAvoidingView, Platform, StyleSheet,
-  ActivityIndicator, Linking,
+  ActivityIndicator, Linking, Alert as RNAlert, Image,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -191,12 +191,15 @@ export default function ChatBotScreen({ navigation }) {
 
     const phone = await resolveEmergencyPhone(user);
     const userName = user?.name || user?.usn || 'Campus Commuter';
-    const smsText = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on HOGO!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'HOGO Campus Ride Active'}`;
-    await openSmsOnlyComposer(phone, smsText);
+    const smsText = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on Hogo!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Hogo Campus Ride Active'}`;
+    const launched = await openSmsOnlyComposer(phone, smsText);
+    if (!launched) {
+      RNAlert.alert('SMS App Unavailable', 'Could not open your device SMS app automatically. Please dial 112 or message your emergency contact directly.');
+    }
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top', 'bottom']}>
       {/* Unified clean header */}
       <View style={[styles.botHeader, { backgroundColor: isDark ? colors.surface : '#ffffff', borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
         <View style={styles.botInfo}>
@@ -206,14 +209,14 @@ export default function ChatBotScreen({ navigation }) {
             activeOpacity={0.7}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={[styles.backBtnText, { color: isDark ? '#ffffff' : '#0f172a' }]}>←</Text>
+            <Text style={[styles.backBtnText, { color: isDark ? '#ffffff' : '#12345A' }]}>←</Text>
           </TouchableOpacity>
-          <View style={[styles.botAvatar, { backgroundColor: isDark ? colors.accentDim : 'rgba(245,166,35,0.15)' }]}>
-            <MaterialCommunityIcons name="robot-happy-outline" size={22} color={colors.accent} />
+          <View style={[styles.botAvatar, { backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#00a896', overflow: 'hidden' }]}>
+            <Image source={require('../../assets/hogo-logo.png')} style={{ width: 32, height: 32 }} resizeMode="contain" />
             <View style={styles.onlineDot} />
           </View>
           <View>
-            <Text style={[styles.botTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>HOGO AI Assistant</Text>
+            <Text style={[styles.botTitle, { color: isDark ? '#ffffff' : '#12345A' }]}>Hogo AI Assistant</Text>
             <Text style={[styles.botStatus, { color: isDark ? '#8b96b0' : '#475569' }]}>Context-Aware Campus Helper</Text>
           </View>
         </View>
@@ -229,8 +232,8 @@ export default function ChatBotScreen({ navigation }) {
       </View>
 
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc' }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         <ScrollView
@@ -281,7 +284,7 @@ export default function ChatBotScreen({ navigation }) {
                       styles.msgText,
                       isUser
                         ? styles.msgTextUser
-                        : [styles.msgTextAssistant, { color: m.isError ? '#ef4444' : (isDark ? colors.text : '#0f172a') }]
+                        : [styles.msgTextAssistant, { color: m.isError ? '#ef4444' : (isDark ? colors.text : '#12345A') }]
                     ]}
                   >
                     {m.content}
@@ -311,7 +314,7 @@ export default function ChatBotScreen({ navigation }) {
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={{
-                          backgroundColor: '#f5a623',
+                          backgroundColor: '#00a896',
                           borderRadius: radius.md,
                           paddingHorizontal: 14,
                           paddingVertical: 10,
@@ -325,7 +328,7 @@ export default function ChatBotScreen({ navigation }) {
                         accessibilityRole="button"
                         accessibilityLabel="Send SOS SMS to emergency contact"
                       >
-                        <Text style={{ color: '#000000', fontSize: 13, fontWeight: '900' }}>
+                        <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '900' }}>
                           📩 Send SOS SMS
                         </Text>
                       </TouchableOpacity>
@@ -378,14 +381,25 @@ export default function ChatBotScreen({ navigation }) {
           )}
         </ScrollView>
 
-        <View style={[styles.inputContainer, { backgroundColor: isDark ? colors.surface : '#ffffff', borderTopColor: isDark ? colors.border : '#e2e8f0', paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.inputContainer, { backgroundColor: isDark ? colors.surface : '#ffffff', borderTopColor: isDark ? colors.border : '#D1DCE8', paddingBottom: Math.max(insets.bottom, 12) }]}>
           <TextInput
-            style={[styles.input, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', color: isDark ? colors.text : '#0f172a', borderColor: isDark ? colors.border : '#cbd5e1' }]}
+            style={[
+              styles.input,
+              {
+                backgroundColor: isDark ? colors.surface2 : '#F4F7FA',
+                color: isDark ? '#ffffff' : '#12345A',
+                borderColor: isDark ? colors.border : '#D1DCE8',
+                minHeight: 42,
+                maxHeight: 112,
+              }
+            ]}
             value={input}
             onChangeText={setInput}
-            placeholder="Ask anything about HOGO..."
-            placeholderTextColor={isDark ? colors.text3 : '#64748b'}
+            placeholder="Ask anything about Hogo..."
+            placeholderTextColor={isDark ? colors.text3 : '#6E849E'}
             multiline
+            scrollEnabled={true}
+            textAlignVertical="top"
             maxLength={1000}
             editable={!loading}
           />
@@ -394,15 +408,15 @@ export default function ChatBotScreen({ navigation }) {
               styles.sendBtn,
               {
                 backgroundColor: (!input.trim() || loading)
-                  ? (isDark ? 'rgba(245, 166, 35, 0.25)' : '#e2e8f0')
-                  : colors.accent,
+                  ? (isDark ? 'rgba(0, 168, 150, 0.25)' : '#E2EAF2')
+                  : '#00a896',
               }
             ]}
             onPress={() => handleSend()}
             disabled={!input.trim() || loading}
             activeOpacity={0.8}
           >
-            <Text style={[styles.sendBtnText, { color: (!input.trim() || loading) ? (isDark ? '#64748b' : '#94a3b8') : '#000000' }]}>➤</Text>
+            <Text style={[styles.sendBtnText, { color: (!input.trim() || loading) ? (isDark ? '#7E98B3' : '#6E849E') : '#ffffff' }]}>➤</Text>
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>

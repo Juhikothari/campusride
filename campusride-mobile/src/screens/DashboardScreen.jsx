@@ -42,7 +42,7 @@ const MAIN_SERVICES = [
     key: 'Community',
     title: 'Community',
     sub: 'Posts, chat and campus alerts',
-    iconBg: '#1e2430',
+    iconBg: '#214E7A',
   },
   {
     key: 'WalkTogether',
@@ -579,11 +579,18 @@ export default function DashboardScreen({ navigation }) {
         fetchActiveTrip();
       }
     });
+    const unsubFocus = navigation?.addListener ? navigation.addListener('focus', fetchActiveTrip) : () => {};
+    const subTripUpdated = DeviceEventEmitter.addListener('ACTIVE_TRIP_UPDATED', fetchActiveTrip);
+    const subBookingChanged = DeviceEventEmitter.addListener('BOOKING_STATUS_CHANGED', fetchActiveTrip);
+
     return () => {
       clearInterval(interval);
       unsubSocket();
+      unsubFocus();
+      subTripUpdated.remove();
+      subBookingChanged.remove();
     };
-  }, [fetchActiveTrip, user?.college, user?._id, user?.userId, user?.id]);
+  }, [fetchActiveTrip, user?.college, user?._id, user?.userId, user?.id, navigation]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
@@ -680,7 +687,7 @@ export default function DashboardScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       {/* Top Header matching Images 2 & 3 */}
       <TopHeader title="HOGO" subtitle="Find Your Match" showBack={false} highlightProfile={showOnboardingPopup && (ONBOARDING_STEPS[popupStep]?.targetKey === 'Profile')} />
 
@@ -698,11 +705,11 @@ export default function DashboardScreen({ navigation }) {
         }
       >
         {/* Hey Greeting Hero Card */}
-        <View style={[styles.heroCard, { backgroundColor: isDark ? '#0e1218' : '#ffffff', borderColor: isDark ? '#1e2430' : '#e2e8f0' }]}>
+        <View style={[styles.heroCard, { backgroundColor: isDark ? '#12345A' : '#ffffff', borderColor: isDark ? '#214E7A' : '#e2e8f0' }]}>
           <View style={styles.heroGlowCircle} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.heroGreeting, { color: isDark ? colors.text : '#0f172a' }]}>Hey, {firstName} 👋</Text>
+              <Text style={[styles.heroGreeting, { color: isDark ? colors.text : '#12345A' }]}>Hey, {firstName} 👋</Text>
               <View style={styles.collegeRow}>
                 <Text style={{ fontSize: 13, marginRight: 4 }}>🏫</Text>
                 <Text style={[styles.heroCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>{collegeName}</Text>
@@ -760,7 +767,7 @@ export default function DashboardScreen({ navigation }) {
                 <TouchableOpacity
                   style={[
                     styles.serviceCard,
-                    { backgroundColor: isDark ? '#0e1218' : '#ffffff', borderColor: isDark ? '#1e2533' : '#e2e8f0' },
+                    { backgroundColor: isDark ? '#12345A' : '#ffffff', borderColor: isDark ? '#1e2533' : '#e2e8f0' },
                     isTourTarget && styles.serviceCardTourActive,
                     isHighlighted && styles.serviceCardOnbHighlighted,
                   ]}
@@ -785,10 +792,10 @@ export default function DashboardScreen({ navigation }) {
                 >
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Text style={[styles.serviceTitle, { color: isDark ? colors.text : '#0f172a' }]}>{item.title}</Text>
+                      <Text style={[styles.serviceTitle, { color: isDark ? colors.text : '#12345A' }]}>{item.title}</Text>
                       {item.key === 'Community' && unreadCommunityCount > 0 && (
                         <View style={{
-                          backgroundColor: '#f5a623',
+                          backgroundColor: '#00a896',
                           paddingHorizontal: 7,
                           paddingVertical: 2,
                           borderRadius: 10,
@@ -840,16 +847,16 @@ export default function DashboardScreen({ navigation }) {
         {activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'cancelled' && (
           <View style={styles.activeTripSection}>
             <Text style={[styles.sectionLabel, { color: isDark ? colors.text2 : '#475569' }]}>ACTIVE TRIP STATUS</Text>
-            <View style={[styles.activeTripCard, { backgroundColor: isDark ? '#0c1017' : '#ffffff', borderColor: isDark ? colors.accent : '#f5a623' }]}>
+            <View style={[styles.activeTripCard, { backgroundColor: isDark ? '#0c1017' : '#ffffff', borderColor: isDark ? colors.accent : '#00a896' }]}>
 
               {/* Seeker: Confirmed Provider and Vehicle with Fare (In place of Map) */}
               {tripRole === 'rider' && (
                 <View style={{ gap: 10 }}>
                   <View style={{
-                    backgroundColor: isDark ? 'rgba(245,166,35,0.08)' : '#fffbeb',
+                    backgroundColor: isDark ? 'rgba(0, 168, 150,0.08)' : '#fffbeb',
                     borderRadius: radius.lg,
                     borderWidth: 1.5,
-                    borderColor: isDark ? 'rgba(245,166,35,0.3)' : '#fde047',
+                    borderColor: isDark ? 'rgba(0, 168, 150,0.3)' : '#fde047',
                     padding: 14,
                   }}>
                     <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginBottom: 8 }}>
@@ -869,7 +876,7 @@ export default function DashboardScreen({ navigation }) {
                         <Text style={{ fontSize: 20 }}>🪪</Text>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 15, fontWeight: '800' }}>
+                        <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 15, fontWeight: '800' }}>
                           🪪 USN: {getDisplayUSN(activeTrip.providerId || activeTrip.providerUsn, 'Buddy')}
                         </Text>
                         <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12.5, marginTop: 2 }}>
@@ -880,12 +887,12 @@ export default function DashboardScreen({ navigation }) {
                         <View style={{
                           backgroundColor: isDark ? '#000000' : '#ffffff',
                           borderWidth: 1.5,
-                          borderColor: isDark ? '#334155' : '#0f172a',
+                          borderColor: isDark ? '#334155' : '#12345A',
                           borderRadius: radius.sm,
                           paddingHorizontal: 8,
                           paddingVertical: 4,
                         }}>
-                          <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 }}>
+                          <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 }}>
                             {activeTrip.vehicleNumber || activeTrip.providerId?.kycDocuments?.vehicleNumber}
                           </Text>
                         </View>
@@ -910,15 +917,15 @@ export default function DashboardScreen({ navigation }) {
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    backgroundColor: isDark ? 'rgba(45,212,160,0.1)' : '#ecfdf5',
+                    backgroundColor: isDark ? 'rgba(0, 168, 150,0.1)' : '#ecfdf5',
                     borderWidth: 1.5,
-                    borderColor: isDark ? '#2dd4a0' : '#10b981',
+                    borderColor: isDark ? '#00a896' : '#10b981',
                     borderRadius: radius.md,
                     paddingHorizontal: 14,
                     paddingVertical: 10,
                   }}>
                     <View>
-                      <Text style={{ color: isDark ? '#2dd4a0' : '#047857', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 }}>
+                      <Text style={{ color: isDark ? '#00a896' : '#047857', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 }}>
                         💰 FARE TO PAY PROVIDER
                       </Text>
                       <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2 }}>
@@ -926,7 +933,7 @@ export default function DashboardScreen({ navigation }) {
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={{ color: isDark ? '#2dd4a0' : '#047857', fontSize: 20, fontWeight: '900' }}>
+                      <Text style={{ color: isDark ? '#00a896' : '#047857', fontSize: 20, fontWeight: '900' }}>
                         ₹{activeTrip.fare || activeTrip.seekerFare || 35}
                       </Text>
                       <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10 }}>
@@ -960,7 +967,7 @@ export default function DashboardScreen({ navigation }) {
                         borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
                       }}>
                         <View style={{ flex: 1 }}>
-                          <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 14, fontWeight: '800' }}>
+                          <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 14, fontWeight: '800' }}>
                             🪪 USN: {buddy.usn}
                           </Text>
                           {buddy.college ? (
@@ -977,7 +984,7 @@ export default function DashboardScreen({ navigation }) {
                               flexDirection: 'row',
                               alignItems: 'center',
                               gap: 6,
-                              backgroundColor: isDark ? 'rgba(245,166,35,0.18)' : '#fef3c7',
+                              backgroundColor: isDark ? 'rgba(0, 168, 150,0.18)' : '#E0F7F4',
                               paddingHorizontal: 12,
                               paddingVertical: 6,
                               borderRadius: radius.md,
@@ -993,7 +1000,7 @@ export default function DashboardScreen({ navigation }) {
                     ))
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 14, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 14, fontWeight: '800' }}>
                         🪪 USN: {activeTrip.matchedPassengerName || 'Buddy'}
                       </Text>
                       {activeTrip.matchedPassengerPhone ? (
@@ -1004,7 +1011,7 @@ export default function DashboardScreen({ navigation }) {
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 6,
-                            backgroundColor: isDark ? 'rgba(245,166,35,0.18)' : '#fef3c7',
+                            backgroundColor: isDark ? 'rgba(0, 168, 150,0.18)' : '#E0F7F4',
                             paddingHorizontal: 12,
                             paddingVertical: 6,
                             borderRadius: radius.md,
@@ -1044,13 +1051,13 @@ export default function DashboardScreen({ navigation }) {
 
                   {/* Trip Stops (Ordered Commute Route renamed) */}
                   <View style={{
-                    backgroundColor: isDark ? '#101522' : '#f8fafc',
+                    backgroundColor: isDark ? '#101522' : '#F4F7FA',
                     borderRadius: radius.lg,
                     borderWidth: 1,
                     borderColor: isDark ? '#1e283d' : '#e2e8f0',
                     padding: 12,
                   }}>
-                    <Text style={{ color: isDark ? colors.accent : '#d97706', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8, marginBottom: 8 }}>
+                    <Text style={{ color: isDark ? colors.accent : '#00a896', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8, marginBottom: 8 }}>
                       📍 TRIP STOPS
                     </Text>
 
@@ -1067,7 +1074,7 @@ export default function DashboardScreen({ navigation }) {
                           <View style={{ gap: 8 }}>
                             {passengers.map((p, idx) => (
                               <View key={p.bookingId || idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 12, fontWeight: '700' }}>
+                                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 12, fontWeight: '700' }}>
                                   {idx + 1}. USN: {p.usn}
                                 </Text>
                                 <Text style={{
@@ -1105,7 +1112,7 @@ export default function DashboardScreen({ navigation }) {
                                 </Text>
                               </TouchableOpacity>
                             ) : !curPickup.checklistCompleted ? (
-                              <View style={{ backgroundColor: 'rgba(245,166,35,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
+                              <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
                                 <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
                                   ⏳ Waiting for Seeker {pNum} Checklist ({curPickup.usn})
                                 </Text>
@@ -1133,7 +1140,7 @@ export default function DashboardScreen({ navigation }) {
                                 }}
                                 activeOpacity={0.85}
                               >
-                                <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
+                                <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }}>
                                   ✓ Picked Up Seeker {pNum} (USN: {curPickup.usn})
                                 </Text>
                               </TouchableOpacity>
@@ -1176,7 +1183,7 @@ export default function DashboardScreen({ navigation }) {
                       onPress={() => navigation.navigate('ProviderBookings')}
                       activeOpacity={0.8}
                     >
-                      <Text style={{ color: isDark ? '#ffffff' : '#0f172a', fontSize: 12.5, fontWeight: '700' }}>
+                      <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 12.5, fontWeight: '700' }}>
                         📬 Ride Requests
                       </Text>
                     </TouchableOpacity>
@@ -1222,15 +1229,15 @@ export default function DashboardScreen({ navigation }) {
                     activeOpacity={0.8}
                   >
                     <Text style={{ fontSize: 16 }}>📋</Text>
-                    <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '700' }}>
+                    <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '700' }}>
                       My Bookings
                     </Text>
                   </TouchableOpacity>
 
                   {activeTrip.myStopStatus === 'picked_up' || activeTrip.myStopStatus === 'dropped' ? (
                     <View style={{ gap: 8 }}>
-                      <View style={{ backgroundColor: 'rgba(45,212,160,0.12)', borderWidth: 1, borderColor: '#2dd4a0', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
-                        <Text style={{ color: '#2dd4a0', fontSize: 12.5, fontWeight: '800' }}>✓ Picked Up — En Route to Destination</Text>
+                      <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: '#00a896', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
+                        <Text style={{ color: '#00a896', fontSize: 12.5, fontWeight: '800' }}>🚀 Trip In Progress — En Route to Destination</Text>
                       </View>
                       <TouchableOpacity
                         style={{
@@ -1253,7 +1260,7 @@ export default function DashboardScreen({ navigation }) {
                     <View style={{ gap: 8 }}>
                       {activeTrip.riderReachedSeeker ? (
                         <View style={{
-                          backgroundColor: isDark ? '#111827' : '#f8fafc',
+                          backgroundColor: isDark ? '#111827' : '#F4F7FA',
                           borderRadius: radius.lg,
                           borderWidth: 1.5,
                           borderColor: colors.accent,
@@ -1288,7 +1295,7 @@ export default function DashboardScreen({ navigation }) {
                               }}>
                                 {inlineChecks[item.key] && <Text style={{ color: '#fff', fontSize: 12, fontWeight: '900' }}>✓</Text>}
                               </View>
-                              <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 12.5, flex: 1 }}>{item.label}</Text>
+                              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 12.5, flex: 1 }}>{item.label}</Text>
                             </TouchableOpacity>
                           ))}
 
@@ -1437,15 +1444,15 @@ export default function DashboardScreen({ navigation }) {
             {/* Tagline Badge */}
             {ONBOARDING_STEPS[popupStep]?.tagline ? (
               <View style={{
-                backgroundColor: 'rgba(245, 166, 35, 0.12)',
+                backgroundColor: 'rgba(0, 168, 150, 0.12)',
                 borderRadius: 6,
                 paddingHorizontal: 8,
                 paddingVertical: 2,
                 marginBottom: 6,
                 borderWidth: 1,
-                borderColor: 'rgba(245, 166, 35, 0.3)',
+                borderColor: 'rgba(0, 168, 150, 0.3)',
               }}>
-                <Text style={{ color: '#F5A623', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
+                <Text style={{ color: '#00a896', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
                   {ONBOARDING_STEPS[popupStep].tagline}
                 </Text>
               </View>
@@ -1469,7 +1476,7 @@ export default function DashboardScreen({ navigation }) {
                 width: '100%',
               }}
             >
-              <Text style={[styles.onbTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>{ONBOARDING_STEPS[popupStep]?.title}</Text>
+              <Text style={[styles.onbTitle, { color: isDark ? '#ffffff' : '#12345A' }]}>{ONBOARDING_STEPS[popupStep]?.title}</Text>
               <Text style={[styles.onbDesc, { color: isDark ? '#8d98ad' : '#475569' }]}>{ONBOARDING_STEPS[popupStep]?.desc}</Text>
             </Animated.View>
 
@@ -1655,10 +1662,10 @@ const styles = StyleSheet.create({
   scroll: { padding: spacing.md, paddingBottom: 36 },
 
   heroCard: {
-    backgroundColor: '#0e1218',
+    backgroundColor: '#12345A',
     borderRadius: radius.xxl,
     borderWidth: 1,
-    borderColor: '#1e2430',
+    borderColor: '#214E7A',
     padding: 22,
     marginBottom: spacing.md,
     position: 'relative',
@@ -1671,7 +1678,7 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-    backgroundColor: 'rgba(245,166,35,0.06)',
+    backgroundColor: 'rgba(0, 168, 150,0.06)',
   },
   heroGreeting: {
     color: colors.text,
@@ -1706,7 +1713,7 @@ const styles = StyleSheet.create({
   serviceCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0e1218',
+    backgroundColor: '#12345A',
     borderWidth: 1.5,
     borderColor: '#1e2533',
     borderRadius: radius.xxl,
@@ -1828,7 +1835,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(245,166,35,0.12)',
+    backgroundColor: 'rgba(0, 168, 150,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1921,15 +1928,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   riderFareBox: {
-    backgroundColor: 'rgba(45, 212, 160, 0.12)',
+    backgroundColor: 'rgba(0, 168, 150, 0.12)',
     borderWidth: 1.5,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
     borderRadius: radius.md,
     padding: 12,
     marginBottom: 12,
   },
   riderFareTag: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -1940,7 +1947,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   riderFareAmount: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 22,
     fontWeight: '900',
   },
@@ -2012,7 +2019,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: 'rgba(245, 166, 35, 0.15)',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
     borderColor: colors.accent,
     alignItems: 'center',
@@ -2062,9 +2069,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.xxl,
     padding: 16,
     borderWidth: 1.5,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
     marginBottom: spacing.md,
-    shadowColor: '#2dd4a0',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 10,
@@ -2077,15 +2084,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   tourBannerBadge: {
-    backgroundColor: 'rgba(45, 212, 160, 0.15)',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
     borderRadius: radius.full,
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
   tourBannerBadgeText: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -2132,7 +2139,7 @@ const styles = StyleSheet.create({
   },
   tourNavNextBtn: {
     flex: 1,
-    backgroundColor: '#2dd4a0',
+    backgroundColor: '#00a896',
     borderRadius: radius.md,
     paddingVertical: 10,
     alignItems: 'center',
@@ -2153,24 +2160,24 @@ const styles = StyleSheet.create({
     paddingLeft: 4,
   },
   tourCurrentStopBadge: {
-    backgroundColor: 'rgba(45, 212, 160, 0.2)',
+    backgroundColor: 'rgba(0, 168, 150, 0.2)',
     borderWidth: 1,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
   tourCurrentStopText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
   serviceCardTourActive: {
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
     borderWidth: 2,
     backgroundColor: '#111827',
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 10,
@@ -2210,7 +2217,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1.5,
     borderColor: '#1e385c',
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25,
     shadowRadius: 18,
@@ -2272,7 +2279,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   popupRatingText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 12,
     fontWeight: '900',
   },
@@ -2311,12 +2318,12 @@ const styles = StyleSheet.create({
   },
 
   onboardingGoThroughBtn: {
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
     borderRadius: radius.md,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -2362,7 +2369,7 @@ const styles = StyleSheet.create({
   },
   popupDotActive: {
     width: 18,
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
   },
   popupDotInactive: {
     width: 6,
@@ -2378,7 +2385,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0d1522',
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
     padding: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
@@ -2394,16 +2401,16 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   floatingGuideBadge: {
-    backgroundColor: 'rgba(245, 166, 35, 0.2)',
+    backgroundColor: 'rgba(0, 168, 150, 0.2)',
     borderWidth: 1,
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 2,
     marginRight: 8,
   },
   floatingGuideBadgeText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.5,
@@ -2456,12 +2463,12 @@ const styles = StyleSheet.create({
   },
   floatingGuideNextBtn: {
     flex: 1,
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
     borderRadius: radius.md,
     paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -2501,15 +2508,15 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: 'rgba(245, 166, 35, 0.12)',
+    backgroundColor: 'rgba(0, 168, 150, 0.12)',
     borderWidth: 2,
-    borderColor: 'rgba(245, 166, 35, 0.45)',
+    borderColor: 'rgba(0, 168, 150, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
   },
   onbStepText: {
-    color: '#f5a623',
+    color: '#00a896',
     fontSize: 11,
     letterSpacing: 2,
     fontWeight: '900',
@@ -2546,7 +2553,7 @@ const styles = StyleSheet.create({
   },
   onbTrackFill: {
     height: '100%',
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
   },
   onbBikeRunner: {
     position: 'absolute',
@@ -2589,11 +2596,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   onbNextPill: {
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
     borderRadius: 20,
     paddingVertical: 10,
     paddingHorizontal: 20,
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -2606,7 +2613,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   onbHighlightCardBanner: {
-    backgroundColor: '#f5a623',
+    backgroundColor: '#00a896',
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: radius.sm,
@@ -2620,9 +2627,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   serviceCardOnbHighlighted: {
-    borderColor: '#f5a623',
+    borderColor: '#00a896',
     borderWidth: 2,
-    shadowColor: '#f5a623',
+    shadowColor: '#00a896',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.5,
     shadowRadius: 14,

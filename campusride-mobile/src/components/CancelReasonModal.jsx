@@ -60,7 +60,7 @@ export default function CancelReasonModal({
               style={{ maxHeight: 440 }}
               contentContainerStyle={{ paddingBottom: 6 }}
             >
-              <Text style={[styles.title, { color: isDark ? colors.text : '#0f172a' }]}>{title}</Text>
+              <Text style={[styles.title, { color: isDark ? colors.text : '#12345A' }]}>{title}</Text>
               <Text style={styles.subtitle}>{subtitle}</Text>
 
               {CANCELLATION_REASONS.map(reason => {
@@ -75,7 +75,7 @@ export default function CancelReasonModal({
                       }
                     }}
                     style={[styles.optionRow, {
-                      backgroundColor: active ? 'rgba(248,113,113,0.12)' : (isDark ? '#1a202c' : '#f8fafc'),
+                      backgroundColor: active ? 'rgba(248,113,113,0.12)' : (isDark ? '#1a202c' : '#F4F7FA'),
                       borderColor: active ? colors.red : (isDark ? colors.border : '#cbd5e1'),
                     }]}
                     activeOpacity={0.75}
@@ -87,7 +87,7 @@ export default function CancelReasonModal({
                       {active && <View style={styles.radioInner} />}
                     </View>
                     <Text style={[styles.optionText, {
-                      color: isDark ? colors.text : '#0f172a',
+                      color: isDark ? colors.text : '#12345A',
                       fontWeight: active ? '700' : '500',
                     }]}>
                       {reason}
@@ -106,7 +106,7 @@ export default function CancelReasonModal({
                   style={[styles.input, {
                     backgroundColor: isDark ? '#0d1117' : '#f1f5f9',
                     borderColor: isDark ? colors.border : '#cbd5e1',
-                    color: isDark ? colors.text : '#0f172a',
+                    color: isDark ? colors.text : '#12345A',
                   }]}
                   multiline
                   numberOfLines={3}
@@ -121,7 +121,7 @@ export default function CancelReasonModal({
                   disabled={loading}
                   style={[styles.keepBtn, { borderColor: isDark ? colors.border : '#cbd5e1' }]}
                 >
-                  <Text style={[styles.keepBtnText, { color: isDark ? colors.text : '#0f172a' }]}>Keep Ride</Text>
+                  <Text style={[styles.keepBtnText, { color: isDark ? colors.text : '#12345A' }]}>Keep Ride</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity

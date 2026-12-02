@@ -185,7 +185,7 @@ export default function MyBookingsScreen({ navigation }) {
   );
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <TopHeader title="My Bookings" subtitle="Track your rides and bookings" showBack={true} />
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -235,7 +235,7 @@ export default function MyBookingsScreen({ navigation }) {
                     >
                       <View style={{ flex: 1, marginRight: 8 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? colors.text : '#0f172a') }]}>
+                          <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? colors.text : '#12345A') }]}>
                             {ride ? `${fmtDate(ride.date)} · ${ride.time || '—'}` : `Booking #${b._id.slice(-6).toUpperCase()}`}
                           </Text>
                           <Text style={[styles.statusBadgeText, { color: STATUS_COLOR[b.status] || colors.text2 }]}>
@@ -246,7 +246,7 @@ export default function MyBookingsScreen({ navigation }) {
                           {getAddr(b.pickup || ride?.pickup)} → {getAddr(b.drop || ride?.drop)}
                         </Text>
                       </View>
-                      <View style={[styles.dropdownToggleBadge, { backgroundColor: isDark ? 'rgba(245,166,35,0.12)' : '#fffbeb' }]}>
+                      <View style={[styles.dropdownToggleBadge, { backgroundColor: isDark ? 'rgba(0, 168, 150,0.12)' : '#fffbeb' }]}>
                         <Text style={[styles.dropdownToggleText, { color: colors.accent }]}>
                           {isExpanded ? '▲ Hide' : '▼ Details'}
                         </Text>
@@ -263,7 +263,7 @@ export default function MyBookingsScreen({ navigation }) {
                               {VEHICLE_ICON[vType] || (vType === 'bike' ? '🏍️' : '🚗')}
                             </Text>
                             <View style={{ flex: 1 }}>
-                              <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 15, fontWeight: '800' }}>
+                              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 15, fontWeight: '800' }}>
                                 {ride.vehicleName || 'Campus Ride'}
                               </Text>
                               <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700', marginTop: 1 }}>
@@ -288,14 +288,14 @@ export default function MyBookingsScreen({ navigation }) {
                               <Text style={{ fontSize: 13, marginTop: 2, color: colors.green, fontWeight: '800' }}>📍</Text>
                               <View style={{ flex: 1 }}>
                                 <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10, fontWeight: '700' }}>PICKUP</Text>
-                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600' }}>{getAddr(b.pickup || ride.pickup)}</Text>
+                                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '600' }}>{getAddr(b.pickup || ride.pickup)}</Text>
                               </View>
                             </View>
                             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
                               <Text style={{ fontSize: 13, marginTop: 2, color: colors.red, fontWeight: '800' }}>🏁</Text>
                               <View style={{ flex: 1 }}>
                                 <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10, fontWeight: '700' }}>DROP</Text>
-                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 13, fontWeight: '600' }}>{getAddr(b.drop || ride.drop)}</Text>
+                                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '600' }}>{getAddr(b.drop || ride.drop)}</Text>
                               </View>
                             </View>
                           </View>
@@ -305,16 +305,16 @@ export default function MyBookingsScreen({ navigation }) {
                         {ride && (
                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                             <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>🗓 {fmtDate(ride.date)}</Text>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>🗓 {fmtDate(ride.date)}</Text>
                             </View>
                             <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>⏰ {ride.time || '—'}</Text>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>⏰ {ride.time || '—'}</Text>
                             </View>
                             <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
                               <Text style={[styles.metaChipText, { color: colors.accent }]}>💰 ₹{b.fare || ride.costPerSeat || 35}/seat</Text>
                             </View>
                             <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#0f172a' }]}>💺 {seatCount} seat{seatCount > 1 ? 's' : ''}</Text>
+                              <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>💺 {seatCount} seat{seatCount > 1 ? 's' : ''}</Text>
                             </View>
                           </View>
                         )}
@@ -323,9 +323,9 @@ export default function MyBookingsScreen({ navigation }) {
                         <View style={{ gap: 8, marginTop: 12 }}>
                           {isCompleted && (
                             <View style={{
-                              backgroundColor: isDark ? 'rgba(245, 166, 35, 0.08)' : '#fefce8',
+                              backgroundColor: isDark ? 'rgba(0, 168, 150, 0.08)' : '#fefce8',
                               borderWidth: 1,
-                              borderColor: isDark ? 'rgba(245, 166, 35, 0.25)' : '#fde047',
+                              borderColor: isDark ? 'rgba(0, 168, 150, 0.25)' : '#fde047',
                               borderRadius: radius.md,
                               padding: 12,
                               alignItems: 'center'
@@ -345,7 +345,7 @@ export default function MyBookingsScreen({ navigation }) {
                               onPress={() => navigation.navigate('RideDetail', { rideId: rideIdStr })}
                               variant="outline"
                               style={{ borderColor: isDark ? colors.border : '#cbd5e1' }}
-                              textStyle={{ color: isDark ? colors.text : '#0f172a', fontWeight: '700' }}
+                              textStyle={{ color: isDark ? colors.text : '#12345A', fontWeight: '700' }}
                             />
                           )}
                           {canCancel && (
@@ -374,7 +374,7 @@ export default function MyBookingsScreen({ navigation }) {
                     borderRadius: radius.md,
                     borderWidth: 1,
                     borderColor: isDark ? colors.border : '#cbd5e1',
-                    backgroundColor: isDark ? colors.surface2 : '#f8fafc',
+                    backgroundColor: isDark ? colors.surface2 : '#F4F7FA',
                   }}
                 >
                   <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
@@ -522,8 +522,8 @@ const styles = StyleSheet.create({
   metaLabel: { color: colors.text3, fontSize: 10, fontWeight: '700', letterSpacing: 0.5, marginBottom: 3 },
   metaValue: { color: colors.text2, fontSize: 13, fontWeight: '600' },
   providerCard: {
-    backgroundColor: 'rgba(245,166,35,0.07)', borderRadius: radius.lg,
-    borderWidth: 1, borderColor: 'rgba(245,166,35,0.2)', padding: 12, marginTop: 4,
+    backgroundColor: 'rgba(0, 168, 150,0.07)', borderRadius: radius.lg,
+    borderWidth: 1, borderColor: 'rgba(0, 168, 150,0.2)', padding: 12, marginTop: 4,
   },
   providerLabel: { color: colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 0.8, marginBottom: 8 },
   providerHeaderRow: {
@@ -572,16 +572,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   farePayBox: {
-    backgroundColor: 'rgba(45, 212, 160, 0.1)',
+    backgroundColor: 'rgba(0, 168, 150, 0.1)',
     borderWidth: 1.5,
-    borderColor: '#2dd4a0',
+    borderColor: '#00a896',
     borderRadius: radius.lg,
     padding: 14,
     marginTop: 10,
     marginBottom: 2,
   },
   farePayTag: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   farePayAmount: {
-    color: '#2dd4a0',
+    color: '#00a896',
     fontSize: 20,
     fontWeight: '900',
   },

@@ -13,7 +13,7 @@ import {
 
 const COLORS = {
   start: '#22c55e',
-  pickup: '#f5a623',
+  pickup: '#00a896',
   drop: '#3b82f6',
   destination: '#ef4444',
 };
@@ -106,7 +106,7 @@ export default function StopsMap({ stops, geometry, height = 280 }) {
               id="stops-route-line"
               type="line"
               paint={{
-                'line-color': '#f5a623',
+                'line-color': '#00a896',
                 'line-width': 5,
                 'line-opacity': 0.92,
                 'line-cap': 'round',
@@ -137,9 +137,9 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#0c0f17',
+    backgroundColor: '#0D243D',
     borderWidth: 1,
-    borderColor: 'rgba(245,166,35,0.25)',
+    borderColor: 'rgba(0, 168, 150,0.25)',
   },
   map: {
     flex: 1,

@@ -2,7 +2,7 @@ import { Platform, Linking } from 'react-native';
 import * as api from '../services/api';
 
 /**
- * Resolve sanitized emergency contact phone numbers for the current user.
+ * Resolve sanitized primary emergency contact phone number(s) for the user.
  */
 export async function resolveEmergencyPhone(user) {
   let raw = user?.emergencyContact || '';
@@ -14,7 +14,7 @@ export async function resolveEmergencyPhone(user) {
         const list = (verified.length > 0 ? verified : prof.emergencyContacts)
           .map(c => String(c.phone || '').replace(/[^\d+]/g, ''))
           .filter(Boolean);
-        if (list.length > 0) return list.join(Platform.OS === 'android' ? ';' : ',');
+        if (list.length > 0) return list[0];
       }
       raw = prof?.emergencyContact || '';
     } catch {}
@@ -23,22 +23,24 @@ export async function resolveEmergencyPhone(user) {
 }
 
 /**
- * Launch ONLY the device's native SMS composer app (uses `smsto:` on Android
- * so third-party apps like WhatsApp or generic share sheets are excluded).
+ * Launch ONLY the device's native SMS composer app (`smsto:` then `sms:` fallback).
+ * Avoids `Linking.canOpenURL` pre-checks that return false on Android 11+ without `<queries>`.
  */
 export async function openSmsOnlyComposer(phone = '', message = '') {
-  const cleanPhone = String(phone || '').trim();
+  const cleanPhone = String(phone || '').split(/[;,]/)[0].trim();
   const encodedBody = encodeURIComponent(String(message || ''));
 
   const urls = [];
   if (Platform.OS === 'android') {
     if (cleanPhone) {
       urls.push(`smsto:${cleanPhone}?body=${encodedBody}`);
-      urls.push(`smsto:${cleanPhone}`);
       urls.push(`sms:${cleanPhone}?body=${encodedBody}`);
+      urls.push(`smsto:${cleanPhone}`);
+      urls.push(`sms:${cleanPhone}`);
     } else {
       urls.push(`smsto:?body=${encodedBody}`);
       urls.push(`sms:?body=${encodedBody}`);
+      urls.push('sms:');
     }
   } else {
     if (cleanPhone) {
@@ -46,16 +48,14 @@ export async function openSmsOnlyComposer(phone = '', message = '') {
       urls.push(`sms:${cleanPhone}`);
     } else {
       urls.push(`sms:&body=${encodedBody}`);
+      urls.push('sms:');
     }
   }
 
   for (const url of urls) {
     try {
-      const can = await Linking.canOpenURL(url).catch(() => true);
-      if (can) {
-        await Linking.openURL(url);
-        return true;
-      }
+      await Linking.openURL(url);
+      return true;
     } catch {}
   }
   return false;

@@ -62,7 +62,7 @@ async function fetchDirectOsmFallback(queryText, signal) {
 
   const nomUrl =
     `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${queryText}, Bengaluru`)}&format=jsonv2&limit=6&countrycodes=in`;
-  const nomResp = await fetch(nomUrl, { headers: { 'User-Agent': 'HOGO-CampusRide/1.1' }, signal });
+  const nomResp = await fetch(nomUrl, { headers: { 'User-Agent': 'Hogo/1.1 (admin@hogo.company)' }, signal });
   if (!nomResp.ok) throw new Error('Location fallback unavailable');
   const nomData = await nomResp.json();
   return Array.isArray(nomData)
@@ -216,13 +216,13 @@ export default function LocationSearch({ value, coordinates, onChange, placehold
 
       <View style={[styles.inputWrap, { backgroundColor: isDark ? colors.surface2 : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
         <TextInput
-          style={[styles.input, { color: isDark ? '#edf0f7' : '#0f172a' }]}
+          style={[styles.input, { color: isDark ? '#ffffff' : '#12345A' }]}
           value={query}
           onChangeText={search}
           placeholder={placeholder || 'Search area, landmark, campus…'}
           placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-          cursorColor="#f5a623"
-          selectionColor="rgba(245,166,35,0.3)"
+          cursorColor="#00a896"
+          selectionColor="rgba(0, 168, 150,0.3)"
           autoCorrect={false}
           autoCapitalize="none"
           onFocus={() => query.trim().length >= 2 && results.length > 0 && setShowResults(true)}
@@ -273,7 +273,7 @@ export default function LocationSearch({ value, coordinates, onChange, placehold
                 >
                   <Text style={styles.resultIcon}>📍</Text>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.resultTitle, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={1}>{primaryName}</Text>
+                    <Text style={[styles.resultTitle, { color: isDark ? colors.text : '#12345A' }]} numberOfLines={1}>{primaryName}</Text>
                     {displayName !== primaryName && (
                       <Text style={[styles.resultSub, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={2}>{displayName}</Text>
                     )}
