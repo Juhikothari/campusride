@@ -105,11 +105,11 @@ const KNOWLEDGE_SECTIONS = [
   {
     id: 'ride-cancellation',
     topic: 'Ride Cancellation',
-    keywords: ['cancel', 'cancellation', 'refund', 'cancel reason', 'withdraw booking'],
+    keywords: ['cancel', 'cancellation', 'refund', 'cancel reason', 'withdraw booking', 'rating impact'],
     content: `Ride & Booking Cancellation:
 • Seekers can cancel a booking before ride departure from My Bookings or Live Tracking and must choose a cancellation reason (Change in Plans, Found Another Ride, Rider Delay, Pickup/Destination Changed, Safety Concerns, Emergency/Personal Reason, Other Reason).
 • Providers can cancel an active ride from Ride Requests or Live Tracking, which notifies all affected seekers.
-• There are zero cancellation fees or penalties in the app.`
+• Cancelling a confirmed ride or booking negatively affects your HOGO user rating and reliability. Please cancel only when genuinely necessary.`
   },
   {
     id: 'recurring-rides',
@@ -150,14 +150,6 @@ const KNOWLEDGE_SECTIONS = [
     content: `Live GPS Tracking:
 • Once a ride is accepted or started, open the Active Ride card on Dashboard (or Bookings) to launch Live Tracking with Follow Driver / Recenter controls.
 • Flow: Arrived at Pickup -> Safety Checklist -> Start Ride -> Drop/Complete Ride.`
-  },
-  {
-    id: 'ride-chat',
-    topic: 'Ride Chat',
-    keywords: ['ride chat', 'message driver', 'message passenger', 'in-ride chat', 'talk to buddy'],
-    content: `Real-Time Ride Chat:
-• Inside an active booking's Live Tracking screen, accepted passengers and the provider can exchange real-time messages.
-• Access to ride chat is restricted strictly to the ride provider, confirmed passengers, and campus safety admins.`
   },
   {
     id: 'college-community',

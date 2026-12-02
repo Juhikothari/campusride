@@ -2627,3 +2627,118 @@ test('WALK TOGETHER & SOS LOCATION: Scheduled walk remains visible until schedul
 
   await Post.deleteMany({ _id: { $in: [nightWalk._id, oldWalk._id] } });
 });
+
+test('MULTI-SEEKER CHECKLIST & STOP PICKUP PROGRESSION: Per-booking checklist isolation and automatic in-progress pickup transition', async () => {
+  const Ride = require('../rides/rides.model');
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+
+  const multiRide = await Ride.create({
+    providerId: normalUser1._id,
+    pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNSIT Gate' },
+    drop: { type: 'Point', coordinates: [77.58, 12.95], address: 'Majestic' },
+    date: new Date(Date.now() + 3600 * 1000),
+    time: '09:00',
+    seatsAvailable: 3,
+    costPerSeat: 30,
+    vehicleType: 'car',
+    college: normalUser1.college,
+    status: 'active',
+  });
+
+  const booking1 = await Booking.create({
+    rideId: multiRide._id,
+    seekerId: normalUser2._id,
+    seats: 1,
+    fare: 30,
+    status: 'accepted',
+    pickup: { type: 'Point', coordinates: [77.53, 12.91], address: 'Stop 1' },
+    drop: { type: 'Point', coordinates: [77.58, 12.95], address: 'Majestic' },
+  });
+
+  const booking2 = await Booking.create({
+    rideId: multiRide._id,
+    seekerId: adminUser._id,
+    seats: 1,
+    fare: 35,
+    status: 'accepted',
+    pickup: { type: 'Point', coordinates: [77.54, 12.92], address: 'Stop 2' },
+    drop: { type: 'Point', coordinates: [77.58, 12.95], address: 'Majestic' },
+  });
+
+  try {
+    // 1. Tracking update works while ride is active (heading to pickup)
+    const trkRes = await fetch(`${baseUrl}/api/tracking/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ rideId: multiRide._id.toString(), latitude: 12.905, longitude: 77.525 }),
+    });
+    assert.equal(trkRes.status, 200);
+
+    // 2. Provider arrives ONLY at Seeker 1
+    const arr1Res = await fetch(`${baseUrl}/api/ride/${multiRide._id}/arrived`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ bookingId: booking1._id.toString() }),
+    });
+    assert.equal(arr1Res.status, 200);
+
+    // Seeker 1 submits checklist -> MUST NOT mark Seeker 2 checklistCompleted!
+    const chk1Res = await fetch(`${baseUrl}/api/ride/${multiRide._id}/checklist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser2}` },
+      body: JSON.stringify({ seekerCompleted: true, checklist: { idVerified: true } }),
+    });
+    assert.equal(chk1Res.status, 200);
+
+    const rideForSeeker2 = await fetch(`${baseUrl}/api/ride/${multiRide._id}`, {
+      headers: { Authorization: `Bearer ${tokenAdmin}` },
+    }).then(r => r.json());
+    assert.equal(rideForSeeker2.myBooking.checklistCompleted, false, 'Seeker 2 checklist must remain incomplete after Seeker 1 completes theirs');
+    assert.equal(rideForSeeker2.myBooking.riderArrived, false, 'Seeker 2 arrival must stay independent');
+
+    // 3. Provider marks Seeker 1 picked up -> ride auto-transitions to in-progress without startRide
+    const pick1Res = await fetch(`${baseUrl}/api/booking/${booking1._id}/stop`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ action: 'pickup' }),
+    });
+    assert.equal(pick1Res.status, 200);
+    const pick1Json = await pick1Res.json();
+    assert.equal(pick1Json.stopStatus, 'picked_up');
+    assert.equal(pick1Json.rideStatus, 'in-progress');
+
+    // 4. Provider arrives at Seeker 2 -> Seeker 2 completes own checklist -> Provider picks up Seeker 2
+    const arr2Res = await fetch(`${baseUrl}/api/ride/${multiRide._id}/arrived`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ bookingId: booking2._id.toString() }),
+    });
+    assert.equal(arr2Res.status, 200);
+
+    const chk2Res = await fetch(`${baseUrl}/api/ride/${multiRide._id}/checklist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenAdmin}` },
+      body: JSON.stringify({ seekerCompleted: true, checklist: { idVerified: true } }),
+    });
+    assert.equal(chk2Res.status, 200);
+
+    const pick2Res = await fetch(`${baseUrl}/api/booking/${booking2._id}/stop`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ action: 'pickup' }),
+    });
+    assert.equal(pick2Res.status, 200);
+    const pick2Json = await pick2Res.json();
+    assert.equal(pick2Json.stopStatus, 'picked_up');
+
+    const rideForProvider = await fetch(`${baseUrl}/api/ride/${multiRide._id}`, {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    }).then(r => r.json());
+    assert.equal(rideForProvider.passengers.every(p => p.stopStatus === 'picked_up' && p.checklistCompleted), true);
+  } finally {
+    await Notification.deleteMany({ 'data.rideId': multiRide._id });
+    await Booking.deleteMany({ rideId: multiRide._id });
+    await Ride.deleteOne({ _id: multiRide._id });
+  }
+});

@@ -1018,7 +1018,23 @@ export default function SearchRidesScreen({ navigation }) {
                       ride={ride}
                       seekerPickup={pickup}
                       seekerDrop={drop}
-                      onView={id => navigation.navigate('RideDetail', { rideId: id, seekerPickup: pickup, seekerDrop: drop })}
+                      onView={id => navigation.navigate('RideDetail', {
+                        rideId: id,
+                        seekerPickup: (pickup?.lat && pickup?.lng) ? {
+                          address: pickup.label || '',
+                          label: pickup.label || '',
+                          lat: Number(pickup.lat),
+                          lng: Number(pickup.lng),
+                          coordinates: [Number(pickup.lng), Number(pickup.lat)],
+                        } : null,
+                        seekerDrop: (drop?.lat && drop?.lng) ? {
+                          address: drop.label || '',
+                          label: drop.label || '',
+                          lat: Number(drop.lat),
+                          lng: Number(drop.lng),
+                          coordinates: [Number(drop.lng), Number(drop.lat)],
+                        } : null,
+                      })}
                       onBook={bm?.status ? null : () => startBook(ride)}
                       bookingStatus={bm?.status}
                     />

@@ -29,12 +29,31 @@ import SteelDustbin from '../components/SteelDustbin';
 
 function getAddr(field) {
   if (!field) return '—';
-  if (field.address?.trim()) return field.address.trim();
+  if (typeof field === 'string') return field.trim() || '—';
+  const text = (field.address || field.label || field.name || '').trim();
+  if (text) return text;
   if (field.coordinates?.length === 2) {
     const [lng, lat] = field.coordinates;
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (Number.isFinite(nLat) && Number.isFinite(nLng) && (Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01)) {
+      return `${nLat.toFixed(4)}°N, ${nLng.toFixed(4)}°E`;
+    }
+  }
+  const lat = Number(field.lat ?? field.latitude);
+  const lng = Number(field.lng ?? field.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)) {
     return `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`;
   }
   return '—';
+}
+
+function pickFirstValidLoc(...candidates) {
+  for (const c of candidates) {
+    if (!c) continue;
+    if (getAddr(c) !== '—') return c;
+  }
+  return null;
 }
 
 export function RideDetailScreen({ navigation, route }) {
@@ -73,8 +92,8 @@ export function RideDetailScreen({ navigation, route }) {
       .catch(() => {});
   }, [rideId]);
 
-  const targetPickup = seekerPickup || ride?.myBooking?.pickup || booking.pickup || ride?.pickup;
-  const targetDrop   = seekerDrop   || ride?.myBooking?.drop   || booking.drop   || ride?.drop;
+  const targetPickup = pickFirstValidLoc(seekerPickup, ride?.myBooking?.pickup, booking.pickup, ride?.pickup);
+  const targetDrop   = pickFirstValidLoc(seekerDrop, ride?.myBooking?.drop, booking.drop, ride?.drop);
   const calculatedCost = ride ? getEstimatedFare(targetPickup, targetDrop, ride.vehicleType, null) : 35;
 
   const startBookRide = (r) => {
@@ -657,7 +676,14 @@ export function NotificationsScreen({ navigation }) {
             titleUpper.includes('BOOKING REQUEST')
           ) {
             navigation.navigate('ProviderBookings');
-          } else if (explicitScreen === 'MyBookings' || type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
+          } else if (
+            explicitScreen === 'MyBookings' ||
+            type.includes('BOOKING_CONFIRMED') ||
+            type === 'BOOKING-RESPONSE' ||
+            type.includes('BOOKING_ACCEPTED') ||
+            titleUpper.includes('BOOKING ACCEPTED') ||
+            status === 'accepted'
+          ) {
             navigation.navigate('MyBookings');
           } else if (type.includes('COMPLETED') || type.includes('CANCEL') || status === 'completed' || status === 'cancelled') {
             navigation.navigate('MyBookings');
@@ -718,14 +744,7 @@ export function NotificationsScreen({ navigation }) {
     time:  b.updatedAt || b.createdAt,
     onPress: () => {
       try {
-        const rideId = b.rideId?._id || b.rideId;
-        if (b.status === 'completed' || b.status === 'cancelled' || b.status === 'rejected') {
-          navigation.navigate('MyBookings');
-        } else if (rideId) {
-          navigation.navigate('RideDetail', { rideId });
-        } else {
-          navigation.navigate('MyBookings');
-        }
+        navigation.navigate('MyBookings');
       } catch (err) {
         navigation.navigate('MyBookings');
       }

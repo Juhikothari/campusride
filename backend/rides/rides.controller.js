@@ -719,7 +719,7 @@ exports.getRide = async (req, res) => {
 
     const rideObj = ride.toObject();
 
-    // Attach seeker's custom calculated fare & booking details
+    // Attach seeker's custom calculated fare & booking details (including per-booking arrival/checklist/stop state)
     if (acceptedBooking) {
       rideObj.fare = acceptedBooking.fare;
       rideObj.seekerFare = acceptedBooking.fare;
@@ -730,6 +730,13 @@ exports.getRide = async (req, res) => {
         pickup: acceptedBooking.pickup,
         drop: acceptedBooking.drop,
         status: acceptedBooking.status,
+        stopStatus: acceptedBooking.stopStatus || 'waiting',
+        riderArrived: Boolean(acceptedBooking.riderArrived),
+        riderArrivedAt: acceptedBooking.riderArrivedAt || null,
+        checklistCompleted: Boolean(acceptedBooking.checklistCompleted),
+        checklistCompletedAt: acceptedBooking.checklistCompletedAt || null,
+        pickedUpAt: acceptedBooking.pickedUpAt || null,
+        droppedAt: acceptedBooking.droppedAt || null,
       };
     }
 
@@ -767,6 +774,13 @@ exports.getRide = async (req, res) => {
         return {
           bookingId: b._id,
           status: b.status,
+          stopStatus: b.stopStatus || 'waiting',
+          riderArrived: Boolean(b.riderArrived),
+          riderArrivedAt: b.riderArrivedAt || null,
+          checklistCompleted: Boolean(b.checklistCompleted),
+          checklistCompletedAt: b.checklistCompletedAt || null,
+          pickedUpAt: b.pickedUpAt || null,
+          droppedAt: b.droppedAt || null,
           seats: b.seats || 1,
           cost: b.fare || b.cost || ((b.seats || 1) * (ride.costPerSeat || 0)),
           pickupLocation: b.pickup || b.pickupLocation || (s?.pickupLocation || ride.pickup),
@@ -900,6 +914,9 @@ exports.submitChecklist = async (req, res) => {
     if (io) {
       io.to(`ride-${rideId}`).emit('checklistCompleted', {
         rideId,
+        bookingId: booking?._id ? String(booking._id) : null,
+        seekerId: !isProvider ? String(currentUserId) : null,
+        checklistCompleted: Boolean(booking?.checklistCompleted),
         seekerChecklistCompleted: ride.seekerChecklistCompleted,
         providerChecklistCompleted: ride.providerChecklistCompleted
       });
@@ -908,6 +925,8 @@ exports.submitChecklist = async (req, res) => {
     res.json({
       message: 'Safety checklist verified successfully',
       ride,
+      bookingId: booking?._id || null,
+      checklistCompleted: Boolean(booking?.checklistCompleted),
       seekerChecklistCompleted: ride.seekerChecklistCompleted,
       providerChecklistCompleted: ride.providerChecklistCompleted
     });
@@ -920,6 +939,7 @@ exports.submitChecklist = async (req, res) => {
 exports.arrivedAtSeeker = async (req, res) => {
   try {
     const { rideId } = req.params;
+    const { bookingId } = req.body || {};
     const currentUserId = req.user?.userId || req.user?.id;
     const ride = await Ride.findOne({ _id: rideId, providerId: currentUserId });
 
@@ -929,21 +949,31 @@ exports.arrivedAtSeeker = async (req, res) => {
     ride.riderReachedSeekerAt = new Date();
     await ride.save();
 
-    // Notify all accepted passengers
+    // Notify targeted seeker booking if bookingId provided, otherwise all accepted seekers
     const acceptedBookings = await Booking.find({ rideId, status: 'accepted' }).populate('seekerId', 'name');
-    for (const b of acceptedBookings) {
+    const targetBookings = bookingId
+      ? acceptedBookings.filter(b => String(b._id) === String(bookingId))
+      : acceptedBookings;
+    const bookingsToUpdate = targetBookings.length > 0 ? targetBookings : acceptedBookings;
+
+    const io = req.app.get('io');
+    for (const b of bookingsToUpdate) {
       try {
+        b.riderArrived = true;
+        b.riderArrivedAt = b.riderArrivedAt || new Date();
+        await b.save();
+
         const notif = new Notification({
           userId: b.seekerId._id,
           userType: 'seeker',
           type: 'RIDER_ARRIVED',
           title: '📍 Your Buddy Has Arrived!',
-          body: `Your buddy has arrived at your pickup spot! Please meet them and complete your safety checklist so departure can begin.`,
+          body: `Your buddy has arrived at your pickup spot! Please meet them and complete your safety checklist.`,
           data: {
             rideId: ride._id,
             bookingId: b._id,
-            pickup: ride.pickup,
-            arrivedAt: ride.riderReachedSeekerAt
+            pickup: b.pickup || ride.pickup,
+            arrivedAt: b.riderArrivedAt
           },
           priority: 'high',
           channels: ['in_app', 'push', 'socket']
@@ -952,17 +982,17 @@ exports.arrivedAtSeeker = async (req, res) => {
         sendPushToUser(b.seekerId._id, {
           title: '📍 Your Buddy Has Arrived!',
           body: 'Your buddy has arrived at your pickup spot! Please meet them and complete your safety checklist.',
-          data: { screen: 'Dashboard', rideId: String(ride._id), bookingId: String(b._id) }
+          data: { type: 'RIDER_ARRIVED', screen: 'LiveTracking', rideId: String(ride._id), bookingId: String(b._id) }
         }).catch(() => {});
 
-        const io = req.app.get('io');
         if (io) {
           const notifObj = notif.toObject();
           io.to(`user-${b.seekerId._id}`).to(`seeker-${b.seekerId._id}`).emit('new-notification', notifObj);
           io.to(`user-${b.seekerId._id}`).to(`seeker-${b.seekerId._id}`).emit('rider-arrived', {
             rideId: ride._id,
+            bookingId: b._id,
             recipientId: String(b.seekerId._id),
-            arrivedAt: ride.riderReachedSeekerAt
+            arrivedAt: b.riderArrivedAt
           });
         }
       } catch (notifErr) {
@@ -970,10 +1000,11 @@ exports.arrivedAtSeeker = async (req, res) => {
       }
     }
 
-    const io = req.app.get('io');
     if (io) {
       io.to(`ride-${rideId}`).emit('riderArrivedAtSeeker', {
         rideId,
+        bookingId: bookingId || (bookingsToUpdate[0]?._id ? String(bookingsToUpdate[0]._id) : null),
+        seekerIds: bookingsToUpdate.map(b => String(b.seekerId?._id || b.seekerId)),
         riderReachedSeeker: true,
         riderReachedSeekerAt: ride.riderReachedSeekerAt
       });
@@ -982,6 +1013,7 @@ exports.arrivedAtSeeker = async (req, res) => {
     res.json({
       message: 'Marked arrived at seeker pickup location',
       ride,
+      bookingId: bookingId || null,
       riderReachedSeeker: true,
       riderReachedSeekerAt: ride.riderReachedSeekerAt
     });

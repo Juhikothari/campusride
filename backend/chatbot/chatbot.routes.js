@@ -151,7 +151,11 @@ function createChatbotHandler({ groqCompletion = callGroqCompletion } = {}) {
             mode: 'emergency',
             reason: emergencyCheck.reason,
             showDial112: true,
-            actions: [{ type: 'dial_112', label: 'Dial 112 (Emergency)', phone: '112' }],
+            showSmsSos: true,
+            actions: [
+              { type: 'dial_112', label: 'Dial 112 (Emergency)', phone: '112' },
+              { type: 'sms_sos', label: 'Send SOS SMS' },
+            ],
           },
         });
       }
@@ -205,7 +209,15 @@ function createChatbotHandler({ groqCompletion = callGroqCompletion } = {}) {
           retrievedTopics: retrievedDocs.map((d) => d.id),
           usedLiveTools: liveContext.usedTools || [],
           showDial112: offerDial112,
-          ...(offerDial112 ? { actions: [{ type: 'dial_112', label: 'Dial 112 (Emergency)', phone: '112' }] } : {}),
+          showSmsSos: offerDial112,
+          ...(offerDial112
+            ? {
+                actions: [
+                  { type: 'dial_112', label: 'Dial 112 (Emergency)', phone: '112' },
+                  { type: 'sms_sos', label: 'Send SOS SMS' },
+                ],
+              }
+            : {}),
         },
       });
     } catch (error) {

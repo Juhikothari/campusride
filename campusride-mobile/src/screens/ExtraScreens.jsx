@@ -1431,9 +1431,13 @@ export function PreRideChecklistScreen({ route, navigation }) {
       api.getRideById(rideId).then(r => setRideDetails(r)).catch(() => {});
       api.getMyBookings().then(bookings => {
         const bList = Array.isArray(bookings) ? bookings : bookings?.bookings || [];
-        const myB = bList.find(b => String(b.rideId?._id || b.rideId) === String(rideId));
+        const myB = bList.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && !['cancelled', 'rejected'].includes(b.status));
         if (myB) {
           setBookingStatus(myB.status);
+          if (myB.checklistCompleted) {
+            setChecks(Object.fromEntries(CHECKS.map(c => [c.key, true])));
+            setIsChecklistSaved(true);
+          }
         } else {
           setBookingStatus('none');
         }

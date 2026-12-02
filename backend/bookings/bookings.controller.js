@@ -438,7 +438,13 @@ exports.respondBooking = async (req, res) => {
       sendPushToUser(booking.seekerId._id || booking.seekerId, {
         title: seekerNotification.title,
         body: seekerNotification.body,
-        data: { screen: 'MyBookings', rideId: String(booking.rideId?._id || booking.rideId) }
+        data: {
+          type: 'BOOKING_CONFIRMED',
+          screen: 'MyBookings',
+          status: 'accepted',
+          rideId: String(booking.rideId?._id || booking.rideId),
+          bookingId: String(booking._id),
+        }
       }).catch(() => {});
 
       // Real-time notification to seeker
@@ -726,13 +732,22 @@ exports.updateStop = async (req, res) => {
       return res.status(400).json({ message: 'Booking is not accepted' });
     }
 
+    let rideStartedNow = false;
     if (action === 'pickup') {
       if (booking.stopStatus !== 'waiting') {
         return res.status(400).json({ message: 'Passenger is already picked up' });
       }
-      // OTP / pickupCode removed by user request
+      booking.riderArrived = true;
+      booking.riderArrivedAt = booking.riderArrivedAt || new Date();
       booking.stopStatus = 'picked_up';
       booking.pickedUpAt = new Date();
+      if (ride.status === 'active') {
+        ride.status = 'in-progress';
+        ride.startedAt = ride.startedAt || new Date();
+        ride.passengerPickedUpAt = ride.passengerPickedUpAt || new Date();
+        await ride.save();
+        rideStartedNow = true;
+      }
     } else {
       if (booking.stopStatus !== 'picked_up') {
         return res.status(400).json({ message: 'Passenger has not been picked up yet' });
@@ -744,11 +759,57 @@ exports.updateStop = async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`user-${booking.seekerId}`).emit('stop-updated', {
-        bookingId: booking._id, rideId: booking.rideId, stopStatus: booking.stopStatus,
-      });
+      const payload = {
+        bookingId: booking._id,
+        rideId: booking.rideId,
+        seekerId: String(booking.seekerId),
+        stopStatus: booking.stopStatus,
+        rideStatus: ride.status,
+      };
+      io.to(`user-${booking.seekerId}`).to(`seeker-${booking.seekerId}`).emit('stop-updated', payload);
+      io.to(`ride-${booking.rideId}`).emit('stop-updated', payload);
+      if (action === 'pickup') {
+        io.to(`user-${booking.seekerId}`).to(`seeker-${booking.seekerId}`).emit('passengerPickedUp', payload);
+        io.to(`ride-${booking.rideId}`).emit('passengerPickedUp', payload);
+        if (rideStartedNow) {
+          io.to(`ride-${booking.rideId}`).emit('rideStarted', {
+            rideId: ride._id,
+            status: 'in-progress',
+            startedAt: ride.startedAt,
+          });
+        }
+      }
     }
-    res.json({ bookingId: booking._id, stopStatus: booking.stopStatus });
+
+    if (action === 'pickup') {
+      try {
+        const pickupNotif = new Notification({
+          userId: booking.seekerId,
+          userType: 'seeker',
+          type: 'PASSENGER_PICKED_UP',
+          title: '🚗 Picked Up — Trip In Progress',
+          body: `Your buddy picked you up! En route to ${booking.drop?.address || ride.drop?.address || 'destination'}.`,
+          data: {
+            rideId: ride._id,
+            bookingId: booking._id,
+            stopStatus: booking.stopStatus,
+          },
+          priority: 'high',
+          channels: ['in_app', 'push', 'socket']
+        });
+        await pickupNotif.save();
+        sendPushToUser(booking.seekerId, {
+          title: pickupNotif.title,
+          body: pickupNotif.body,
+          data: { type: 'RIDE_STARTED', screen: 'LiveTracking', rideId: String(ride._id), bookingId: String(booking._id) }
+        }).catch(() => {});
+        if (io) {
+          io.to(`user-${booking.seekerId}`).to(`seeker-${booking.seekerId}`).emit('new-notification', pickupNotif.toObject());
+        }
+      } catch {}
+    }
+
+    res.json({ bookingId: booking._id, stopStatus: booking.stopStatus, rideStatus: ride.status });
   } catch (error) {
     console.error('updateStop error:', error.message);
     res.status(500).json({ message: 'Could not update stop' });

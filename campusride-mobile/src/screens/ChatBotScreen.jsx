@@ -6,11 +6,14 @@ import {
   ActivityIndicator, Linking,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
+import { openSmsOnlyComposer, resolveEmergencyPhone } from '../utils/sms';
 
 const SUGGESTIONS = [
   '🚗 How do I post or schedule a ride?',
@@ -86,6 +89,7 @@ export default function ChatBotScreen({ navigation }) {
           content: cleanBotText(res.reply),
           mode: res?.metadata?.mode || 'ai',
           showDial112: Boolean(res?.metadata?.showDial112 || res?.metadata?.mode === 'emergency'),
+          showSmsSos: Boolean(res?.metadata?.showSmsSos || res?.metadata?.showDial112 || res?.metadata?.mode === 'emergency'),
         };
         setMessages(prev => {
           const base = failedMsgIndex !== null ? prev.filter((_, i) => i !== failedMsgIndex) : prev;
@@ -103,6 +107,7 @@ export default function ChatBotScreen({ navigation }) {
           content: OFFLINE_EMERGENCY_GUIDANCE,
           mode: 'emergency',
           showDial112: true,
+          showSmsSos: true,
         };
         setMessages(prev => {
           const base = failedMsgIndex !== null ? prev.filter((_, i) => i !== failedMsgIndex) : prev;
@@ -162,6 +167,34 @@ export default function ChatBotScreen({ navigation }) {
     ]);
   };
 
+  const handleChatbotSosSms = async () => {
+    let mapUrl = '';
+    try {
+      const perm = await Location.getForegroundPermissionsAsync().catch(() => null);
+      if (perm?.status === 'granted') {
+        const pos = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise(r => setTimeout(() => r(null), 1500)),
+        ]);
+        if (pos?.coords?.latitude && pos?.coords?.longitude) {
+          mapUrl = `https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`;
+        }
+      }
+      if (!mapUrl) {
+        const cachedGps = await AsyncStorage.getItem('@last_known_gps').catch(() => null);
+        const parsed = cachedGps ? JSON.parse(cachedGps) : null;
+        if (parsed?.lat && parsed?.lng) {
+          mapUrl = `https://maps.google.com/?q=${parsed.lat},${parsed.lng}`;
+        }
+      }
+    } catch {}
+
+    const phone = await resolveEmergencyPhone(user);
+    const userName = user?.name || user?.usn || 'Campus Commuter';
+    const smsText = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on HOGO!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'HOGO Campus Ride Active'}`;
+    await openSmsOnlyComposer(phone, smsText);
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#f8fafc' }]} edges={['top', 'bottom']}>
       {/* Unified clean header */}
@@ -198,12 +231,16 @@ export default function ChatBotScreen({ navigation }) {
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#f8fafc' }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 25}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={[styles.messagesContainer, { paddingBottom: 24 }]}
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.messagesContainer, { flexGrow: 1, paddingBottom: 24 }]}
           showsVerticalScrollIndicator={true}
+          scrollEnabled={true}
+          nestedScrollEnabled={true}
+          scrollIndicatorInsets={{ right: 1 }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
@@ -240,7 +277,6 @@ export default function ChatBotScreen({ navigation }) {
                   ]}
                 >
                   <Text
-                    selectable
                     style={[
                       styles.msgText,
                       isUser
@@ -251,28 +287,49 @@ export default function ChatBotScreen({ navigation }) {
                     {m.content}
                   </Text>
 
-                  {(isEmergency || m.showDial112) && (
-                    <TouchableOpacity
-                      style={{
-                        marginTop: 10,
-                        backgroundColor: '#ef4444',
-                        borderRadius: radius.md,
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                      onPress={() => Linking.openURL('tel:112').catch(() => {})}
-                      activeOpacity={0.85}
-                      accessibilityRole="button"
-                      accessibilityLabel="Dial 112 emergency helpline"
-                    >
-                      <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '900' }}>
-                        📞 Dial 112 (Emergency)
-                      </Text>
-                    </TouchableOpacity>
+                  {(isEmergency || m.showDial112 || m.showSmsSos) && (
+                    <View style={{ marginTop: 10, gap: 8 }}>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: '#ef4444',
+                          borderRadius: radius.md,
+                          paddingHorizontal: 14,
+                          paddingVertical: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                        onPress={() => Linking.openURL('tel:112').catch(() => {})}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        accessibilityLabel="Dial 112 emergency helpline"
+                      >
+                        <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '900' }}>
+                          📞 Dial 112 (Emergency)
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: '#f5a623',
+                          borderRadius: radius.md,
+                          paddingHorizontal: 14,
+                          paddingVertical: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                        onPress={handleChatbotSosSms}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        accessibilityLabel="Send SOS SMS to emergency contact"
+                      >
+                        <Text style={{ color: '#000000', fontSize: 13, fontWeight: '900' }}>
+                          📩 Send SOS SMS
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   )}
 
                   {m.isError && (

@@ -35,6 +35,11 @@ const bookingSchema = new mongoose.Schema({
 
   // Progress of this seeker along the provider's stop list
   // (kept separate from `status` so existing accepted/pending logic is untouched)
+  riderArrived:         { type: Boolean, default: false },
+  riderArrivedAt:       { type: Date },
+  checklistCompleted:   { type: Boolean, default: false },
+  checklistCompletedAt: { type: Date },
+  checklistDetails:     { type: mongoose.Schema.Types.Mixed, default: {} },
   stopStatus:  { type: String, enum: ['waiting', 'picked_up', 'dropped'], default: 'waiting' },
   pickedUpAt:  { type: Date },
   droppedAt:   { type: Date },

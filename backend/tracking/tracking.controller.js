@@ -20,8 +20,8 @@ const updateLocation = async (req, res) => {
       return res.status(403).json({ error: "Not authorized to update tracking for this ride" });
     }
 
-    if (ride.status !== 'in-progress') {
-      return res.status(400).json({ error: "Ride has not started yet" });
+    if (ride.status !== 'in-progress' && ride.status !== 'active') {
+      return res.status(400).json({ error: "Ride is no longer active" });
     }
 
     let tracking = await Tracking.findOne({ rideId });

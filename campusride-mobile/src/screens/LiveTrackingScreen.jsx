@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Alert as RNAlert, Dimensions, Linking, Modal, Platform, RefreshControl,
+  ActivityIndicator, Alert as RNAlert, Dimensions, Linking, Modal, Platform, RefreshControl, AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -18,6 +18,7 @@ import * as api from '../services/api';
 import { subscribeToNotifications, getSharedSocket } from '../hooks/useSocket';
 import { openGoogleMaps } from '../utils/maps';
 import { getDisplayUSN } from '../utils/usn';
+import { openSmsOnlyComposer, resolveEmergencyPhone } from '../utils/sms';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -60,10 +61,13 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const [loading,          setLoading]          = useState(true);
   const [lookingUp,        setLookingUp]        = useState(!paramRideId);
   const [isMapExpanded,    setIsMapExpanded]    = useState(false);
-  const [followDriver,     setFollowDriver]     = useState(false);
+  const [followDriver,     setFollowDriver]     = useState(true);
   const [driverUpdatedAt,  setDriverUpdatedAt]  = useState(null);
   const [driverStale,      setDriverStale]      = useState(false);
   const [routeUnavailable, setRouteUnavailable] = useState(false);
+  const [locationBlocked,  setLocationBlocked]  = useState(false);
+  const [locationMessage,  setLocationMessage]  = useState('');
+  const gpsPromptedRef = useRef(false);
 
   // Rating Modal States (post-ride rating for both provider & seeker)
   const [showRatingModal,  setShowRatingModal]  = useState(false);
@@ -188,43 +192,42 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return () => { isMounted = false; };
   }, [activeRideId]);
 
-  // Real-time synchronization for arrival, checklist, and ride started
+  // Real-time synchronization for arrival, checklist, stop pickups, and ride completion
   useEffect(() => {
+    const refreshRideSnapshot = () => {
+      if (!activeRideId) return;
+      api.getRideById(activeRideId).then(fresh => {
+        if (fresh) setRideInfo(fresh);
+      }).catch(() => {});
+    };
+
     const unsub = subscribeToNotifications((event, data) => {
+      if (data?.rideId && String(data.rideId) !== String(activeRideId)) return;
       if (event === 'riderArrivedAtSeeker' || event === 'rider-arrived') {
-        if (!data?.rideId || data.rideId === activeRideId) {
-          setRideInfo(prev => prev ? ({ ...prev, riderReachedSeeker: true }) : prev);
-          if (!isDriver) {
-            RNAlert.alert(
-              '📍 Your Buddy Has Arrived!',
-              'Your buddy has arrived at your pickup location! Please meet them and complete your safety checklist.',
-              [{ text: 'OK' }]
-            );
-          }
+        refreshRideSnapshot();
+        const myBookingId = rideInfo?.myBooking?._id ? String(rideInfo.myBooking._id) : null;
+        const targetBookingId = data?.bookingId ? String(data.bookingId) : null;
+        if (!isDriver && (!targetBookingId || !myBookingId || targetBookingId === myBookingId)) {
+          RNAlert.alert(
+            '📍 Your Buddy Has Arrived!',
+            'Your buddy has arrived at your pickup location! Please meet them and complete your safety checklist.',
+            [{ text: 'OK' }]
+          );
         }
-      } else if (event === 'checklistCompleted') {
-        if (!data?.rideId || data.rideId === activeRideId) {
-          setRideInfo(prev => prev ? ({ ...prev, seekerChecklistCompleted: true }) : prev);
-        }
+      } else if (event === 'checklistCompleted' || event === 'stop-updated' || event === 'passengerPickedUp') {
+        refreshRideSnapshot();
       } else if (event === 'rideStarted') {
-        if (!data?.rideId || data.rideId === activeRideId) {
-          setRideInfo(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
-        }
+        setRideInfo(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
+        refreshRideSnapshot();
       } else if (event === 'rideCompleted') {
-        if (!data?.rideId || data.rideId === activeRideId) {
-          setRideInfo(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
-          setShowRatingModal(true);
-        }
-      } else if (event === 'booking-cancelled' || event === 'active-trip-changed') {
-        if (!data?.rideId || String(data.rideId) === String(activeRideId)) {
-          api.getRideById(activeRideId).then(fresh => {
-            if (fresh) setRideInfo(fresh);
-          }).catch(() => {});
-        }
+        setRideInfo(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
+        setShowRatingModal(true);
+      } else if (event === 'booking-cancelled' || event === 'active-trip-changed' || event === 'new-booking' || event === 'booking-response') {
+        refreshRideSnapshot();
       }
     });
     return () => unsub();
-  }, [activeRideId]);
+  }, [activeRideId, isDriver, rideInfo?.myBooking?._id]);
 
   // Screen focus listener to refresh ride info
   useEffect(() => {
@@ -256,10 +259,15 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return null;
   };
 
-  const acceptedPassenger = useMemo(() => {
-    const list = Array.isArray(rideInfo?.passengers) ? rideInfo.passengers : [];
-    return list.find(p => p.status === 'accepted') || list[0] || null;
-  }, [rideInfo?.passengers]);
+  const acceptedPassengers = useMemo(
+    () => (Array.isArray(rideInfo?.passengers) ? rideInfo.passengers : []).filter(p => p.status === 'accepted'),
+    [rideInfo?.passengers]
+  );
+
+  const acceptedPassenger = useMemo(
+    () => acceptedPassengers.find(p => p.stopStatus === 'waiting') || acceptedPassengers[0] || null,
+    [acceptedPassengers]
+  );
 
   const driverSeekerPickupLoc = useMemo(
     () => acceptedPassenger?.pickupLocation || acceptedPassenger?.seeker?.pickupLocation || null,
@@ -312,29 +320,62 @@ export default function LiveTrackingScreen({ navigation, route }) {
     [effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude]
   );
 
+  const ptsNear = (a, b, tol = 0.0008) =>
+    Boolean(a && b && Math.abs(a.lat - b.lat) < tol && Math.abs(a.lng - b.lng) < tol);
+
   const { extraPickups: mapExtraPickups, extraDrops: mapExtraDrops } = useMemo(() => {
     const pickups = [];
     const drops = [];
     if (isDriver) {
-      const accepted = (rideInfo?.passengers || []).filter(p => p.status === 'accepted');
-      accepted.forEach((p, i) => {
+      const finalDropPt = extractLatLng(rideInfo?.drop);
+      acceptedPassengers.forEach((p, i) => {
         const usn = getDisplayUSN(p.seeker, `Seeker ${i + 1}`);
         const pLoc = p.pickupLocation || p.seeker?.pickupLocation;
         const pPt = extractLatLng(pLoc);
         if (pPt) {
-          pickups.push({ lat: pPt.lat, lng: pPt.lng, usn, label: usn, address: pLoc?.address || p.pickupAddress || '' });
+          const existingP = pickups.find(item => ptsNear(item, pPt));
+          if (existingP) {
+            if (!existingP.usn.includes(usn)) {
+              existingP.usn = `${existingP.usn}, ${usn}`;
+              existingP.label = existingP.usn;
+            }
+          } else {
+            pickups.push({
+              lat: pPt.lat,
+              lng: pPt.lng,
+              usn,
+              label: usn,
+              address: pLoc?.address || p.pickupAddress || '',
+              bookingId: p.bookingId,
+              stopStatus: p.stopStatus || 'waiting',
+            });
+          }
         }
 
         const dLoc = p.dropLocation || p.seeker?.dropLocation || rideInfo?.drop;
         const dPt = extractLatLng(dLoc);
-        if (dPt) {
-          drops.push({ lat: dPt.lat, lng: dPt.lng, usn, label: usn, address: dLoc?.address || p.dropAddress || rideInfo?.drop?.address || '' });
+        if (dPt && !(finalDropPt && ptsNear(dPt, finalDropPt))) {
+          const existingD = drops.find(item => ptsNear(item, dPt));
+          if (existingD) {
+            if (!existingD.usn.includes(usn)) {
+              existingD.usn = `${existingD.usn}, ${usn}`;
+              existingD.label = existingD.usn;
+            }
+          } else {
+            drops.push({
+              lat: dPt.lat,
+              lng: dPt.lng,
+              usn,
+              label: usn,
+              address: dLoc?.address || p.dropAddress || rideInfo?.drop?.address || '',
+            });
+          }
         }
       });
     }
-    // Seeker view keeps ONLY seeker's own single drop marker in mapDropProp (no extraDrops or provider destination)
+    // Seeker view keeps ONLY seeker's own single drop marker in mapDropProp (no extraDrops or duplicate pins)
     return { extraPickups: pickups, extraDrops: drops };
-  }, [isDriver, rideInfo?.passengers, rideInfo?.drop, user]);
+  }, [isDriver, acceptedPassengers, rideInfo?.drop]);
 
   useEffect(() => {
     if (!tracking) return;
@@ -343,36 +384,128 @@ export default function LiveTrackingScreen({ navigation, route }) {
   }, [tracking]);
 
   const effectiveDriverCoords = isDriver
-    ? (userLat && userLng ? { latitude: userLat, longitude: userLng } : driverCoords)
-    : (driverCoords || (userLat && userLng ? { latitude: userLat, longitude: userLng } : null));
+    ? (userLat && userLng ? { latitude: userLat, longitude: userLng } : (driverCoords || pickupCoords))
+    : (driverCoords || pickupCoords || (userLat && userLng ? { latitude: userLat, longitude: userLng } : null));
 
-  // 4. GPS tracking & real-time broadcast (driver broadcasts, seeker can also update own)
+  const requestDeviceLocationAccess = useCallback(async (fromUserAction = false) => {
+    try {
+      const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+      if (!servicesEnabled) {
+        setLocationBlocked(true);
+        setLocationMessage('Phone GPS / Location is turned off. Enable Location to start live route tracking.');
+        if (fromUserAction || !gpsPromptedRef.current) {
+          gpsPromptedRef.current = true;
+          try {
+            if (Platform.OS === 'android' && Location.enableNetworkProviderAsync) {
+              await Location.enableNetworkProviderAsync();
+              const nowEnabled = await Location.hasServicesEnabledAsync().catch(() => false);
+              if (nowEnabled) {
+                setLocationBlocked(false);
+                setLocationMessage('');
+                return true;
+              }
+            }
+          } catch {}
+          RNAlert.alert(
+            '📍 Location Required',
+            'Please turn on Location Services in your phone settings so HOGO can capture your start point and track live movement.',
+            [
+              { text: 'Not Now', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+            ]
+          );
+        }
+        return false;
+      }
+
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        setLocationBlocked(true);
+        setLocationMessage('Location permission denied. Grant location access to show your live start point.');
+        if (fromUserAction || !gpsPromptedRef.current) {
+          gpsPromptedRef.current = true;
+          RNAlert.alert(
+            '📍 Allow Location Access',
+            'HOGO needs location permission to track your vehicle live and set your start point.',
+            [
+              { text: 'Later', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+            ]
+          );
+        }
+        return false;
+      }
+
+      setLocationBlocked(false);
+      setLocationMessage('');
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // 4. Immediate GPS lock + high-frequency watch (live moving vehicle pointer) + AppState re-check
   useEffect(() => {
     if (!tracking || !activeRideId) return;
     let sub = null;
-    (async () => {
+    let mounted = true;
+
+    const pushCoords = (latitude, longitude) => {
+      if (!mounted) return;
+      setUserLat(latitude);
+      setUserLng(longitude);
+      setLocationBlocked(false);
+      setLocationMessage('');
+      if (activeRideId && isDriver) {
+        api.updateLocation({ rideId: activeRideId, latitude, longitude }).catch(() => {});
+      }
+    };
+
+    const startWatch = async () => {
+      const ok = await requestDeviceLocationAccess(false);
+      if (!ok || !mounted) return;
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
+        const quickPos = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise(r => setTimeout(() => r(null), 3000)),
+        ]);
+        if (quickPos?.coords?.latitude && quickPos?.coords?.longitude) {
+          pushCoords(quickPos.coords.latitude, quickPos.coords.longitude);
+        } else {
+          const last = await Location.getLastKnownPositionAsync().catch(() => null);
+          if (last?.coords?.latitude && last?.coords?.longitude) {
+            pushCoords(last.coords.latitude, last.coords.longitude);
+          }
+        }
+        if (!mounted) return;
         sub = await Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.Balanced, distanceInterval: 15, timeInterval: 8000 },
+          { accuracy: Location.Accuracy.High, distanceInterval: 4, timeInterval: 3000 },
           (loc) => {
-            const { latitude, longitude } = loc.coords;
-            setUserLat(latitude);
-            setUserLng(longitude);
-            if (activeRideId) {
-              api.updateLocation({ rideId: activeRideId, latitude, longitude }).catch(() => {});
+            if (loc?.coords?.latitude && loc?.coords?.longitude) {
+              pushCoords(loc.coords.latitude, loc.coords.longitude);
             }
           }
         );
       } catch (e) {
         console.log('Location watch error:', e);
       }
-    })();
-    return () => { sub?.remove?.(); };
-  }, [tracking, activeRideId]);
+    };
 
-  // 5. Real-time Socket.IO driver updates + reconnect-safe polling fallback
+    startWatch();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !sub) {
+        startWatch();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+      appSub?.remove?.();
+    };
+  }, [tracking, activeRideId, isDriver, requestDeviceLocationAccess]);
+
+  // 5. Real-time Socket.IO driver updates + fast 4s tracking poll & 8s ride status sync
   useEffect(() => {
     if (!activeRideId || !tracking) return;
     let isMounted = true;
@@ -421,8 +554,16 @@ export default function LiveTrackingScreen({ navigation, route }) {
       } catch (e) {}
     };
 
+    const syncRideState = async () => {
+      try {
+        const fresh = await api.getRideById(activeRideId);
+        if (isMounted && fresh) setRideInfo(fresh);
+      } catch {}
+    };
+
     fetchDriverPosition();
-    const pollInterval = setInterval(fetchDriverPosition, 8000);
+    const pollInterval = setInterval(fetchDriverPosition, 4000);
+    const ridePollInterval = setInterval(syncRideState, 8000);
     const staleTimer = setInterval(() => {
       setDriverUpdatedAt(prevTs => {
         if (prevTs && Date.now() - prevTs > 45000) {
@@ -435,6 +576,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
     return () => {
       isMounted = false;
       clearInterval(pollInterval);
+      clearInterval(ridePollInterval);
       clearInterval(staleTimer);
       if (socket) {
         socket.off('connect', joinRideRoom);
@@ -443,15 +585,26 @@ export default function LiveTrackingScreen({ navigation, route }) {
     };
   }, [activeRideId, tracking, user?._id, user?.id, user?.role]);
 
-  // 6. Calculate 2-Leg Route:
-  // Leg 1: Provider -> Seeker Pickup Point
+  // 6. Calculate Multi-Stop Leg 1 (Driver -> Seeker 1 Pickup -> Seeker 2 Pickup ...)
+  const serializedExtraPickups = useMemo(
+    () => (mapExtraPickups || []).map(p => `${Number(p.lat).toFixed(4)},${Number(p.lng).toFixed(4)}`).join('|'),
+    [mapExtraPickups]
+  );
+
   useEffect(() => {
-    if (!effectiveDriverCoords?.latitude || !effectiveDriverCoords?.longitude || !effectivePickupCoord?.latitude || !effectivePickupCoord?.longitude) return;
+    if (!effectiveDriverCoords?.latitude || !effectiveDriverCoords?.longitude) return;
+    const pickupTargets = isDriver && mapExtraPickups.length > 0
+      ? mapExtraPickups.map(p => ({ lat: p.lat, lng: p.lng }))
+      : (effectivePickupCoord?.latitude && effectivePickupCoord?.longitude
+          ? [{ lat: effectivePickupCoord.latitude, lng: effectivePickupCoord.longitude }]
+          : []);
+    if (pickupTargets.length === 0) return;
+
     let isMounted = true;
-    api.getOptimalRoute(
-      effectiveDriverCoords.latitude, effectiveDriverCoords.longitude,
-      effectivePickupCoord.latitude, effectivePickupCoord.longitude
-    ).then(data => {
+    const lastPickup = pickupTargets[pickupTargets.length - 1];
+    const waypoints = pickupTargets.slice(0, -1);
+
+    const applyLeg1Result = (data) => {
       if (!isMounted || !data) return;
       setLeg1Distance(data.distanceKm ? `${data.distanceKm} km` : '');
       setLeg1Duration(data.durationMin ? `${data.durationMin} mins` : '');
@@ -461,18 +614,62 @@ export default function LiveTrackingScreen({ navigation, route }) {
       if (Array.isArray(data.steps) && data.steps.length > 0) {
         setLeg1Steps(data.steps);
       }
-    }).catch(() => {});
-    return () => { isMounted = false; };
-  }, [effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude]);
+    };
 
-  // Leg 2: Pickup Point -> Seeker Drop(s) -> Final Destination (even when drop is beyond destination)
+    (async () => {
+      try {
+        const data = await api.getOptimalRoute(
+          effectiveDriverCoords.latitude,
+          effectiveDriverCoords.longitude,
+          lastPickup.lat,
+          lastPickup.lng,
+          waypoints
+        );
+        if (data && data.routeAvailable !== false && Array.isArray(data.coordinates) && data.coordinates.length > 1) {
+          applyLeg1Result(data);
+          return;
+        }
+        // Sequential segment fallback across ALL seeker pickup points
+        const allPts = [
+          { lat: effectiveDriverCoords.latitude, lng: effectiveDriverCoords.longitude },
+          ...pickupTargets,
+        ];
+        const stitchedCoords = [];
+        const stitchedSteps = [];
+        let totalDist = 0;
+        let totalDur = 0;
+        for (let i = 0; i < allPts.length - 1; i++) {
+          const seg = await api.getOptimalRoute(allPts[i].lat, allPts[i].lng, allPts[i + 1].lat, allPts[i + 1].lng).catch(() => null);
+          if (seg?.coordinates?.length) stitchedCoords.push(...seg.coordinates);
+          if (seg?.steps?.length) stitchedSteps.push(...seg.steps);
+          if (seg?.distanceKm) totalDist += parseFloat(seg.distanceKm) || 0;
+          if (seg?.durationMin) totalDur += parseFloat(seg.durationMin) || 0;
+        }
+        if (stitchedCoords.length > 1) {
+          applyLeg1Result({
+            distanceKm: totalDist > 0 ? totalDist.toFixed(1) : '',
+            durationMin: totalDur > 0 ? Math.round(totalDur) : '',
+            coordinates: stitchedCoords,
+            steps: stitchedSteps,
+          });
+        }
+      } catch {}
+    })();
+
+    return () => { isMounted = false; };
+  }, [isDriver, effectiveDriverCoords?.latitude, effectiveDriverCoords?.longitude, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude, serializedExtraPickups]);
+
+  // Leg 2: Last Seeker Pickup Point -> Distinct Seeker Drop(s) -> Final Destination
   const serializedExtraDrops = useMemo(
     () => (mapExtraDrops || []).map(d => `${Number(d.lat).toFixed(4)},${Number(d.lng).toFixed(4)}`).join('|'),
     [mapExtraDrops]
   );
 
   useEffect(() => {
-    if (!effectivePickupCoord?.latitude || !effectivePickupCoord?.longitude || !effectiveDropCoord?.latitude || !effectiveDropCoord?.longitude) return;
+    const leg2Origin = (isDriver && mapExtraPickups.length > 0)
+      ? { latitude: mapExtraPickups[mapExtraPickups.length - 1].lat, longitude: mapExtraPickups[mapExtraPickups.length - 1].lng }
+      : effectivePickupCoord;
+    if (!leg2Origin?.latitude || !leg2Origin?.longitude || !effectiveDropCoord?.latitude || !effectiveDropCoord?.longitude) return;
     let isMounted = true;
 
     const distinctDrops = [];
@@ -509,8 +706,8 @@ export default function LiveTrackingScreen({ navigation, route }) {
     (async () => {
       try {
         const data = await api.getOptimalRoute(
-          effectivePickupCoord.latitude,
-          effectivePickupCoord.longitude,
+          leg2Origin.latitude,
+          leg2Origin.longitude,
           effectiveDropCoord.latitude,
           effectiveDropCoord.longitude,
           distinctDrops
@@ -519,10 +716,10 @@ export default function LiveTrackingScreen({ navigation, route }) {
           applyLeg2Result(data);
           return;
         }
-        // Sequential segment fallback if multi-waypoint directions return empty: Pickup -> Drop -> Destination
+        // Sequential segment fallback if multi-waypoint directions return empty: Last Pickup -> Drop -> Destination
         if (distinctDrops.length > 0) {
           const allPts = [
-            { lat: effectivePickupCoord.latitude, lng: effectivePickupCoord.longitude },
+            { lat: leg2Origin.latitude, lng: leg2Origin.longitude },
             ...distinctDrops,
             { lat: effectiveDropCoord.latitude, lng: effectiveDropCoord.longitude },
           ];
@@ -553,14 +750,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
   }, [isDriver, effectivePickupCoord?.latitude, effectivePickupCoord?.longitude, effectiveDropCoord?.latitude, effectiveDropCoord?.longitude, serializedExtraDrops]);
 
   const getEmergencyContactNumber = useCallback(async () => {
-    let emergencyPhone = user?.emergencyContact;
-    if (!emergencyPhone) {
-      try {
-        const prof = await api.getProfile();
-        emergencyPhone = prof?.emergencyContact;
-      } catch {}
-    }
-    return emergencyPhone ? String(emergencyPhone).replace(/[^\d+]/g, '') : '';
+    return resolveEmergencyPhone(user);
   }, [user]);
 
   const handleSendSosSms = useCallback(async () => {
@@ -570,18 +760,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       const mapUrl = (userLat && userLng) ? `https://maps.google.com/?q=${userLat},${userLng}` : '';
       const userName = user?.name || user?.usn || 'Campus Commuter';
       const smsMsg = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on HOGO!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Active on ride route'}`;
-      const smsBody = encodeURIComponent(smsMsg);
-
-      if (cleanPhone) {
-        const smsUrl = Platform.OS === 'ios'
-          ? `sms:${cleanPhone}&body=${smsBody}`
-          : `sms:${cleanPhone}?body=${smsBody}`;
-        Linking.openURL(smsUrl).catch(() => {
-          Linking.openURL(`sms:${cleanPhone}`).catch(() => {});
-        });
-      } else {
-        Linking.openURL(Platform.OS === 'ios' ? `sms:&body=${smsBody}` : `sms:?body=${smsBody}`).catch(() => {});
-      }
+      await openSmsOnlyComposer(cleanPhone, smsMsg);
 
       api.triggerSOS({
         rideId: activeRideId,
@@ -625,13 +804,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
     const mapUrl = (userLat && userLng) ? `https://maps.google.com/?q=${userLat},${userLng}` : '';
     const userName = user?.name || user?.usn || 'Campus Commuter';
     const smsMsg = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on HOGO!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Active on ride route'}`;
-    const smsBody = encodeURIComponent(smsMsg);
-    if (cleanPhone) {
-      Linking.openURL(Platform.OS === 'ios' ? `sms:${cleanPhone}&body=${smsBody}` : `sms:${cleanPhone}?body=${smsBody}`)
-        .catch(() => Linking.openURL(`sms:${cleanPhone}`).catch(() => {}));
-    } else {
-      Linking.openURL(Platform.OS === 'ios' ? `sms:&body=${smsBody}` : `sms:?body=${smsBody}`).catch(() => {});
-    }
+    await openSmsOnlyComposer(cleanPhone, smsMsg);
   }, [sosFallbackPhone, getEmergencyContactNumber, userLat, userLng, user]);
 
   const handleDialSosCall = useCallback(async () => {
@@ -843,14 +1016,16 @@ export default function LiveTrackingScreen({ navigation, route }) {
     openDirectionsInGoogleMaps();
   };
 
-  const handleArrivedAtSeeker = async () => {
+  const handleArrivedAtSeeker = async (bookingId = null) => {
     setActionLoading(true);
     try {
-      await api.markArrivedAtSeeker(activeRideId);
-      setRideInfo(prev => ({ ...prev, riderReachedSeeker: true }));
+      await api.markArrivedAtSeeker(activeRideId, bookingId);
+      const fresh = await api.getRideById(activeRideId).catch(() => null);
+      if (fresh) setRideInfo(fresh);
+      else setRideInfo(prev => ({ ...prev, riderReachedSeeker: true }));
       RNAlert.alert(
         '📍 Arrived at Seeker',
-        'Arrival confirmed! The buddy can now complete their safety checklist before departure.'
+        'Arrival confirmed! The buddy can now complete their safety checklist.'
       );
     } catch (err) {
       RNAlert.alert('Error', err.message || 'Failed to update arrival status');
@@ -859,28 +1034,17 @@ export default function LiveTrackingScreen({ navigation, route }) {
     }
   };
 
-  const handleStartRide = async () => {
-    if (!rideInfo?.riderReachedSeeker) {
-      RNAlert.alert(
-        '📍 Confirm Arrival First',
-        'Please confirm you have arrived at the buddy pickup spot before starting the ride.'
-      );
-      return;
-    }
-    if (!rideInfo?.seekerChecklistCompleted) {
-      RNAlert.alert(
-        '⏳ Buddy Checklist Incomplete',
-        'For campus safety, the buddy must complete their pre-ride safety checklist before departure. Once verified, you will be able to start the ride.'
-      );
-      return;
-    }
+  const handlePickedUpSeeker = async (bookingId, seekerUsn = 'Buddy') => {
+    if (!bookingId) return;
     setActionLoading(true);
     try {
-      await api.startRide(activeRideId);
-      setRideInfo(prev => ({ ...prev, status: 'in-progress' }));
-      RNAlert.alert('🚀 Trip Started', 'Your ride is now LIVE. Route to destination is now displayed on the map.');
+      await api.updateBookingStop(bookingId, 'pickup');
+      const fresh = await api.getRideById(activeRideId).catch(() => null);
+      if (fresh) setRideInfo(fresh);
+      else setRideInfo(prev => ({ ...prev, status: 'in-progress' }));
+      RNAlert.alert('✓ Picked Up', `${seekerUsn} marked as picked up.`);
     } catch (err) {
-      RNAlert.alert('Error', err.message || 'Failed to start ride');
+      RNAlert.alert('Error', err.message || 'Failed to mark seeker picked up');
     } finally {
       setActionLoading(false);
     }
@@ -971,12 +1135,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
     const acceptedSeekers = (rideInfo?.passengers || []).filter(p => p.status === 'accepted');
 
-    // 1. Gather distinct seeker pickup points
+    // 1. Gather ALL distinct seeker pickup points (never drop Seeker 1 just because it equals ride start origin)
     const pickupWaypoints = [];
     for (const p of acceptedSeekers) {
       const loc = extractPt(p.pickupLocation || p.seeker?.pickupLocation || p.pickup);
       if (!loc) continue;
-      if (isMatch(loc, origin) || isMatch(loc, destination)) continue;
+      if (isMatch(loc, destination)) continue;
       if (pickupWaypoints.some(existing => isMatch(existing, loc))) continue;
       pickupWaypoints.push(loc);
     }
@@ -986,7 +1150,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
     for (const p of acceptedSeekers) {
       const loc = extractPt(p.dropLocation || p.seeker?.dropLocation || p.drop);
       if (!loc) continue;
-      if (isMatch(loc, destination) || isMatch(loc, origin)) continue;
+      if (isMatch(loc, destination)) continue;
       if (pickupWaypoints.some(existing => isMatch(existing, loc))) continue;
       if (dropWaypoints.some(existing => isMatch(existing, loc))) continue;
       dropWaypoints.push(loc);
@@ -1269,9 +1433,39 @@ export default function LiveTrackingScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
 
+            {locationBlocked && (
+              <TouchableOpacity
+                onPress={() => requestDeviceLocationAccess(true)}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: isDark ? 'rgba(245,166,35,0.14)' : '#fffbeb',
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                  borderRadius: radius.md,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  marginBottom: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '800' }}>📍 Location Access Required</Text>
+                  <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2 }}>
+                    {locationMessage || 'Turn on phone location for live start point & GPS movement.'}
+                  </Text>
+                </View>
+                <View style={{ backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6 }}>
+                  <Text style={{ color: '#000', fontSize: 11, fontWeight: '800' }}>Enable →</Text>
+                </View>
+              </TouchableOpacity>
+            )}
+
             {/* Interactive Native MapLibre + OSM Map */}
             <LiveMapView
-              pickup={mapPickupProp}
+              pickup={isDriver && mapExtraPickups.length > 0 ? null : mapPickupProp}
               drop={mapDropProp}
               dropBadgeLabel={isDriver ? 'DESTINATION' : 'DROP'}
               driverLocation={mapDriverProp}
@@ -1292,67 +1486,84 @@ export default function LiveTrackingScreen({ navigation, route }) {
               </Text>
             )}
 
-            {/* Visual Route Path: Provider -> Seeker Pickup -> Drop Destination */}
+            {/* Visual Route Path: Provider -> Seeker Pickup(s) -> Drop Destination */}
+            {(() => {
+              const myBooking = rideInfo?.myBooking || null;
+              const myArrived = Boolean(isDriver ? rideInfo?.riderReachedSeeker : (myBooking ? myBooking.riderArrived : rideInfo?.riderReachedSeeker));
+              const myChecklistDone = Boolean(isDriver ? rideInfo?.seekerChecklistCompleted : (myBooking ? myBooking.checklistCompleted : rideInfo?.seekerChecklistCompleted));
+              const myPickedUp = Boolean(myBooking && (myBooking.stopStatus === 'picked_up' || myBooking.stopStatus === 'dropped'));
+              const seekerLegLive = isDriver ? isTripToDestination : (rideInfo?.status === 'completed' || myPickedUp);
+              const nextWaitingDriver = acceptedPassengers.find(p => (p.stopStatus || 'waiting') === 'waiting') || null;
+              const driverPickupsText = mapExtraPickups.length > 1
+                ? mapExtraPickups.map((p, idx) => `${idx + 1}. ${p.usn}: ${p.address || 'Pickup'}`).join('  →  ')
+                : driverSeekerPickupAddress;
+
+              return (
+                <>
             <View style={styles.routeDiagram}>
-              {/* Node 1: Provider Position */}
+              {/* Node 1: Provider Position / Start Location */}
               <View style={styles.routeNode}>
                 <View style={[styles.nodeIcon, { backgroundColor: '#00E5FF22', borderColor: '#00E5FF' }]}>
                   <Text style={{ fontSize: 16 }}>🚗</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.nodeLabel, { color: '#00E5FF' }]}>1. PROVIDER LOCATION</Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={1}>
-                    {isDriver ? 'Your Live Location' : `🪪 USN: ${getDisplayUSN(rideInfo?.providerId || rideInfo?.providerUsn, 'Buddy')} (${isTripToDestination ? 'Trip in Progress' : 'En Route to Pickup'})`}
+                  <Text style={[styles.nodeLabel, { color: '#00E5FF' }]}>1. START / PROVIDER LOCATION</Text>
+                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
+                    {isDriver
+                      ? (userLat && userLng ? 'Your Live GPS Location' : (rideInfo?.pickup?.address || 'Tap Enable Location above'))
+                      : `🪪 USN: ${getDisplayUSN(rideInfo?.providerId || rideInfo?.providerUsn, 'Buddy')} (${seekerLegLive ? 'Trip in Progress' : 'En Route to Pickup'})`}
                   </Text>
                 </View>
               </View>
 
-              {/* Leg 1 connector: Provider to Pickup */}
+              {/* Leg 1 connector: Provider to Pickup(s) */}
               <View style={styles.nodeConnector}>
-                <View style={[styles.connectorLine, { borderColor: '#00E5FF', borderStyle: isTripToDestination ? 'solid' : 'dashed' }]} />
+                <View style={[styles.connectorLine, { borderColor: '#00E5FF', borderStyle: seekerLegLive ? 'solid' : 'dashed' }]} />
                 <View style={[styles.liveCarBadge, { borderColor: '#00E5FF' }]}>
-                  <Text style={{ fontSize: 11 }}>{rideInfo?.riderReachedSeeker ? '✅' : '➡️'}</Text>
+                  <Text style={{ fontSize: 11 }}>{myArrived || myPickedUp ? '✅' : '➡️'}</Text>
                   <Text style={[styles.liveCarText, { color: '#00E5FF' }]}>
-                    {isTripToDestination
-                      ? 'Reached Seeker ✅'
-                      : (rideInfo?.riderReachedSeeker ? 'Arrived at Pickup 🟢' : (leg1Duration ? `To Seeker (${leg1Duration})` : 'Heading to Pickup'))}
+                    {seekerLegLive
+                      ? 'Picked Up ✅'
+                      : (myArrived ? 'Arrived at Pickup 🟢' : (leg1Duration ? `To Pickup (${leg1Duration})` : 'Heading to Pickup'))}
                   </Text>
                 </View>
               </View>
 
-              {/* Node 2: Seeker Pickup Point */}
+              {/* Node 2: Seeker Pickup Point(s) */}
               <View style={styles.routeNode}>
                 <View style={[styles.nodeIcon, { backgroundColor: colors.green + '22', borderColor: colors.green }]}>
                   <Text style={{ fontSize: 16 }}>🟢</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>
-                    {isDriver ? '2. SEEKER PICKUP POINT' : '2. YOUR PICKUP POINT'}
-                  </Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
                     {isDriver
-                      ? driverSeekerPickupAddress
-                      : (rideInfo?.myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Your Pickup Location')}
+                      ? (mapExtraPickups.length > 1 ? `2. SEEKER PICKUP POINTS (${mapExtraPickups.length})` : '2. SEEKER PICKUP POINT')
+                      : '2. YOUR PICKUP POINT'}
+                  </Text>
+                  <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={3}>
+                    {isDriver
+                      ? driverPickupsText
+                      : (myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Your Pickup Location')}
                   </Text>
                 </View>
               </View>
 
               {/* Leg 2 connector: Pickup to Destination */}
               <View style={styles.nodeConnector}>
-                <View style={[styles.connectorLine, !isTripToDestination && { borderColor: isDark ? 'rgba(255,255,255,0.15)' : '#cbd5e1', borderStyle: 'dotted' }]} />
-                <View style={[styles.liveCarBadge, !isTripToDestination && { borderColor: isDark ? 'rgba(255,255,255,0.2)' : '#cbd5e1' }]}>
-                  <Text style={{ fontSize: 11 }}>{isTripToDestination ? '🏁' : '🔒'}</Text>
-                  <Text style={[styles.liveCarText, !isTripToDestination && { color: colors.text3 }]}>
-                    {isTripToDestination
+                <View style={[styles.connectorLine, !seekerLegLive && { borderColor: isDark ? 'rgba(255,255,255,0.15)' : '#cbd5e1', borderStyle: 'dotted' }]} />
+                <View style={[styles.liveCarBadge, !seekerLegLive && { borderColor: isDark ? 'rgba(255,255,255,0.2)' : '#cbd5e1' }]}>
+                  <Text style={{ fontSize: 11 }}>{seekerLegLive ? '🏁' : '🔒'}</Text>
+                  <Text style={[styles.liveCarText, !seekerLegLive && { color: colors.text3 }]}>
+                    {seekerLegLive
                       ? (leg2Duration ? `To Destination (${leg2Duration})` : 'In Transit')
-                      : 'Route unlocks after departure'}
+                      : 'Route unlocks after pickup'}
                   </Text>
                 </View>
               </View>
 
               {/* Node 3: Drop-off Destination */}
-              <View style={[styles.routeNode, !isTripToDestination && { opacity: 0.65 }]}>
-                <View style={[styles.nodeIcon, { backgroundColor: colors.accent + '22', borderColor: isTripToDestination ? colors.accent : colors.text3 }]}>
+              <View style={[styles.routeNode, !seekerLegLive && { opacity: 0.65 }]}>
+                <View style={[styles.nodeIcon, { backgroundColor: colors.accent + '22', borderColor: seekerLegLive ? colors.accent : colors.text3 }]}>
                   <Text style={{ fontSize: 16 }}>🏁</Text>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -1362,7 +1573,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   <Text style={[styles.nodeAddress, { color: isDark ? colors.text : '#0f172a' }]} numberOfLines={2}>
                     {isDriver
                       ? (rideInfo?.drop?.address || 'Destination')
-                      : (rideInfo?.myBooking?.drop?.address || rideInfo?.drop?.address || 'Your Drop Destination')}
+                      : (myBooking?.drop?.address || rideInfo?.drop?.address || 'Your Drop Destination')}
                   </Text>
                 </View>
               </View>
@@ -1373,55 +1584,167 @@ export default function LiveTrackingScreen({ navigation, route }) {
               <View style={styles.telemetryItem}>
                 <Text style={styles.telemetryLabel}>TO PICKUP</Text>
                 <Text style={[styles.telemetryVal, { color: '#00E5FF' }]}>
-                  {rideInfo?.riderReachedSeeker ? 'Reached 🟢' : (leg1Duration || leg1Distance || 'Approaching')}
+                  {myArrived || myPickedUp ? 'Reached 🟢' : (leg1Duration || leg1Distance || 'Approaching')}
                 </Text>
               </View>
               <View style={styles.telemetryDivider} />
               <View style={styles.telemetryItem}>
                 <Text style={styles.telemetryLabel}>TO DESTINATION</Text>
                 <Text style={[styles.telemetryVal, { color: colors.accent }]}>
-                  {isTripToDestination ? (leg2Duration || leg2Distance || routeDuration || 'En Route') : 'Locked until start'}
+                  {seekerLegLive ? (leg2Duration || leg2Distance || routeDuration || 'En Route') : 'After pickup'}
                 </Text>
               </View>
               <View style={styles.telemetryDivider} />
               <View style={styles.telemetryItem}>
                 <Text style={styles.telemetryLabel}>STATUS</Text>
                 <Text
-                  style={[styles.telemetryVal, { color: isTripToDestination ? colors.green : colors.accent, fontSize: 11.5 }]}
+                  style={[styles.telemetryVal, { color: seekerLegLive ? colors.green : colors.accent, fontSize: 11.5 }]}
                   numberOfLines={1}
                   adjustsFontSizeToFit={true}
                   minimumFontScale={0.75}
                 >
-                  {isTripToDestination ? 'TRIP LIVE' : (rideInfo?.riderReachedSeeker ? 'AT PICKUP' : 'APPROACHING')}
+                  {seekerLegLive ? 'TRIP LIVE' : (myArrived ? 'AT PICKUP' : 'APPROACHING')}
                 </Text>
               </View>
             </View>
+                </>
+              );
+            })()}
           </View>
 
-          {/* Pre-Departure Info Card if ride not started yet */}
-          {!isTripToDestination && (
+          {(() => {
+            const myBooking = rideInfo?.myBooking || null;
+            const myArrived = Boolean(isDriver ? rideInfo?.riderReachedSeeker : (myBooking ? myBooking.riderArrived : rideInfo?.riderReachedSeeker));
+            const myChecklistDone = Boolean(isDriver ? rideInfo?.seekerChecklistCompleted : (myBooking ? myBooking.checklistCompleted : rideInfo?.seekerChecklistCompleted));
+            const myPickedUp = Boolean(myBooking && (myBooking.stopStatus === 'picked_up' || myBooking.stopStatus === 'dropped'));
+            const nextWaitingDriver = acceptedPassengers.find(p => (p.stopStatus || 'waiting') === 'waiting') || null;
+            return (
+              <>
+          {/* Provider Step-by-Step Seeker Pickup & Completion Controls (no separate Start Ride) */}
+          {isDriver && rideInfo?.status !== 'completed' && rideInfo?.status !== 'cancelled' && (
+            <View style={[styles.preDepartureNoticeBox, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1', gap: 10 }]}>
+              <Text style={{ color: colors.accent, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8 }}>
+                🚗 PROVIDER TRIP CONTROLS
+              </Text>
+              {acceptedPassengers.length === 0 ? (
+                <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12.5 }}>
+                  Waiting for a seeker request to be accepted before pickups begin.
+                </Text>
+              ) : (
+                <>
+                  {acceptedPassengers.map((p, idx) => {
+                    const usn = getDisplayUSN(p.seeker, `Seeker ${idx + 1}`);
+                    const picked = p.stopStatus === 'picked_up' || p.stopStatus === 'dropped';
+                    return (
+                      <View
+                        key={p.bookingId || idx}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: isDark ? '#141c2b' : '#f8fafc',
+                          borderRadius: radius.md,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          borderWidth: 1,
+                          borderColor: picked ? colors.green + '55' : (isDark ? '#26344d' : '#cbd5e1'),
+                        }}
+                      >
+                        <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 12.5, fontWeight: '700' }}>
+                          {idx + 1}. USN: {usn}
+                        </Text>
+                        <Text style={{ color: picked ? colors.green : (p.checklistCompleted ? colors.accent : '#38bdf8'), fontSize: 11.5, fontWeight: '800' }}>
+                          {picked ? '✓ Picked Up' : (p.checklistCompleted ? 'Checklist Done' : (p.riderArrived ? 'At Pickup' : 'Waiting'))}
+                        </Text>
+                      </View>
+                    );
+                  })}
+
+                  {nextWaitingDriver ? (() => {
+                    const nextIdx = acceptedPassengers.indexOf(nextWaitingDriver) + 1;
+                    const nextUsn = getDisplayUSN(nextWaitingDriver.seeker, `Seeker ${nextIdx}`);
+                    if (!nextWaitingDriver.riderArrived) {
+                      return (
+                        <TouchableOpacity
+                          style={[styles.completeRideBtn, { backgroundColor: '#0284c7' }]}
+                          onPress={() => handleArrivedAtSeeker(nextWaitingDriver.bookingId)}
+                          disabled={actionLoading}
+                          activeOpacity={0.85}
+                        >
+                          <Text style={[styles.completeRideBtnText, { color: '#ffffff' }]}>
+                            📍 Arrived at Seeker {nextIdx} (USN: {nextUsn})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    }
+                    if (!nextWaitingDriver.checklistCompleted) {
+                      return (
+                        <View style={{ backgroundColor: 'rgba(245,166,35,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 11, alignItems: 'center' }}>
+                          <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
+                            ⏳ Waiting for Seeker {nextIdx} Safety Checklist
+                          </Text>
+                          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2, textAlign: 'center' }}>
+                            Once USN: {nextUsn} submits their safety checklist, confirm pickup below.
+                          </Text>
+                        </View>
+                      );
+                    }
+                    return (
+                      <TouchableOpacity
+                        style={[styles.completeRideBtn, { backgroundColor: colors.accent }]}
+                        onPress={() => handlePickedUpSeeker(nextWaitingDriver.bookingId, `Seeker ${nextIdx} (${nextUsn})`)}
+                        disabled={actionLoading}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.completeRideBtnText}>
+                          ✓ Picked Up Seeker {nextIdx} (USN: {nextUsn})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })() : (
+                    <TouchableOpacity
+                      style={[styles.completeRideBtn, { backgroundColor: colors.green }]}
+                      onPress={handleCompleteRide}
+                      disabled={actionLoading}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.completeRideBtnText}>🏁 Complete Ride</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
+              )}
+
+              <TouchableOpacity
+                style={[styles.passengerCancelBtn, { backgroundColor: isDark ? '#141824' : '#fff1f2', borderColor: isDark ? colors.red + '55' : '#fca5a5' }]}
+                onPress={handleCancelRide}
+                disabled={actionLoading}
+              >
+                <Text style={styles.passengerCancelText}>❌ Cancel Ride</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Pre-Departure / Pickup Info Card for Seeker */}
+          {!isDriver && !myPickedUp && (
             <View style={[styles.preDepartureNoticeBox, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
               <Text style={{ fontSize: 24, textAlign: 'center', marginBottom: 6 }}>
-                {rideInfo?.riderReachedSeeker ? '📍' : '🚗'}
+                {myArrived ? '📍' : '🚗'}
               </Text>
               <Text style={[styles.preDepartureTitle, { color: isDark ? colors.text : '#0f172a' }]}>
-                {rideInfo?.riderReachedSeeker ? 'Rider at Pickup Location' : 'Rider En Route to Pickup'}
+                {myArrived ? 'Rider at Your Pickup Location' : 'Rider En Route to Your Pickup'}
               </Text>
               <Text style={[styles.preDepartureSub, { color: isDark ? colors.text2 : '#475569' }]}>
-                {isDriver
-                  ? (!rideInfo?.riderReachedSeeker
-                      ? 'Follow directions above to buddy pickup spot. Once you arrive, tap "I Have Reached Seeker Location" below.'
-                      : (rideInfo?.seekerChecklistCompleted
-                          ? 'Buddy safety checklist verified! Tap "🚀 Start Ride" below to begin destination route.'
-                          : 'Waiting for buddy to complete their pre-ride safety checklist before departure.'))
-                  : (!rideInfo?.riderReachedSeeker
-                      ? `Rider is on the way to your pickup point (${rideInfo?.myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Pickup'}). You will complete the safety checklist upon arrival.`
-                      : (rideInfo?.seekerChecklistCompleted
-                          ? 'Safety checklist verified! Driver is ready to begin your trip.'
-                          : 'Your rider has arrived! Please complete your safety checklist below to start your ride.'))}
+                {!myArrived
+                  ? `Rider is heading to your pickup point (${myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Pickup'}). Your safety checklist will unlock on arrival.`
+                  : (myChecklistDone
+                      ? 'Safety checklist verified! Waiting for your rider to confirm pickup.'
+                      : 'Your rider has arrived! Please complete your safety checklist below.')}
               </Text>
             </View>
           )}
+                </>
+              );
+            })()}
 
           {/* ── DETAILS CARD: SHOW BUDDY DETAILS TO DRIVER, DRIVER DETAILS TO SEEKER (HIDDEN ONCE COMPLETED/CANCELLED) ── */}
           {rideInfo && rideInfo.status !== 'completed' && rideInfo.status !== 'cancelled' && (
@@ -1566,44 +1889,67 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 </View>
               </View>
 
-              {rideInfo?.status === 'active' && (
-                !rideInfo?.riderReachedSeeker ? (
-                  <View style={{ backgroundColor: 'rgba(0,229,255,0.12)', borderWidth: 1, borderColor: '#00E5FF', borderRadius: radius.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Text style={{ fontSize: 20 }}>🚗</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: '#00E5FF', fontSize: 13, fontWeight: '800' }}>Rider Approaching Pickup</Text>
-                      <Text style={{ color: colors.text2, fontSize: 11, marginTop: 2, lineHeight: 15 }}>
-                        Your rider is on their way. Safety checklist will unlock as soon as your rider arrives at your pickup spot.
-                      </Text>
+              {(() => {
+                const myB = rideInfo?.myBooking || null;
+                const myArr = Boolean(myB ? myB.riderArrived : rideInfo?.riderReachedSeeker);
+                const myChk = Boolean(myB ? myB.checklistCompleted : rideInfo?.seekerChecklistCompleted);
+                const myPicked = myB?.stopStatus === 'picked_up' || myB?.stopStatus === 'dropped';
+                if (myPicked) {
+                  return (
+                    <View style={{ backgroundColor: 'rgba(45,212,160,0.12)', borderWidth: 1, borderColor: '#2dd4a0', borderRadius: radius.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Text style={{ fontSize: 20 }}>🚗</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#2dd4a0', fontSize: 13, fontWeight: '800' }}>Picked Up — Trip In Progress</Text>
+                        <Text style={{ color: colors.text2, fontSize: 11, marginTop: 2, lineHeight: 15 }}>
+                          Live route to your drop-off destination is active above.
+                        </Text>
+                      </View>
                     </View>
-                  </View>
-                ) : !rideInfo?.seekerChecklistCompleted ? (
-                  <>
-                    <View style={{
-                      backgroundColor: isDark ? 'rgba(245,166,35,0.12)' : '#fffbeb',
-                      borderWidth: 1,
-                      borderColor: colors.accent,
-                      borderRadius: radius.md,
-                      padding: 12,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10
-                    }}>
-                      <Text style={{ fontSize: 20 }}>📍</Text>
-                      <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700', flex: 1 }}>
-                        Your rider has arrived! Please complete your safety checklist now.
-                      </Text>
+                  );
+                }
+                if (!myArr) {
+                  return (
+                    <View style={{ backgroundColor: 'rgba(0,229,255,0.12)', borderWidth: 1, borderColor: '#00E5FF', borderRadius: radius.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Text style={{ fontSize: 20 }}>🚗</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#00E5FF', fontSize: 13, fontWeight: '800' }}>Rider Approaching Pickup</Text>
+                        <Text style={{ color: colors.text2, fontSize: 11, marginTop: 2, lineHeight: 15 }}>
+                          Your rider is on their way. Safety checklist will unlock as soon as your rider arrives at your pickup spot.
+                        </Text>
+                      </View>
                     </View>
-                    <TouchableOpacity
-                      style={[styles.completeRideBtn, { backgroundColor: colors.accent }]}
-                      onPress={() => navigation.navigate('PreRideChecklist', { rideId: activeRideId })}
-                      activeOpacity={0.85}
-                    >
-                      <Text style={styles.completeRideBtnText}>🛡️ Complete Safety Checklist Now →</Text>
-                    </TouchableOpacity>
-                  </>
-                ) : null
-              )}
+                  );
+                }
+                if (!myChk) {
+                  return (
+                    <>
+                      <View style={{
+                        backgroundColor: isDark ? 'rgba(245,166,35,0.12)' : '#fffbeb',
+                        borderWidth: 1,
+                        borderColor: colors.accent,
+                        borderRadius: radius.md,
+                        padding: 12,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10
+                      }}>
+                        <Text style={{ fontSize: 20 }}>📍</Text>
+                        <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700', flex: 1 }}>
+                          Your rider has arrived! Please complete your safety checklist now.
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={[styles.completeRideBtn, { backgroundColor: colors.accent }]}
+                        onPress={() => navigation.navigate('PreRideChecklist', { rideId: activeRideId })}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.completeRideBtnText}>🛡️ Complete Safety Checklist Now →</Text>
+                      </TouchableOpacity>
+                    </>
+                  );
+                }
+                return null;
+              })()}
 
               <TouchableOpacity
                 style={[styles.passengerCancelBtn, { backgroundColor: isDark ? '#141824' : '#fff1f2', borderColor: isDark ? colors.red + '55' : '#fca5a5' }]}
@@ -1770,7 +2116,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             <View style={styles.sheetHandle} />
 
             <View style={styles.openWithHeader}>
-              <Text style={[styles.openWithTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>Open with</Text>
+              <Text style={[styles.openWithTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>Send SOS via SMS</Text>
               <TouchableOpacity
                 onPress={() => setShowSosModal(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -1780,7 +2126,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             </View>
 
             <View style={styles.openWithRow}>
-              {/* 💬 SMS Option */}
+              {/* 💬 SMS Option Only */}
               <TouchableOpacity
                 style={styles.openWithItem}
                 onPress={() => {
@@ -1793,21 +2139,6 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   <Text style={{ fontSize: 28 }}>💬</Text>
                 </View>
                 <Text style={[styles.openWithItemLabel, { color: isDark ? colors.text : '#0f172a' }]}>SMS</Text>
-              </TouchableOpacity>
-
-              {/* 📞 Call Option */}
-              <TouchableOpacity
-                style={styles.openWithItem}
-                onPress={() => {
-                  setShowSosModal(false);
-                  handleDialSosCall();
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.openWithIconCircle, { backgroundColor: '#dc2626' }]}>
-                  <Text style={{ fontSize: 28 }}>📞</Text>
-                </View>
-                <Text style={[styles.openWithItemLabel, { color: isDark ? colors.text : '#0f172a' }]}>Call</Text>
               </TouchableOpacity>
             </View>
           </TouchableOpacity>

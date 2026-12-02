@@ -396,19 +396,22 @@ export default function DashboardScreen({ navigation }) {
     return list;
   }, [activeTrip]);
 
-  // Show RatingModal for seeker when activeTrip completes
+  // Show RatingModal for seeker or provider when activeTrip completes
   useEffect(() => {
     if (activeTrip?.status === 'completed' && !hasRated && !showRatingModal) {
       const rId = activeTrip._id || activeTrip.id;
       if (rId) {
-        AsyncStorage.getItem(`@has_rated_${rId}`).then(val => {
-          if (val !== 'true') {
+        Promise.all([
+          AsyncStorage.getItem(`@has_rated_${rId}`).catch(() => null),
+          AsyncStorage.getItem(`@has_rated_ride_${rId}`).catch(() => null),
+        ]).then(([v1, v2]) => {
+          if (v1 !== 'true' && v2 !== 'true') {
             setShowRatingModal(true);
           }
         }).catch(() => {});
       }
     }
-  }, [activeTrip?.status, hasRated, showRatingModal, activeTrip?._id]);
+  }, [activeTrip?.status, hasRated, showRatingModal, activeTrip?._id, activeTrip?.id]);
 
   // Load active trip status
   const fetchActiveTrip = useCallback(async () => {
@@ -447,6 +450,12 @@ export default function DashboardScreen({ navigation }) {
           phone: b.seekerId?.phone || null,
           seats: b.seats || 1,
           bookingId: b._id,
+          seeker: b.seekerId,
+          stopStatus: b.stopStatus || 'waiting',
+          riderArrived: Boolean(b.riderArrived),
+          checklistCompleted: Boolean(b.checklistCompleted),
+          pickupAddress: b.pickup?.address || activeDriverRide.pickup?.address || 'Pickup',
+          dropAddress: b.drop?.address || activeDriverRide.drop?.address || 'Drop',
         }));
 
         let passengerPhone = passengerPhones[0] || null;
@@ -505,7 +514,10 @@ export default function DashboardScreen({ navigation }) {
           seekerFare: seekerFare || activeSeekerBooking.fare || 35,
           bookedSeats: activeSeekerBooking.seats || 1,
           seatsAvailable: activeSeekerBooking.rideId?.seatsAvailable,
-          seekerChecklistCompleted: activeSeekerBooking.checklistCompleted || activeSeekerBooking.rideId?.seekerChecklistCompleted,
+          riderReachedSeeker: Boolean(activeSeekerBooking.riderArrived ?? activeSeekerBooking.rideId?.riderReachedSeeker),
+          seekerChecklistCompleted: Boolean(activeSeekerBooking.checklistCompleted),
+          myStopStatus: activeSeekerBooking.stopStatus || 'waiting',
+          myBookingId: activeSeekerBooking._id || activeSeekerBooking.id,
           pickupLocation: activeSeekerBooking.pickup || activeSeekerBooking.rideId?.pickup,
           dropLocation: activeSeekerBooking.drop || activeSeekerBooking.rideId?.drop,
         });
@@ -543,12 +555,26 @@ export default function DashboardScreen({ navigation }) {
     const interval = setInterval(fetchActiveTrip, 15000);
     const unsubSocket = subscribeToNotifications((event, data) => {
       if (event === 'rider-arrived' || event === 'riderArrivedAtSeeker') {
-        setActiveTrip(prev => prev ? ({ ...prev, riderReachedSeeker: true }) : prev);
+        const curBId = activeBookingId ? String(activeBookingId) : null;
+        const evtBId = data?.bookingId ? String(data.bookingId) : null;
+        if (!curBId || !evtBId || curBId === evtBId) {
+          setActiveTrip(prev => prev ? ({ ...prev, riderReachedSeeker: true }) : prev);
+        }
+      }
+      if (event === 'rideCompleted') {
+        setActiveTrip(prev => {
+          if (prev && (!data?.rideId || String(data.rideId) === String(prev._id || prev.id))) {
+            return { ...prev, status: 'completed' };
+          }
+          return prev;
+        });
+        return;
       }
       if ([
         'booking-cancelled', 'rideCancelled', 'active-trip-changed',
         'rider-arrived', 'riderArrivedAtSeeker', 'checklistCompleted',
-        'rideStarted', 'rideCompleted', 'booking-response', 'new-booking'
+        'stop-updated', 'passengerPickedUp',
+        'rideStarted', 'booking-response', 'new-booking'
       ].includes(event)) {
         fetchActiveTrip();
       }
@@ -631,8 +657,13 @@ export default function DashboardScreen({ navigation }) {
           onPress: async () => {
             try {
               await api.completeRide(activeTrip._id || activeTrip.id);
-              setActiveTrip(null);
-              RNAlert.alert('🎉 Ride Completed', 'The trip has been completed successfully!');
+              if (activeTrip?.passengersList?.length > 0) {
+                setActiveTrip(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
+                setShowRatingModal(true);
+              } else {
+                setActiveTrip(null);
+                RNAlert.alert('🎉 Ride Completed', 'The trip has been completed successfully!');
+              }
             } catch (err) {
               RNAlert.alert('Error', err.message || 'Failed to complete ride');
             }
@@ -1023,167 +1054,111 @@ export default function DashboardScreen({ navigation }) {
                       📍 TRIP STOPS
                     </Text>
 
-                    {/* Sequential Stop Action in sync: Picked Up (USN) BEFORE Start Ride */}
-                    {activeTrip.status !== 'in-progress' ? (
-                      <View style={{ gap: 8 }}>
-                        {!activeTrip.riderReachedSeeker ? (
-                          <TouchableOpacity
-                            style={{
-                              backgroundColor: '#0284c7',
-                              borderRadius: radius.md,
-                              paddingVertical: 12,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                            onPress={async () => {
-                              const rId = activeTrip._id || activeTrip.id;
-                              try {
-                                await api.markArrivedAtSeeker(rId);
-                                setActiveTrip(prev => prev ? ({ ...prev, riderReachedSeeker: true }) : prev);
-                                RNAlert.alert('📍 Arrived at Seeker', 'Arrival confirmed! Your buddy has been notified to complete their safety checklist.');
-                              } catch (err) {
-                                RNAlert.alert('Error', err.message || 'Failed to update arrival status');
-                              }
-                            }}
-                            activeOpacity={0.85}
-                          >
-                            <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }}>
-                              📍 Arrived at Pickup Spot
-                            </Text>
-                          </TouchableOpacity>
-                        ) : !activeTrip.seekerChecklistCompleted ? (
-                          <View style={{ backgroundColor: 'rgba(245,166,35,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
-                            <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>⏳ Waiting for Buddy Checklist</Text>
-                            <Text style={{ color: isDark ? colors.text2 : '#64748b', fontSize: 11, textAlign: 'center', marginTop: 2 }}>
-                              Buddy is completing pre-ride checklist before pickup.
-                            </Text>
-                          </View>
-                        ) : !pendingStartAfterPickup ? (
-                          <TouchableOpacity
-                            style={{
-                              backgroundColor: colors.accent,
-                              borderRadius: radius.md,
-                              paddingVertical: 12,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                            onPress={() => {
-                              const safeIdx = Math.min(driverStopIdx, Math.max(0, tripStops.length - 1));
-                              advanceDriverStop(safeIdx + 1);
-                              setPendingStartAfterPickup(true);
-                            }}
-                            activeOpacity={0.85}
-                          >
-                            <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
-                              ✓ Picked Up (USN: {activeTrip.passengersList?.[0]?.usn || activeTrip.matchedPassengerName || 'Buddy'})
-                            </Text>
-                          </TouchableOpacity>
-                        ) : (
-                          <TouchableOpacity
-                            style={{
-                              backgroundColor: colors.green,
-                              borderRadius: radius.md,
-                              paddingVertical: 12,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                            onPress={async () => {
-                              const rId = activeTrip._id || activeTrip.id;
-                              try {
-                                await api.startRide(rId);
-                                setActiveTrip(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
-                                setPendingStartAfterPickup(false);
-                                navigation.navigate('LiveTracking', { rideId: rId });
-                              } catch (err) {
-                                RNAlert.alert('Cannot Start Ride', err.message || 'Wait for buddy to complete safety checklist.');
-                              }
-                            }}
-                            activeOpacity={0.85}
-                          >
-                            <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
-                              🚀 Start Ride
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    ) : (
-                      /* Ride in progress - Stop-by-stop progression */
-                      (() => {
-                        const safeIdx = Math.min(driverStopIdx, Math.max(0, tripStops.length - 1));
-                        const curStop = tripStops[safeIdx] || tripStops[0] || {};
+                    {/* Sequential Per-Seeker Pickup Flow (Seeker 1 -> Seeker 2 -> Complete Ride; no Start Ride button) */}
+                    {(() => {
+                      const passengers = activeTrip.passengersList || [];
+                      const rId = activeTrip._id || activeTrip.id;
+                      const waitingSeekers = passengers.filter(p => (p.stopStatus || 'waiting') === 'waiting');
+                      const curPickup = waitingSeekers[0] || null;
+                      const pNum = curPickup ? passengers.indexOf(curPickup) + 1 : 0;
+
+                      if (curPickup) {
                         return (
                           <View style={{ gap: 8 }}>
-                            <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 12.5, fontWeight: '700' }}>
-                              Next: {curStop.type === 'pickup' ? `Pick up ${curStop.usn}` : curStop.type === 'drop' ? `Drop ${curStop.usn}` : 'Final Destination'}
-                            </Text>
+                            {passengers.map((p, idx) => (
+                              <View key={p.bookingId || idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ color: isDark ? colors.text : '#0f172a', fontSize: 12, fontWeight: '700' }}>
+                                  {idx + 1}. USN: {p.usn}
+                                </Text>
+                                <Text style={{
+                                  color: p.stopStatus === 'picked_up' ? colors.green : (p.checklistCompleted ? colors.accent : '#38bdf8'),
+                                  fontSize: 11,
+                                  fontWeight: '800',
+                                }}>
+                                  {p.stopStatus === 'picked_up' ? '✓ Picked Up' : (p.checklistCompleted ? 'Checklist Done' : (p.riderArrived ? 'At Pickup' : 'Waiting'))}
+                                </Text>
+                              </View>
+                            ))}
 
-                            {curStop.type === 'pickup' && !pendingStartAfterPickup && (
+                            {!curPickup.riderArrived ? (
                               <TouchableOpacity
-                                style={{ backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
-                                onPress={() => {
-                                  advanceDriverStop(safeIdx + 1);
-                                  setPendingStartAfterPickup(true);
+                                style={{
+                                  backgroundColor: '#0284c7',
+                                  borderRadius: radius.md,
+                                  paddingVertical: 12,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                                onPress={async () => {
+                                  try {
+                                    await api.markArrivedAtSeeker(rId, curPickup.bookingId);
+                                    await fetchActiveTrip();
+                                    RNAlert.alert('📍 Arrived at Seeker', `Arrival confirmed for Seeker ${pNum} (${curPickup.usn})! They can now complete their safety checklist.`);
+                                  } catch (err) {
+                                    RNAlert.alert('Error', err.message || 'Failed to update arrival status');
+                                  }
                                 }}
                                 activeOpacity={0.85}
                               >
-                                <Text style={{ color: '#000000', fontSize: 13, fontWeight: '800' }}>
-                                  ✓ Picked Up (USN: {curStop.usn})
+                                <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }}>
+                                  📍 Arrived at Seeker {pNum} Pickup (USN: {curPickup.usn})
                                 </Text>
                               </TouchableOpacity>
-                            )}
-
-                            {pendingStartAfterPickup && (
+                            ) : !curPickup.checklistCompleted ? (
+                              <View style={{ backgroundColor: 'rgba(245,166,35,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
+                                <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
+                                  ⏳ Waiting for Seeker {pNum} Checklist ({curPickup.usn})
+                                </Text>
+                                <Text style={{ color: isDark ? colors.text2 : '#64748b', fontSize: 11, textAlign: 'center', marginTop: 2 }}>
+                                  Seeker {pNum} is completing pre-ride checklist before pickup.
+                                </Text>
+                              </View>
+                            ) : (
                               <TouchableOpacity
-                                style={{ backgroundColor: colors.green, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center' }}
+                                style={{
+                                  backgroundColor: colors.accent,
+                                  borderRadius: radius.md,
+                                  paddingVertical: 12,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
                                 onPress={async () => {
-                                  const rId = activeTrip._id || activeTrip.id;
                                   try {
-                                    if (activeTrip.status !== 'in-progress') {
-                                      await api.startRide(rId);
-                                      setActiveTrip(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
-                                    }
-                                  } catch (_) {}
-                                  setPendingStartAfterPickup(false);
-                                  navigation.navigate('LiveTracking', { rideId: rId });
+                                    await api.updateBookingStop(curPickup.bookingId, 'pickup');
+                                    await fetchActiveTrip();
+                                    RNAlert.alert('✓ Picked Up', `Seeker ${pNum} (USN: ${curPickup.usn}) marked as picked up.`);
+                                  } catch (err) {
+                                    RNAlert.alert('Error', err.message || 'Failed to mark picked up');
+                                  }
                                 }}
                                 activeOpacity={0.85}
                               >
                                 <Text style={{ color: '#000000', fontSize: 13.5, fontWeight: '800' }}>
-                                  🚀 Start Ride
-                                </Text>
-                              </TouchableOpacity>
-                            )}
-
-                            {curStop.type === 'drop' && !pendingStartAfterPickup && (
-                              <TouchableOpacity
-                                style={{ backgroundColor: '#10b981', borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
-                                onPress={() => {
-                                  advanceDriverStop(safeIdx + 1);
-                                  RNAlert.alert('Dropped ✓', `USN ${curStop.usn} dropped at destination. Next stop updated.`);
-                                }}
-                                activeOpacity={0.85}
-                              >
-                                <Text style={{ color: '#000000', fontSize: 13, fontWeight: '800' }}>
-                                  🏁 Dropped (USN: {curStop.usn})
-                                </Text>
-                              </TouchableOpacity>
-                            )}
-
-                            {(curStop.type === 'destination' || safeIdx >= tripStops.length - 1) && (
-                              <TouchableOpacity
-                                style={{ backgroundColor: colors.green, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
-                                onPress={handleFinishTrip}
-                                activeOpacity={0.85}
-                              >
-                                <Text style={{ color: '#000000', fontSize: 13, fontWeight: '800' }}>
-                                  🏁 Complete & Finish Ride
+                                  ✓ Picked Up Seeker {pNum} (USN: {curPickup.usn})
                                 </Text>
                               </TouchableOpacity>
                             )}
                           </View>
                         );
-                      })()
-                    )}
+                      }
+
+                      return (
+                        <View style={{ gap: 8 }}>
+                          <Text style={{ color: colors.green, fontSize: 12.5, fontWeight: '800' }}>
+                            ✓ All Seekers Picked Up — En Route to Destination
+                          </Text>
+                          <TouchableOpacity
+                            style={{ backgroundColor: colors.green, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center' }}
+                            onPress={handleFinishTrip}
+                            activeOpacity={0.85}
+                          >
+                            <Text style={{ color: '#000000', fontSize: 13, fontWeight: '800' }}>
+                              🏁 Complete & Finish Ride
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })()}
                   </View>
 
                   {/* Requests & Cancel Ride Buttons */}
@@ -1252,7 +1227,29 @@ export default function DashboardScreen({ navigation }) {
                     </Text>
                   </TouchableOpacity>
 
-                  {!activeTrip.seekerChecklistCompleted ? (
+                  {activeTrip.myStopStatus === 'picked_up' || activeTrip.myStopStatus === 'dropped' ? (
+                    <View style={{ gap: 8 }}>
+                      <View style={{ backgroundColor: 'rgba(45,212,160,0.12)', borderWidth: 1, borderColor: '#2dd4a0', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
+                        <Text style={{ color: '#2dd4a0', fontSize: 12.5, fontWeight: '800' }}>✓ Picked Up — En Route to Destination</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: colors.accent,
+                          borderRadius: radius.md,
+                          paddingVertical: 13,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          elevation: 3,
+                        }}
+                        onPress={() => navigation.navigate('LiveTracking', { rideId: activeTrip._id || activeTrip.id })}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={{ color: '#000000', fontSize: 14, fontWeight: '900' }}>
+                          📍 Track My Ride →
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : !activeTrip.seekerChecklistCompleted ? (
                     <View style={{ gap: 8 }}>
                       {activeTrip.riderReachedSeeker ? (
                         <View style={{
@@ -1612,20 +1609,28 @@ export default function DashboardScreen({ navigation }) {
       <RatingModal
         visible={showRatingModal}
         rideId={activeTrip?._id || activeTrip?.id}
-        targetUser={activeTrip?.providerId || activeTrip?.provider}
-        targetRole={tripRole === 'rider' ? 'provider' : 'rider'}
+        targetUser={tripRole === 'rider'
+          ? (activeTrip?.providerId || activeTrip?.provider)
+          : (activeTrip?.passengersList?.[0]?.seeker || activeTrip?.passengersList?.[0])}
+        targetRole={tripRole === 'rider' ? 'driver' : 'buddy'}
         onClose={() => {
           setShowRatingModal(false);
           setHasRated(true);
           const rId = activeTrip?._id || activeTrip?.id;
-          if (rId) AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
+          if (rId) {
+            AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
+            AsyncStorage.setItem(`@has_rated_ride_${rId}`, 'true').catch(() => {});
+          }
           setActiveTrip(null);
         }}
         onSubmitted={() => {
           setShowRatingModal(false);
           setHasRated(true);
           const rId = activeTrip?._id || activeTrip?.id;
-          if (rId) AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
+          if (rId) {
+            AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
+            AsyncStorage.setItem(`@has_rated_ride_${rId}`, 'true').catch(() => {});
+          }
           setActiveTrip(null);
         }}
       />

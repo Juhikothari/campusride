@@ -34,10 +34,16 @@ function formatDate(date) {
 
 function getAddress(field) {
   if (!field) return '—';
-  if (field.address?.trim()) return field.address.trim();
+  if (typeof field === 'string') return field.trim() || '—';
+  const text = (field.address || field.label || field.name || '').trim();
+  if (text) return text;
   if (field.coordinates?.length === 2) {
     const [lng, lat] = field.coordinates;
-    return `${lat.toFixed(3)}°N, ${lng.toFixed(3)}°E`;
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    if (Number.isFinite(nLat) && Number.isFinite(nLng) && (Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01)) {
+      return `${nLat.toFixed(3)}°N, ${nLng.toFixed(3)}°E`;
+    }
   }
   return '—';
 }

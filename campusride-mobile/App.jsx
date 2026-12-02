@@ -71,7 +71,14 @@ export function handleNotificationResponse(response) {
     }
 
     // 2. Seeker receives booking confirmation
-    if (explicitScreen === 'MyBookings' || type.includes('BOOKING_CONFIRMED') || type === 'BOOKING-RESPONSE' || type.includes('BOOKING_ACCEPTED')) {
+    if (
+      explicitScreen === 'MyBookings' ||
+      type.includes('BOOKING_CONFIRMED') ||
+      type === 'BOOKING-RESPONSE' ||
+      type.includes('BOOKING_ACCEPTED') ||
+      titleUpper.includes('BOOKING ACCEPTED') ||
+      (status === 'accepted' && !type.includes('RIDER'))
+    ) {
       navigateFromNotification('MyBookings');
       return;
     }

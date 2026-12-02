@@ -137,12 +137,16 @@ test.after(async () => {
 });
 
 // =========================================================================
-// 1. KNOWLEDGE BASE INTEGRITY & COVERAGE (All 29 verified topics)
+// 1. KNOWLEDGE BASE INTEGRITY & COVERAGE (All 28 verified topics)
 // =========================================================================
-test('KB 01: Knowledge base contains all 29 verified HOGO topics', () => {
-  assert.equal(KNOWLEDGE_SECTIONS.length, 29);
+test('KB 01: Knowledge base contains all 28 verified HOGO topics without ride chat', () => {
+  assert.equal(KNOWLEDGE_SECTIONS.length, 28);
   const ids = new Set(KNOWLEDGE_SECTIONS.map((s) => s.id));
-  assert.equal(ids.size, 29);
+  assert.equal(ids.size, 28);
+  assert.equal(ids.has('ride-chat'), false);
+  const cancelSection = KNOWLEDGE_SECTIONS.find((s) => s.id === 'ride-cancellation');
+  assert.ok(cancelSection);
+  assert.match(cancelSection.content, /rating/i);
 });
 
 // =========================================================================
@@ -233,9 +237,9 @@ test('RAG 18 (Direct): Live GPS tracking & stale badge', () => {
   assert.ok(docs.some((d) => d.id === 'live-tracking'));
 });
 
-test('RAG 19 (Direct): Per-ride chat restrictions', () => {
+test('RAG 19 (Direct): Ride chat knowledge removed from chatbot KB', () => {
   const docs = retrieveKnowledge('Who can read messages inside ride chat?');
-  assert.ok(docs.some((d) => d.id === 'ride-chat'));
+  assert.equal(docs.some((d) => d.id === 'ride-chat'), false);
 });
 
 test('RAG 20 (Direct): College community anonymous posting & chat', () => {
@@ -642,7 +646,9 @@ test('CHATBOT 59 (Harassment / 112 Dial Option & Concise Prompt): Offers Dial 11
   );
   assert.equal(body1.metadata.mode, 'emergency');
   assert.equal(body1.metadata.showDial112, true);
+  assert.equal(body1.metadata.showSmsSos, true);
   assert.equal(body1.metadata.actions[0].phone, '112');
+  assert.ok(body1.metadata.actions.some((a) => a.type === 'sms_sos'));
 
   // 2. "Do I have any active rides or bookings right now?" invokes live tools cleanly
   let body2 = null;
@@ -653,6 +659,7 @@ test('CHATBOT 59 (Harassment / 112 Dial Option & Concise Prompt): Offers Dial 11
   assert.ok(body2.metadata.usedLiveTools.includes('getMyBookings'));
   assert.ok(body2.metadata.usedLiveTools.includes('getMyActiveRide'));
   assert.equal(body2.metadata.showDial112, false);
+  assert.equal(body2.metadata.showSmsSos, false);
 });
 
 test('CHATBOT 60 (Confidentiality Guardrail): Excludes pricing/payment details, subscription internals, endpoints, and infrastructure names', () => {

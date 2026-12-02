@@ -206,7 +206,12 @@ export const getSharedSocket = (userId, userType) => {
       showPushNotification({
         title: isAccepted ? '✅ Booking Accepted!' : '❌ Ride Request Declined',
         body: isAccepted ? 'Your buddy accepted your booking request! Get ready for pickup.' : 'Your ride request was declined.',
-        data,
+        data: {
+          ...data,
+          type: isAccepted ? 'BOOKING_CONFIRMED' : 'BOOKING_REJECTED',
+          screen: 'MyBookings',
+          status: status || (isAccepted ? 'accepted' : 'rejected'),
+        },
       });
     });
 
