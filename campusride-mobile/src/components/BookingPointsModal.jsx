@@ -76,7 +76,7 @@ export default function BookingPointsModal({ visible, ride, initialPickup, initi
           backgroundColor: isDark ? colors.bg : '#ffffff', borderTopLeftRadius: 22, borderTopRightRadius: 22,
           padding: 18, maxHeight: '88%', borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1',
         }}>
-          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '800' }}>Where should we pick you up?</Text>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 18, fontWeight: '800' }}>Where should we pick you up?</Text>
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, marginTop: 4, marginBottom: 12 }}>
             Your driver sees both points and plans the best route. Change them if you are not at the ride's start or going elsewhere on the way.
           </Text>
@@ -122,7 +122,7 @@ export default function BookingPointsModal({ visible, ride, initialPickup, initi
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
             <TouchableOpacity onPress={onCancel} disabled={loading}
               style={{ flex: 1, paddingVertical: 13, borderRadius: radius.md, borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1', backgroundColor: isDark ? colors.surface : '#f1f5f9', alignItems: 'center' }}>
-              <Text style={{ color: isDark ? colors.text : '#12345A', fontWeight: '700' }}>Cancel</Text>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={confirm} disabled={loading}
               style={{ flex: 2, paddingVertical: 13, borderRadius: radius.md, backgroundColor: colors.accent, alignItems: 'center' }}>

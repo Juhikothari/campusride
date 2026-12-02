@@ -10,11 +10,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import TopHeader from '../components/TopHeader';
-import { RatingModal } from './ExtraScreens';
+import { RatingModal, PRERIDE_CHECKLIST_ITEMS } from './ExtraScreens';
 import LiveMapView from '../components/LiveMapView';
 import FloatingChatBot from '../components/FloatingChatBot';
 import CancelReasonModal from '../components/CancelReasonModal';
-import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications, syncCollegeChatUnread } from '../hooks/useSocket';
+import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications, syncCollegeChatUnread, resolveCollegeChatLastSeen } from '../hooks/useSocket';
 import { Btn } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -42,7 +42,7 @@ const MAIN_SERVICES = [
     key: 'Community',
     title: 'Community',
     sub: 'Posts, chat and campus alerts',
-    iconBg: '#214E7A',
+    iconBg: '#223A54',
   },
   {
     key: 'WalkTogether',
@@ -57,8 +57,9 @@ export default function DashboardScreen({ navigation }) {
   const { isDark, toggleTheme } = useTheme();
   const [activeTrip, setActiveTrip] = useState(null);
   const [showRatingModal, setShowRatingModal] = useState(false);
+  const [ratingQueue, setRatingQueue] = useState([]);
   const [hasRated, setHasRated] = useState(false);
-  const [inlineChecks, setInlineChecks] = useState({ idVerified: false, vehicleVerified: false, safetyVerified: false });
+  const [inlineChecks, setInlineChecks] = useState(() => Object.fromEntries(PRERIDE_CHECKLIST_ITEMS.map(c => [c.key, false])));
   const [inlineSubmitting, setInlineSubmitting] = useState(false);
   const [driverStopIdx, setDriverStopIdx] = useState(1);
   const [pendingStartAfterPickup, setPendingStartAfterPickup] = useState(false);
@@ -396,22 +397,70 @@ export default function DashboardScreen({ navigation }) {
     return list;
   }, [activeTrip]);
 
+  const enqueueRatingTargets = useCallback(async ({ rideId, role, passengers = [], provider = null }) => {
+    if (!rideId) return;
+    const wholeDone = await Promise.all([
+      AsyncStorage.getItem(`@has_rated_${rideId}`).catch(() => null),
+      AsyncStorage.getItem(`@has_rated_ride_${rideId}`).catch(() => null),
+    ]);
+    if (wholeDone[0] === 'true' || wholeDone[1] === 'true') return;
+
+    const candidates = [];
+    if (role === 'driver') {
+      const accepted = (Array.isArray(passengers) ? passengers : []).filter(p => !p.status || p.status === 'accepted');
+      accepted.forEach((p, idx) => {
+        const sObj = p?.seeker || p?.seekerId || p;
+        const targetId = sObj?._id || sObj?.id || (typeof sObj === 'string' ? sObj : null);
+        if (!targetId) return;
+        const usnLabel = p?.usn && p.usn !== 'Buddy'
+          ? p.usn
+          : getDisplayUSN(sObj, `Buddy ${idx + 1}`);
+        candidates.push({
+          rideId,
+          targetUser: sObj,
+          targetId: String(targetId),
+          targetRole: 'buddy',
+          buddyLabel: accepted.length > 1 ? `Seeker ${idx + 1} (${usnLabel})` : usnLabel,
+        });
+      });
+    } else if (provider) {
+      const targetId = provider?._id || provider?.id || (typeof provider === 'string' ? provider : null);
+      if (targetId) {
+        candidates.push({
+          rideId,
+          targetUser: provider,
+          targetId: String(targetId),
+          targetRole: 'driver',
+          buddyLabel: getDisplayUSN(provider, 'your Rider'),
+        });
+      }
+    }
+
+    const pending = [];
+    for (const c of candidates) {
+      const targetDone = await AsyncStorage.getItem(`@rated_target_${rideId}_${c.targetId}`).catch(() => null);
+      if (targetDone !== 'true') pending.push(c);
+    }
+    if (pending.length > 0) {
+      setRatingQueue(pending);
+      setShowRatingModal(true);
+    }
+  }, []);
+
   // Show RatingModal for seeker or provider when activeTrip completes
   useEffect(() => {
     if (activeTrip?.status === 'completed' && !hasRated && !showRatingModal) {
       const rId = activeTrip._id || activeTrip.id;
       if (rId) {
-        Promise.all([
-          AsyncStorage.getItem(`@has_rated_${rId}`).catch(() => null),
-          AsyncStorage.getItem(`@has_rated_ride_${rId}`).catch(() => null),
-        ]).then(([v1, v2]) => {
-          if (v1 !== 'true' && v2 !== 'true') {
-            setShowRatingModal(true);
-          }
+        enqueueRatingTargets({
+          rideId: rId,
+          role: tripRole,
+          passengers: activeTrip.passengersList || activeTrip.passengers || [],
+          provider: activeTrip.providerId || activeTrip.provider,
         }).catch(() => {});
       }
     }
-  }, [activeTrip?.status, hasRated, showRatingModal, activeTrip?._id, activeTrip?.id]);
+  }, [activeTrip?.status, hasRated, showRatingModal, activeTrip?._id, activeTrip?.id, tripRole, enqueueRatingTargets]);
 
   // Load active trip status
   const fetchActiveTrip = useCallback(async () => {
@@ -508,6 +557,24 @@ export default function DashboardScreen({ navigation }) {
           }
         }
 
+        const rId = activeSeekerBooking.rideId._id || activeSeekerBooking.rideId.id;
+        const uid = user?._id || user?.userId || user?.id || 'user';
+        const [localDone, localItemsRaw] = await Promise.all([
+          AsyncStorage.getItem(`@checklist_done_${rId}_${uid}`).catch(() => null),
+          AsyncStorage.getItem(`@checklist_items_${rId}_${uid}`).catch(() => null),
+        ]);
+        const checklistDone = Boolean(activeSeekerBooking.checklistCompleted || activeSeekerBooking.rideId?.seekerChecklistCompleted || localDone === 'true');
+        if (checklistDone) {
+          setInlineChecks(Object.fromEntries(PRERIDE_CHECKLIST_ITEMS.map(c => [c.key, true])));
+        } else if (localItemsRaw) {
+          try {
+            const parsedItems = JSON.parse(localItemsRaw);
+            if (parsedItems && typeof parsedItems === 'object') {
+              setInlineChecks(prev => ({ ...prev, ...parsedItems }));
+            }
+          } catch {}
+        }
+
         setActiveTrip({
           ...activeSeekerBooking.rideId,
           fare: seekerFare || activeSeekerBooking.fare || 35,
@@ -515,7 +582,7 @@ export default function DashboardScreen({ navigation }) {
           bookedSeats: activeSeekerBooking.seats || 1,
           seatsAvailable: activeSeekerBooking.rideId?.seatsAvailable,
           riderReachedSeeker: Boolean(activeSeekerBooking.riderArrived ?? activeSeekerBooking.rideId?.riderReachedSeeker),
-          seekerChecklistCompleted: Boolean(activeSeekerBooking.checklistCompleted),
+          seekerChecklistCompleted: checklistDone,
           myStopStatus: activeSeekerBooking.stopStatus || 'waiting',
           myBookingId: activeSeekerBooking._id || activeSeekerBooking.id,
           pickupLocation: activeSeekerBooking.pickup || activeSeekerBooking.rideId?.pickup,
@@ -528,6 +595,41 @@ export default function DashboardScreen({ navigation }) {
 
       setActiveTrip(null);
       setActiveBookingId(null);
+
+      // If no live ride, check for a recently completed ride (within 24h) pending post-ride rating
+      if (!showRatingModal && !hasRated) {
+        const recentCutoff = Date.now() - 24 * 60 * 60 * 1000;
+        const recentDriverRide = rides.find(r =>
+          r.status === 'completed' &&
+          new Date(r.completedAt || r.updatedAt || r.date || 0).getTime() > recentCutoff
+        );
+        if (recentDriverRide) {
+          const matchedCompleted = requests.filter(b =>
+            (b.rideId === recentDriverRide._id || b.rideId?._id === recentDriverRide._id) &&
+            b.status === 'accepted'
+          );
+          if (matchedCompleted.length > 0) {
+            enqueueRatingTargets({
+              rideId: recentDriverRide._id,
+              role: 'driver',
+              passengers: matchedCompleted,
+            }).catch(() => {});
+            return;
+          }
+        }
+        const recentSeekerBooking = bookings.find(b =>
+          b.status === 'accepted' &&
+          b.rideId?.status === 'completed' &&
+          new Date(b.rideId?.completedAt || b.rideId?.updatedAt || b.updatedAt || 0).getTime() > recentCutoff
+        );
+        if (recentSeekerBooking?.rideId) {
+          enqueueRatingTargets({
+            rideId: recentSeekerBooking.rideId._id || recentSeekerBooking.rideId.id,
+            role: 'rider',
+            provider: recentSeekerBooking.rideId.providerId || recentSeekerBooking.rideId.provider,
+          }).catch(() => {});
+        }
+      }
     } catch (err) {
       console.log('Error loading active trip:', err);
     }
@@ -535,12 +637,11 @@ export default function DashboardScreen({ navigation }) {
 
   useEffect(() => {
     fetchActiveTrip();
-    // Sync unread college chat messages on mount so count badge is accurate even after offline periods
+    // Sync unread college chat messages on mount so count badge shows only new messages
     const uid = String(user?._id || user?.userId || user?.id || '');
     if (user?.college && uid) {
-      AsyncStorage.getItem(`@college_chat_last_seen_${uid}`)
-        .then(async (rawTs) => {
-          const lastSeen = Number(rawTs) || 0;
+      resolveCollegeChatLastSeen(user)
+        .then(async (lastSeen) => {
           const msgs = await api.getChatMessages(user.college).catch(() => []);
           if (!Array.isArray(msgs)) return;
           const unread = msgs.filter(m => {
@@ -548,7 +649,7 @@ export default function DashboardScreen({ navigation }) {
             const createdMs = m.createdAt ? new Date(m.createdAt).getTime() : 0;
             return sender && sender !== uid && createdMs > lastSeen;
           }).length;
-          if (unread > 0) syncCollegeChatUnread(unread);
+          syncCollegeChatUnread(unread, true);
         })
         .catch(() => {});
     }
@@ -582,6 +683,20 @@ export default function DashboardScreen({ navigation }) {
     const unsubFocus = navigation?.addListener ? navigation.addListener('focus', fetchActiveTrip) : () => {};
     const subTripUpdated = DeviceEventEmitter.addListener('ACTIVE_TRIP_UPDATED', fetchActiveTrip);
     const subBookingChanged = DeviceEventEmitter.addListener('BOOKING_STATUS_CHANGED', fetchActiveTrip);
+    const subChecklistSync = DeviceEventEmitter.addListener('CHECKLIST_COMPLETED', (payload) => {
+      if (!payload?.rideId) return;
+      setActiveTrip(prev => {
+        if (!prev || String(prev._id || prev.id) !== String(payload.rideId)) return prev;
+        if (payload.completed !== false) {
+          setInlineChecks(Object.fromEntries(PRERIDE_CHECKLIST_ITEMS.map(c => [c.key, true])));
+          return { ...prev, seekerChecklistCompleted: true };
+        }
+        return prev;
+      });
+      if (payload.completed === false && payload.checks) {
+        setInlineChecks(prev => ({ ...prev, ...payload.checks }));
+      }
+    });
 
     return () => {
       clearInterval(interval);
@@ -589,6 +704,7 @@ export default function DashboardScreen({ navigation }) {
       unsubFocus();
       subTripUpdated.remove();
       subBookingChanged.remove();
+      subChecklistSync.remove();
     };
   }, [fetchActiveTrip, user?.college, user?._id, user?.userId, user?.id, navigation]);
 
@@ -663,10 +779,12 @@ export default function DashboardScreen({ navigation }) {
           text: 'Complete Ride',
           onPress: async () => {
             try {
-              await api.completeRide(activeTrip._id || activeTrip.id);
-              if (activeTrip?.passengersList?.length > 0) {
+              const rId = activeTrip._id || activeTrip.id;
+              const paxSnapshot = activeTrip?.passengersList || [];
+              await api.completeRide(rId);
+              if (paxSnapshot.length > 0) {
                 setActiveTrip(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
-                setShowRatingModal(true);
+                await enqueueRatingTargets({ rideId: rId, role: 'driver', passengers: paxSnapshot });
               } else {
                 setActiveTrip(null);
                 RNAlert.alert('🎉 Ride Completed', 'The trip has been completed successfully!');
@@ -705,11 +823,11 @@ export default function DashboardScreen({ navigation }) {
         }
       >
         {/* Hey Greeting Hero Card */}
-        <View style={[styles.heroCard, { backgroundColor: isDark ? '#12345A' : '#ffffff', borderColor: isDark ? '#214E7A' : '#e2e8f0' }]}>
+        <View style={[styles.heroCard, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: isDark ? '#223A54' : '#e2e8f0' }]}>
           <View style={styles.heroGlowCircle} />
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.heroGreeting, { color: isDark ? colors.text : '#12345A' }]}>Hey, {firstName} 👋</Text>
+              <Text style={[styles.heroGreeting, { color: isDark ? '#F8FAFC' : '#102A43' }]}>Hey, {firstName} 👋</Text>
               <View style={styles.collegeRow}>
                 <Text style={{ fontSize: 13, marginRight: 4 }}>🏫</Text>
                 <Text style={[styles.heroCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>{collegeName}</Text>
@@ -767,7 +885,7 @@ export default function DashboardScreen({ navigation }) {
                 <TouchableOpacity
                   style={[
                     styles.serviceCard,
-                    { backgroundColor: isDark ? '#12345A' : '#ffffff', borderColor: isDark ? '#1e2533' : '#e2e8f0' },
+                    { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: isDark ? '#1e2533' : '#e2e8f0' },
                     isTourTarget && styles.serviceCardTourActive,
                     isHighlighted && styles.serviceCardOnbHighlighted,
                   ]}
@@ -792,10 +910,10 @@ export default function DashboardScreen({ navigation }) {
                 >
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Text style={[styles.serviceTitle, { color: isDark ? colors.text : '#12345A' }]}>{item.title}</Text>
+                      <Text style={[styles.serviceTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{item.title}</Text>
                       {item.key === 'Community' && unreadCommunityCount > 0 && (
                         <View style={{
-                          backgroundColor: '#00a896',
+                          backgroundColor: isDark ? '#27C7B5' : '#007F73',
                           paddingHorizontal: 7,
                           paddingVertical: 2,
                           borderRadius: 10,
@@ -804,7 +922,7 @@ export default function DashboardScreen({ navigation }) {
                           justifyContent: 'center',
                           marginLeft: 4,
                         }}>
-                          <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>
+                          <Text style={{ color: isDark ? '#0B1623' : '#FFFFFF', fontSize: 11, fontWeight: '900' }}>
                             {unreadCommunityCount > 99 ? '99+' : unreadCommunityCount}
                           </Text>
                         </View>
@@ -847,7 +965,7 @@ export default function DashboardScreen({ navigation }) {
         {activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'cancelled' && (
           <View style={styles.activeTripSection}>
             <Text style={[styles.sectionLabel, { color: isDark ? colors.text2 : '#475569' }]}>ACTIVE TRIP STATUS</Text>
-            <View style={[styles.activeTripCard, { backgroundColor: isDark ? '#0c1017' : '#ffffff', borderColor: isDark ? colors.accent : '#00a896' }]}>
+            <View style={[styles.activeTripCard, { backgroundColor: isDark ? '#0c1017' : '#ffffff', borderColor: isDark ? colors.accent : '#007F73' }]}>
 
               {/* Seeker: Confirmed Provider and Vehicle with Fare (In place of Map) */}
               {tripRole === 'rider' && (
@@ -876,7 +994,7 @@ export default function DashboardScreen({ navigation }) {
                         <Text style={{ fontSize: 20 }}>🪪</Text>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 15, fontWeight: '800' }}>
+                        <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 15, fontWeight: '800' }}>
                           🪪 USN: {getDisplayUSN(activeTrip.providerId || activeTrip.providerUsn, 'Buddy')}
                         </Text>
                         <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12.5, marginTop: 2 }}>
@@ -887,12 +1005,12 @@ export default function DashboardScreen({ navigation }) {
                         <View style={{
                           backgroundColor: isDark ? '#000000' : '#ffffff',
                           borderWidth: 1.5,
-                          borderColor: isDark ? '#334155' : '#12345A',
+                          borderColor: isDark ? '#334155' : '#102A43',
                           borderRadius: radius.sm,
                           paddingHorizontal: 8,
                           paddingVertical: 4,
                         }}>
-                          <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 }}>
+                          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 }}>
                             {activeTrip.vehicleNumber || activeTrip.providerId?.kycDocuments?.vehicleNumber}
                           </Text>
                         </View>
@@ -919,13 +1037,13 @@ export default function DashboardScreen({ navigation }) {
                     justifyContent: 'space-between',
                     backgroundColor: isDark ? 'rgba(0, 168, 150,0.1)' : '#ecfdf5',
                     borderWidth: 1.5,
-                    borderColor: isDark ? '#00a896' : '#10b981',
+                    borderColor: isDark ? '#27C7B5' : '#10b981',
                     borderRadius: radius.md,
                     paddingHorizontal: 14,
                     paddingVertical: 10,
                   }}>
                     <View>
-                      <Text style={{ color: isDark ? '#00a896' : '#047857', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 }}>
+                      <Text style={{ color: isDark ? '#27C7B5' : '#047857', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 }}>
                         💰 FARE TO PAY PROVIDER
                       </Text>
                       <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2 }}>
@@ -933,7 +1051,7 @@ export default function DashboardScreen({ navigation }) {
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={{ color: isDark ? '#00a896' : '#047857', fontSize: 20, fontWeight: '900' }}>
+                      <Text style={{ color: isDark ? '#27C7B5' : '#047857', fontSize: 20, fontWeight: '900' }}>
                         ₹{activeTrip.fare || activeTrip.seekerFare || 35}
                       </Text>
                       <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 10 }}>
@@ -967,7 +1085,7 @@ export default function DashboardScreen({ navigation }) {
                         borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
                       }}>
                         <View style={{ flex: 1 }}>
-                          <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 14, fontWeight: '800' }}>
+                          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '800' }}>
                             🪪 USN: {buddy.usn}
                           </Text>
                           {buddy.college ? (
@@ -1000,7 +1118,7 @@ export default function DashboardScreen({ navigation }) {
                     ))
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 14, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '800' }}>
                         🪪 USN: {activeTrip.matchedPassengerName || 'Buddy'}
                       </Text>
                       {activeTrip.matchedPassengerPhone ? (
@@ -1057,7 +1175,7 @@ export default function DashboardScreen({ navigation }) {
                     borderColor: isDark ? '#1e283d' : '#e2e8f0',
                     padding: 12,
                   }}>
-                    <Text style={{ color: isDark ? colors.accent : '#00a896', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8, marginBottom: 8 }}>
+                    <Text style={{ color: isDark ? colors.accent : '#007F73', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8, marginBottom: 8 }}>
                       📍 TRIP STOPS
                     </Text>
 
@@ -1074,7 +1192,7 @@ export default function DashboardScreen({ navigation }) {
                           <View style={{ gap: 8 }}>
                             {passengers.map((p, idx) => (
                               <View key={p.bookingId || idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 12, fontWeight: '700' }}>
+                                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12, fontWeight: '700' }}>
                                   {idx + 1}. USN: {p.usn}
                                 </Text>
                                 <Text style={{
@@ -1183,7 +1301,7 @@ export default function DashboardScreen({ navigation }) {
                       onPress={() => navigation.navigate('ProviderBookings')}
                       activeOpacity={0.8}
                     >
-                      <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 12.5, fontWeight: '700' }}>
+                      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '700' }}>
                         📬 Ride Requests
                       </Text>
                     </TouchableOpacity>
@@ -1229,15 +1347,15 @@ export default function DashboardScreen({ navigation }) {
                     activeOpacity={0.8}
                   >
                     <Text style={{ fontSize: 16 }}>📋</Text>
-                    <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '700' }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '700' }}>
                       My Bookings
                     </Text>
                   </TouchableOpacity>
 
                   {activeTrip.myStopStatus === 'picked_up' || activeTrip.myStopStatus === 'dropped' ? (
                     <View style={{ gap: 8 }}>
-                      <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: '#00a896', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
-                        <Text style={{ color: '#00a896', fontSize: 12.5, fontWeight: '800' }}>🚀 Trip In Progress — En Route to Destination</Text>
+                      <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: '#007F73', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
+                        <Text style={{ color: '#007F73', fontSize: 12.5, fontWeight: '800' }}>🚀 Trip In Progress — En Route to Destination</Text>
                       </View>
                       <TouchableOpacity
                         style={{
@@ -1275,15 +1393,22 @@ export default function DashboardScreen({ navigation }) {
                             Driver has arrived! Confirm checks below to unlock live tracking:
                           </Text>
 
-                          {[
-                            { key: 'idVerified', label: 'Verified driver USN & campus identity' },
-                            { key: 'vehicleVerified', label: 'Verified vehicle model & license plate' },
-                            { key: 'safetyVerified', label: 'Helmet / Seatbelt on & safe route confirmed' },
-                          ].map(item => (
+                          {PRERIDE_CHECKLIST_ITEMS.map(item => (
                             <TouchableOpacity
                               key={item.key}
                               style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}
-                              onPress={() => setInlineChecks(prev => ({ ...prev, [item.key]: !prev[item.key] }))}
+                              onPress={() => {
+                                const rId = activeTrip?._id || activeTrip?.id;
+                                const uid = user?._id || user?.userId || user?.id || 'user';
+                                setInlineChecks(prev => {
+                                  const next = { ...prev, [item.key]: !prev[item.key] };
+                                  if (rId) {
+                                    AsyncStorage.setItem(`@checklist_items_${rId}_${uid}`, JSON.stringify(next)).catch(() => {});
+                                    DeviceEventEmitter.emit('CHECKLIST_COMPLETED', { rideId: rId, checks: next, completed: false });
+                                  }
+                                  return next;
+                                });
+                              }}
                               activeOpacity={0.8}
                             >
                               <View style={{
@@ -1295,53 +1420,62 @@ export default function DashboardScreen({ navigation }) {
                               }}>
                                 {inlineChecks[item.key] && <Text style={{ color: '#fff', fontSize: 12, fontWeight: '900' }}>✓</Text>}
                               </View>
-                              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 12.5, flex: 1 }}>{item.label}</Text>
+                              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, flex: 1 }}>{item.label}</Text>
                             </TouchableOpacity>
                           ))}
 
-                          <TouchableOpacity
-                            style={{
-                              backgroundColor: (inlineChecks.idVerified && inlineChecks.vehicleVerified && inlineChecks.safetyVerified)
-                                ? colors.accent
-                                : (isDark ? '#1f2937' : '#e2e8f0'),
-                              borderRadius: radius.md,
-                              paddingVertical: 12,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              marginTop: 4,
-                            }}
-                            disabled={!(inlineChecks.idVerified && inlineChecks.vehicleVerified && inlineChecks.safetyVerified) || inlineSubmitting}
-                            onPress={async () => {
-                              const rId = activeTrip._id || activeTrip.id;
-                              if (!rId) return;
-                              setInlineSubmitting(true);
-                              try {
-                                await api.submitChecklist(rId, { seekerCompleted: true, checklist: inlineChecks }).catch(() => {});
-                                await AsyncStorage.setItem(`@checklist_done_${rId}_${user?._id || 'user'}`, 'true').catch(() => {});
-                                setActiveTrip(prev => ({ ...prev, seekerChecklistCompleted: true }));
-                                RNAlert.alert('Checklist Submitted ✓', 'Safety checklist verified. You can now track your ride live!');
-                              } catch (e) {
-                                setActiveTrip(prev => ({ ...prev, seekerChecklistCompleted: true }));
-                              } finally {
-                                setInlineSubmitting(false);
-                              }
-                            }}
-                            activeOpacity={0.85}
-                          >
-                            {inlineSubmitting ? (
-                              <ActivityIndicator color="#000" size="small" />
-                            ) : (
-                              <Text style={{
-                                color: (inlineChecks.idVerified && inlineChecks.vehicleVerified && inlineChecks.safetyVerified)
-                                  ? '#000000'
-                                  : (isDark ? '#9ca3af' : '#64748b'),
-                                fontSize: 13.5,
-                                fontWeight: '800'
-                              }}>
-                                ✓ Submit Checklist & Unlock Ride
-                              </Text>
-                            )}
-                          </TouchableOpacity>
+                          {(() => {
+                            const allInlineDone = PRERIDE_CHECKLIST_ITEMS.every(c => Boolean(inlineChecks[c.key]));
+                            return (
+                              <TouchableOpacity
+                                style={{
+                                  backgroundColor: allInlineDone
+                                    ? colors.accent
+                                    : (isDark ? '#1f2937' : '#e2e8f0'),
+                                  borderRadius: radius.md,
+                                  paddingVertical: 12,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  marginTop: 4,
+                                }}
+                                disabled={!allInlineDone || inlineSubmitting}
+                                onPress={async () => {
+                                  const rId = activeTrip._id || activeTrip.id;
+                                  if (!rId) return;
+                                  const uid = user?._id || user?.userId || user?.id || 'user';
+                                  setInlineSubmitting(true);
+                                  try {
+                                    await api.submitChecklist(rId, { seekerCompleted: true, checklist: inlineChecks }).catch(() => {});
+                                    await AsyncStorage.setItem(`@checklist_done_${rId}_${uid}`, 'true').catch(() => {});
+                                    await AsyncStorage.setItem(`@checklist_items_${rId}_${uid}`, JSON.stringify(inlineChecks)).catch(() => {});
+                                    setActiveTrip(prev => prev ? ({ ...prev, seekerChecklistCompleted: true }) : prev);
+                                    DeviceEventEmitter.emit('CHECKLIST_COMPLETED', { rideId: rId, checks: inlineChecks, completed: true });
+                                    DeviceEventEmitter.emit('ACTIVE_TRIP_UPDATED', { rideId: rId });
+                                    RNAlert.alert('Checklist Submitted ✓', 'Safety checklist verified. You can now track your ride live!');
+                                  } catch (e) {
+                                    setActiveTrip(prev => prev ? ({ ...prev, seekerChecklistCompleted: true }) : prev);
+                                  } finally {
+                                    setInlineSubmitting(false);
+                                  }
+                                }}
+                                activeOpacity={0.85}
+                              >
+                                {inlineSubmitting ? (
+                                  <ActivityIndicator color={colors.btnText} size="small" />
+                                ) : (
+                                  <Text style={{
+                                    color: allInlineDone
+                                      ? colors.btnText
+                                      : (isDark ? '#9ca3af' : '#64748b'),
+                                    fontSize: 13.5,
+                                    fontWeight: '800'
+                                  }}>
+                                    ✓ Submit Checklist & Unlock Ride
+                                  </Text>
+                                )}
+                              </TouchableOpacity>
+                            );
+                          })()}
                         </View>
                       ) : (
                         <View style={{ backgroundColor: isDark ? '#121824' : '#f1f5f9', borderRadius: radius.md, padding: 12, alignItems: 'center' }}>
@@ -1452,7 +1586,7 @@ export default function DashboardScreen({ navigation }) {
                 borderWidth: 1,
                 borderColor: 'rgba(0, 168, 150, 0.3)',
               }}>
-                <Text style={{ color: '#00a896', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
+                <Text style={{ color: '#007F73', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
                   {ONBOARDING_STEPS[popupStep].tagline}
                 </Text>
               </View>
@@ -1476,7 +1610,7 @@ export default function DashboardScreen({ navigation }) {
                 width: '100%',
               }}
             >
-              <Text style={[styles.onbTitle, { color: isDark ? '#ffffff' : '#12345A' }]}>{ONBOARDING_STEPS[popupStep]?.title}</Text>
+              <Text style={[styles.onbTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{ONBOARDING_STEPS[popupStep]?.title}</Text>
               <Text style={[styles.onbDesc, { color: isDark ? '#8d98ad' : '#475569' }]}>{ONBOARDING_STEPS[popupStep]?.desc}</Text>
             </Animated.View>
 
@@ -1612,35 +1746,41 @@ export default function DashboardScreen({ navigation }) {
         </View>
       )}
 
-      {/* Post-Ride Rating Modal */}
-      <RatingModal
-        visible={showRatingModal}
-        rideId={activeTrip?._id || activeTrip?.id}
-        targetUser={tripRole === 'rider'
-          ? (activeTrip?.providerId || activeTrip?.provider)
-          : (activeTrip?.passengersList?.[0]?.seeker || activeTrip?.passengersList?.[0])}
-        targetRole={tripRole === 'rider' ? 'driver' : 'buddy'}
-        onClose={() => {
-          setShowRatingModal(false);
-          setHasRated(true);
-          const rId = activeTrip?._id || activeTrip?.id;
-          if (rId) {
-            AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
-            AsyncStorage.setItem(`@has_rated_ride_${rId}`, 'true').catch(() => {});
+      {/* Post-Ride Rating Modal (supports single Seeker or multi-Seeker sequential queue for Provider) */}
+      {(() => {
+        const currentRatingTask = ratingQueue[0] || null;
+        const advanceRatingQueue = () => {
+          if (currentRatingTask?.rideId && currentRatingTask?.targetId) {
+            AsyncStorage.setItem(`@rated_target_${currentRatingTask.rideId}_${currentRatingTask.targetId}`, 'true').catch(() => {});
           }
-          setActiveTrip(null);
-        }}
-        onSubmitted={() => {
-          setShowRatingModal(false);
-          setHasRated(true);
-          const rId = activeTrip?._id || activeTrip?.id;
-          if (rId) {
-            AsyncStorage.setItem(`@has_rated_${rId}`, 'true').catch(() => {});
-            AsyncStorage.setItem(`@has_rated_ride_${rId}`, 'true').catch(() => {});
+          const remaining = ratingQueue.slice(1);
+          if (remaining.length > 0) {
+            setRatingQueue(remaining);
+            setShowRatingModal(true);
+          } else {
+            const doneRideId = currentRatingTask?.rideId || activeTrip?._id || activeTrip?.id;
+            if (doneRideId) {
+              AsyncStorage.setItem(`@has_rated_${doneRideId}`, 'true').catch(() => {});
+              AsyncStorage.setItem(`@has_rated_ride_${doneRideId}`, 'true').catch(() => {});
+            }
+            setRatingQueue([]);
+            setShowRatingModal(false);
+            setHasRated(true);
+            setActiveTrip(null);
           }
-          setActiveTrip(null);
-        }}
-      />
+        };
+        return (
+          <RatingModal
+            visible={showRatingModal && Boolean(currentRatingTask?.rideId)}
+            rideId={currentRatingTask?.rideId}
+            targetUser={currentRatingTask?.targetUser}
+            targetRole={currentRatingTask?.targetRole || (tripRole === 'rider' ? 'driver' : 'buddy')}
+            buddyLabel={currentRatingTask?.buddyLabel}
+            onClose={advanceRatingQueue}
+            onSubmitted={advanceRatingQueue}
+          />
+        );
+      })()}
 
       {/* Seeker Cancellation Reason Modal */}
       <CancelReasonModal
@@ -1662,10 +1802,10 @@ const styles = StyleSheet.create({
   scroll: { padding: spacing.md, paddingBottom: 36 },
 
   heroCard: {
-    backgroundColor: '#12345A',
+    backgroundColor: '#102A43',
     borderRadius: radius.xxl,
     borderWidth: 1,
-    borderColor: '#214E7A',
+    borderColor: '#223A54',
     padding: 22,
     marginBottom: spacing.md,
     position: 'relative',
@@ -1713,7 +1853,7 @@ const styles = StyleSheet.create({
   serviceCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#12345A',
+    backgroundColor: '#102A43',
     borderWidth: 1.5,
     borderColor: '#1e2533',
     borderRadius: radius.xxl,
@@ -1930,13 +2070,13 @@ const styles = StyleSheet.create({
   riderFareBox: {
     backgroundColor: 'rgba(0, 168, 150, 0.12)',
     borderWidth: 1.5,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderRadius: radius.md,
     padding: 12,
     marginBottom: 12,
   },
   riderFareTag: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -1947,7 +2087,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   riderFareAmount: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 22,
     fontWeight: '900',
   },
@@ -2069,9 +2209,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.xxl,
     padding: 16,
     borderWidth: 1.5,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     marginBottom: spacing.md,
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 10,
@@ -2086,13 +2226,13 @@ const styles = StyleSheet.create({
   tourBannerBadge: {
     backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderRadius: radius.full,
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
   tourBannerBadgeText: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -2139,7 +2279,7 @@ const styles = StyleSheet.create({
   },
   tourNavNextBtn: {
     flex: 1,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderRadius: radius.md,
     paddingVertical: 10,
     alignItems: 'center',
@@ -2162,22 +2302,22 @@ const styles = StyleSheet.create({
   tourCurrentStopBadge: {
     backgroundColor: 'rgba(0, 168, 150, 0.2)',
     borderWidth: 1,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
   tourCurrentStopText: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
   serviceCardTourActive: {
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderWidth: 2,
     backgroundColor: '#111827',
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 10,
@@ -2217,7 +2357,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1.5,
     borderColor: '#1e385c',
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25,
     shadowRadius: 18,
@@ -2279,7 +2419,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   popupRatingText: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 12,
     fontWeight: '900',
   },
@@ -2318,12 +2458,12 @@ const styles = StyleSheet.create({
   },
 
   onboardingGoThroughBtn: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderRadius: radius.md,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -2369,7 +2509,7 @@ const styles = StyleSheet.create({
   },
   popupDotActive: {
     width: 18,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
   },
   popupDotInactive: {
     width: 6,
@@ -2385,7 +2525,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0d1522',
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     padding: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
@@ -2403,14 +2543,14 @@ const styles = StyleSheet.create({
   floatingGuideBadge: {
     backgroundColor: 'rgba(0, 168, 150, 0.2)',
     borderWidth: 1,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 2,
     marginRight: 8,
   },
   floatingGuideBadgeText: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.5,
@@ -2463,12 +2603,12 @@ const styles = StyleSheet.create({
   },
   floatingGuideNextBtn: {
     flex: 1,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderRadius: radius.md,
     paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -2516,7 +2656,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   onbStepText: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 11,
     letterSpacing: 2,
     fontWeight: '900',
@@ -2553,7 +2693,7 @@ const styles = StyleSheet.create({
   },
   onbTrackFill: {
     height: '100%',
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
   },
   onbBikeRunner: {
     position: 'absolute',
@@ -2596,11 +2736,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   onbNextPill: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderRadius: 20,
     paddingVertical: 10,
     paddingHorizontal: 20,
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -2613,7 +2753,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   onbHighlightCardBanner: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: radius.sm,
@@ -2627,9 +2767,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   serviceCardOnbHighlighted: {
-    borderColor: '#00a896',
+    borderColor: '#007F73',
     borderWidth: 2,
-    shadowColor: '#00a896',
+    shadowColor: '#007F73',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.5,
     shadowRadius: 14,

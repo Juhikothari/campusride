@@ -238,7 +238,7 @@ export function RideDetailScreen({ navigation, route }) {
             <Text style={{ fontSize: 48, marginBottom: 12 }}>
               {ride.status === 'completed' ? '🏁' : '🔴'}
             </Text>
-            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 20, fontWeight: '800', marginBottom: 6 }}>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 20, fontWeight: '800', marginBottom: 6 }}>
               {ride.status === 'completed' ? 'Ride Completed' : 'Ride Cancelled'}
             </Text>
             <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, textAlign: 'center', marginBottom: 16, lineHeight: 20 }}>
@@ -249,11 +249,11 @@ export function RideDetailScreen({ navigation, route }) {
             <View style={{ width: '100%', backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderRadius: radius.md, padding: 14, marginBottom: 20, borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Text>🟢</Text>
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetPickup : ride.pickup)}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetPickup : ride.pickup)}</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text>🔴</Text>
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetDrop : ride.drop)}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{getAddr(!isOwner ? targetDrop : ride.drop)}</Text>
               </View>
             </View>
             <Btn label="← Back to Dashboard" onPress={() => navigation.navigate('Home')} style={{ width: '100%' }} />
@@ -266,7 +266,7 @@ export function RideDetailScreen({ navigation, route }) {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <Text style={{ fontSize: 28 }}>{VEHICLE_ICON[ride.vehicleType] || '🚗'}</Text>
                   <View>
-                    <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '800' }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 18, fontWeight: '800' }}>
                       {ride.vehicleName || ride.vehicleType}
                     </Text>
                     <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginTop: 2 }}>
@@ -284,12 +284,12 @@ export function RideDetailScreen({ navigation, route }) {
               <Text style={{ color: colors.text3, fontSize: 11, fontWeight: '700', marginBottom: 12 }}>RIDE ROUTE</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.green }} />
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, flex: 1 }}>{getAddr(ride.pickup)}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, flex: 1 }}>{getAddr(ride.pickup)}</Text>
               </View>
               <View style={{ width: 2, height: 20, backgroundColor: colors.border, marginLeft: 4, marginBottom: 8 }} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.red }} />
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, flex: 1 }}>{getAddr(ride.drop)}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, flex: 1 }}>{getAddr(ride.drop)}</Text>
               </View>
             </View>
 
@@ -299,12 +299,12 @@ export function RideDetailScreen({ navigation, route }) {
                 <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '800', marginBottom: 12 }}>YOUR PICKUP & DROP</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                   <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.green }} />
-                  <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, flex: 1 }}>{getAddr(targetPickup)}</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, flex: 1 }}>{getAddr(targetPickup)}</Text>
                 </View>
                 <View style={{ width: 2, height: 20, backgroundColor: colors.border, marginLeft: 4, marginBottom: 8 }} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.red }} />
-                  <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, flex: 1 }}>{getAddr(targetDrop)}</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, flex: 1 }}>{getAddr(targetDrop)}</Text>
                 </View>
               </View>
             )}
@@ -330,7 +330,7 @@ export function RideDetailScreen({ navigation, route }) {
                 ].map(d => (
                   <View key={d.label} style={{ width: '45%' }}>
                     <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 11, marginBottom: 3 }}>{d.label}</Text>
-                    <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '600', textTransform: 'capitalize' }}>{d.value || '—'}</Text>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '600', textTransform: 'capitalize' }}>{d.value || '—'}</Text>
                   </View>
                 ))}
               </View>
@@ -352,7 +352,7 @@ export function RideDetailScreen({ navigation, route }) {
                     </Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 15, fontWeight: '800' }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 15, fontWeight: '800' }}>
                       🪪 USN: {getDisplayUSN(ride.providerId, 'Buddy')}
                     </Text>
                     <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, marginTop: 2 }}>
@@ -361,7 +361,7 @@ export function RideDetailScreen({ navigation, route }) {
                   </View>
                   {(ride.vehicleNumber || ride.providerId?.kycDocuments?.vehicleNumber) && (
                     <View style={{ backgroundColor: isDark ? colors.surface2 : '#f1f5f9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.sm, borderWidth: 1, borderColor: isDark ? colors.border : '#cbd5e1' }}>
-                      <Text style={{ color: isDark ? colors.accent : '#00a896', fontSize: 12, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? colors.accent : '#007F73', fontSize: 12, fontWeight: '800' }}>
                         {ride.vehicleNumber || ride.providerId?.kycDocuments?.vehicleNumber}
                       </Text>
                     </View>
@@ -371,7 +371,7 @@ export function RideDetailScreen({ navigation, route }) {
                 <View style={{ flexDirection: 'row', gap: 16 }}>
                   {ride.providerId?.usn ? (
                     <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12 }}>
-                      🪪 USN: <Text style={{ color: isDark ? colors.text : '#12345A', fontWeight: '700' }}>{ride.providerId.usn}</Text>
+                      🪪 USN: <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>{ride.providerId.usn}</Text>
                     </Text>
                   ) : null}
                   {ride.providerId?.phone ? (
@@ -438,7 +438,7 @@ export function RideDetailScreen({ navigation, route }) {
         {!ride && !loading && (
           <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0', alignItems: 'center', padding: 24 }]}>
             <Text style={{ fontSize: 48, marginBottom: 12 }}>🏁</Text>
-            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '800', marginBottom: 6 }}>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 18, fontWeight: '800', marginBottom: 6 }}>
               Ride Information Unavailable
             </Text>
             <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, textAlign: 'center', marginBottom: 20 }}>
@@ -505,7 +505,7 @@ function SwipeableNotificationItem({ n, isUnread, isDark, colors, timeAgo, onPre
               ? (isDark ? 'rgba(0, 168, 150, 0.14)' : 'rgba(0, 168, 150, 0.08)')
               : (isDark ? colors.surface : '#ffffff'),
             borderColor: isUnread
-              ? '#00a896'
+              ? '#007F73'
               : (isDark ? colors.border : '#e2e8f0'),
             borderWidth: isUnread ? 1.5 : 1,
             position: 'relative',
@@ -521,11 +521,11 @@ function SwipeableNotificationItem({ n, isUnread, isDark, colors, timeAgo, onPre
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {isUnread && (
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#00a896', marginRight: 2 }} />
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#007F73', marginRight: 2 }} />
               )}
               <Text style={{ color: n.color, fontSize: 11, fontWeight: '800' }}>{n.label}</Text>
               {isUnread && (
-                <View style={{ backgroundColor: '#00a896', paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 3 }}>
+                <View style={{ backgroundColor: '#007F73', paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 3 }}>
                   <Text style={{ color: '#000000', fontSize: 9, fontWeight: '900' }}>NEW</Text>
                 </View>
               )}
@@ -541,7 +541,7 @@ function SwipeableNotificationItem({ n, isUnread, isDark, colors, timeAgo, onPre
               </TouchableOpacity>
             </View>
           </View>
-          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14.5, fontWeight: isUnread ? '900' : '600', marginTop: 3 }}>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14.5, fontWeight: isUnread ? '900' : '600', marginTop: 3 }}>
             {n.title}
           </Text>
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12.5, marginTop: 2, lineHeight: 17, fontWeight: isUnread ? '500' : '400' }}>
@@ -1080,7 +1080,7 @@ export function WalkTogetherScreen({ navigation }) {
           marginBottom: 12,
           paddingHorizontal: 4,
         }}>
-          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, fontWeight: '800' }}>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '800' }}>
             🚶 Active Campus Walks ({activeWalks.length})
           </Text>
           <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 11 }}>
@@ -1136,7 +1136,7 @@ export function WalkTogetherScreen({ navigation }) {
                     </Text>
                   </View>
                 )}
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>
                   {post.content}
                 </Text>
 
@@ -1192,7 +1192,7 @@ export function WalkTogetherScreen({ navigation }) {
                       borderColor: 'rgba(0, 168, 150,0.3)',
                     }}
                   >
-                    <Text style={{ color: '#00a896', fontSize: 12, fontWeight: '800' }}>
+                    <Text style={{ color: '#007F73', fontSize: 12, fontWeight: '800' }}>
                       👥 {joinedList.length} Joined (View Members) ↗
                     </Text>
                   </TouchableOpacity>
@@ -1271,7 +1271,7 @@ export function WalkTogetherScreen({ navigation }) {
             padding: 18,
           }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 17, fontWeight: '900' }}>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 17, fontWeight: '900' }}>
                 👥 Joined Students ({(inspectModalPost?.joinedUsers?.length || 0)})
               </Text>
               <TouchableOpacity onPress={() => setInspectModalPost(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -1355,7 +1355,7 @@ function renderWalkInputs(from, setFrom, to, setTo, time, onOpenTimePicker, isDa
       borderWidth: 1,
       borderColor: isDark ? colors.border : '#cbd5e1',
       borderRadius: radius.md,
-      color: isDark ? colors.text : '#12345A',
+      color: isDark ? '#F8FAFC' : '#102A43',
       paddingHorizontal: 14,
       paddingVertical: 12,
       fontSize: 14,
@@ -1397,7 +1397,7 @@ function renderWalkInputs(from, setFrom, to, setTo, time, onOpenTimePicker, isDa
             <Text style={{ fontSize: 16 }}>⏰</Text>
             <Text
               style={{
-                color: time ? (isDark ? colors.text : '#12345A') : (isDark ? colors.text3 : '#64748b'),
+                color: time ? (isDark ? '#F8FAFC' : '#102A43') : (isDark ? colors.text3 : '#64748b'),
                 fontSize: 13.5,
                 fontWeight: time ? '700' : '500',
                 flex: 1,
@@ -1692,7 +1692,7 @@ export function IncidentReportScreen({ navigation }) {
           borderRadius: 40,
           backgroundColor: 'rgba(0, 168, 150,0.15)',
           borderWidth: 2,
-          borderColor: '#00a896',
+          borderColor: '#007F73',
           alignItems: 'center',
           justifyContent: 'center',
           marginBottom: 18,
@@ -1715,7 +1715,7 @@ export function IncidentReportScreen({ navigation }) {
           }}
           activeOpacity={0.85}
           style={{
-            backgroundColor: '#00a896',
+            backgroundColor: '#007F73',
             borderRadius: 12,
             paddingVertical: 14,
             paddingHorizontal: 24,
@@ -1764,10 +1764,10 @@ export function IncidentReportScreen({ navigation }) {
         >
           {/* Header matching Image 3 */}
           <View style={{ marginBottom: 16 }}>
-            <Text style={{ color: '#00a896', fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 4 }}>
+            <Text style={{ color: '#007F73', fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 4 }}>
               — SAFETY
             </Text>
-            <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginBottom: 4 }}>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginBottom: 4 }}>
               Incident Report
             </Text>
             <Text style={{ color: isDark ? '#8E9BAE' : '#64748b', fontSize: 13 }}>
@@ -1793,7 +1793,7 @@ export function IncidentReportScreen({ navigation }) {
                 paddingVertical: 10,
                 alignItems: 'center',
                 borderRadius: 10,
-              }, activeTab === 'new' && { backgroundColor: '#00a896' }]}
+              }, activeTab === 'new' && { backgroundColor: '#007F73' }]}
             >
               <Text style={{
                 color: activeTab === 'new' ? '#000000' : (isDark ? '#8E9BAE' : '#475569'),
@@ -1815,7 +1815,7 @@ export function IncidentReportScreen({ navigation }) {
                 paddingVertical: 10,
                 alignItems: 'center',
                 borderRadius: 10,
-              }, activeTab === 'history' && { backgroundColor: '#00a896' }]}
+              }, activeTab === 'history' && { backgroundColor: '#007F73' }]}
             >
               <Text style={{
                 color: activeTab === 'history' ? '#000000' : (isDark ? '#8E9BAE' : '#475569'),
@@ -1831,7 +1831,7 @@ export function IncidentReportScreen({ navigation }) {
             /* My Reports History List */
             <View style={{ marginTop: 4 }}>
               {incidentsLoading ? (
-                <ActivityIndicator color="#00a896" style={{ marginVertical: 32 }} />
+                <ActivityIndicator color="#007F73" style={{ marginVertical: 32 }} />
               ) : incidents.length === 0 ? (
                 <View style={{
                   alignItems: 'center',
@@ -1843,7 +1843,7 @@ export function IncidentReportScreen({ navigation }) {
                   paddingHorizontal: 20,
                 }}>
                   <Text style={{ fontSize: 44, marginBottom: 12 }}>🛡️</Text>
-                  <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 16, fontWeight: '800', marginBottom: 6 }}>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 16, fontWeight: '800', marginBottom: 6 }}>
                     No Incidents Reported
                   </Text>
                   <Text style={{ color: '#8E9BAE', fontSize: 13, textAlign: 'center', lineHeight: 18 }}>
@@ -1859,7 +1859,7 @@ export function IncidentReportScreen({ navigation }) {
                     ? { label: '👮 Escalated to Authorities', color: '#ff5252', bg: 'rgba(255,82,82,0.12)' }
                     : st === 'under_review'
                     ? { label: '🔍 Under Investigation', color: '#00d2ff', bg: 'rgba(0,210,255,0.12)' }
-                    : { label: '⏳ Reported • Under Review', color: '#00a896', bg: 'rgba(0, 168, 150,0.12)' };
+                    : { label: '⏳ Reported • Under Review', color: '#007F73', bg: 'rgba(0, 168, 150,0.12)' };
 
                   const rideObj = inc.rideId;
                   const incDate = inc.createdAt ? new Date(inc.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -1875,7 +1875,7 @@ export function IncidentReportScreen({ navigation }) {
                       marginBottom: 12,
                     }}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <Text style={{ color: '#00a896', fontSize: 13, fontWeight: '800', flex: 1, marginRight: 8 }} numberOfLines={1}>
+                        <Text style={{ color: '#007F73', fontSize: 13, fontWeight: '800', flex: 1, marginRight: 8 }} numberOfLines={1}>
                           ⚠️ {inc.type || 'Ride Incident'}
                         </Text>
                         <View style={{ backgroundColor: stBadge.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: stBadge.color + '44' }}>
@@ -1886,28 +1886,28 @@ export function IncidentReportScreen({ navigation }) {
                       {rideObj ? (
                         <View style={{ backgroundColor: isDark ? '#0B0E17' : '#F4F7FA', padding: 10, borderRadius: 8, marginBottom: 10, gap: 4 }}>
                           <Text style={{ color: '#8E9BAE', fontSize: 11.5 }} numberOfLines={1}>
-                            🟢 Pickup: <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontWeight: '700' }}>{getRidePickup(rideObj)}</Text>
+                            🟢 Pickup: <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>{getRidePickup(rideObj)}</Text>
                           </Text>
                           <Text style={{ color: '#8E9BAE', fontSize: 11.5 }} numberOfLines={1}>
-                            🔴 Drop: <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontWeight: '700' }}>{getRideDrop(rideObj)}</Text>
+                            🔴 Drop: <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>{getRideDrop(rideObj)}</Text>
                           </Text>
                         </View>
                       ) : null}
 
-                      <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 13, lineHeight: 18, marginBottom: 10 }}>
+                      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, lineHeight: 18, marginBottom: 10 }}>
                         {inc.description}
                       </Text>
 
                       {inc.resolutionNotes ? (
                         <View style={{ backgroundColor: 'rgba(0,230,118,0.08)', borderWidth: 1, borderColor: 'rgba(0,230,118,0.25)', padding: 10, borderRadius: 8, marginBottom: 8 }}>
                           <Text style={{ color: colors.green, fontSize: 11, fontWeight: '800', marginBottom: 2 }}>ADMIN RESOLUTION NOTES:</Text>
-                          <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 12 }}>{inc.resolutionNotes}</Text>
+                          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12 }}>{inc.resolutionNotes}</Text>
                         </View>
                       ) : null}
 
                       {inc.exportRef ? (
                         <Text style={{ color: '#8E9BAE', fontSize: 11, marginBottom: 4 }}>
-                          Case Ref ID: <Text style={{ color: '#00a896', fontWeight: '700' }}>{inc.exportRef}</Text>
+                          Case Ref ID: <Text style={{ color: '#007F73', fontWeight: '700' }}>{inc.exportRef}</Text>
                         </Text>
                       ) : null}
 
@@ -1939,7 +1939,7 @@ export function IncidentReportScreen({ navigation }) {
               }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 3 }}>
                   <Text style={{ fontSize: 16 }}>🚗</Text>
-                  <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 15, fontWeight: '800' }}>Select Ride</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 15, fontWeight: '800' }}>Select Ride</Text>
                 </View>
                 <Text style={{ color: '#8E9BAE', fontSize: 12, marginBottom: 12 }}>
                   Choose the ride this incident occurred on
@@ -1961,7 +1961,7 @@ export function IncidentReportScreen({ navigation }) {
                   }}
                 >
                   <Text style={{
-                    color: selectedRide ? (isDark ? '#FFFFFF' : '#12345A') : (isDark ? '#7E8B9F' : '#64748b'),
+                    color: selectedRide ? (isDark ? '#F8FAFC' : '#102A43') : (isDark ? '#7E8B9F' : '#64748b'),
                     fontSize: 13,
                     fontWeight: selectedRide ? '600' : '400',
                     flex: 1,
@@ -1994,8 +1994,8 @@ export function IncidentReportScreen({ navigation }) {
                     justifyContent: 'center',
                     borderWidth: 1.2,
                   }, incidentSegment === 'passenger' ? {
-                    backgroundColor: '#00a896',
-                    borderColor: '#00a896',
+                    backgroundColor: '#007F73',
+                    borderColor: '#007F73',
                   } : {
                     backgroundColor: isDark ? '#121824' : '#f1f5f9',
                     borderColor: isDark ? '#1C2536' : '#cbd5e1',
@@ -2004,7 +2004,7 @@ export function IncidentReportScreen({ navigation }) {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
                     <Text style={{ fontSize: 14 }}>👥</Text>
                     <Text style={{
-                      color: incidentSegment === 'passenger' ? '#000000' : (isDark ? '#E2E8F0' : '#12345A'),
+                      color: incidentSegment === 'passenger' ? '#000000' : (isDark ? '#E2E8F0' : '#102A43'),
                       fontSize: 12.5,
                       fontWeight: '800',
                     }}>
@@ -2036,8 +2036,8 @@ export function IncidentReportScreen({ navigation }) {
                     justifyContent: 'center',
                     borderWidth: 1.2,
                   }, incidentSegment === 'rider_road' ? {
-                    backgroundColor: '#00a896',
-                    borderColor: '#00a896',
+                    backgroundColor: '#007F73',
+                    borderColor: '#007F73',
                   } : {
                     backgroundColor: isDark ? '#121824' : '#f1f5f9',
                     borderColor: isDark ? '#1C2536' : '#cbd5e1',
@@ -2046,7 +2046,7 @@ export function IncidentReportScreen({ navigation }) {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
                     <Text style={{ fontSize: 14 }}>🏍</Text>
                     <Text style={{
-                      color: incidentSegment === 'rider_road' ? '#000000' : (isDark ? '#E2E8F0' : '#12345A'),
+                      color: incidentSegment === 'rider_road' ? '#000000' : (isDark ? '#E2E8F0' : '#102A43'),
                       fontSize: 12.5,
                       fontWeight: '800',
                     }}>
@@ -2074,7 +2074,7 @@ export function IncidentReportScreen({ navigation }) {
               }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 3 }}>
                   <Text style={{ fontSize: 16 }}>⚠️</Text>
-                  <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 15, fontWeight: '800' }}>Incident Type</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 15, fontWeight: '800' }}>Incident Type</Text>
                 </View>
                 <Text style={{ color: '#8E9BAE', fontSize: 12, marginBottom: 12 }}>
                   {incidentSegment === 'passenger'
@@ -2098,7 +2098,7 @@ export function IncidentReportScreen({ navigation }) {
                   }}
                 >
                   <Text style={{
-                    color: incidentType ? (isDark ? '#FFFFFF' : '#12345A') : (isDark ? '#7E8B9F' : '#64748b'),
+                    color: incidentType ? (isDark ? '#F8FAFC' : '#102A43') : (isDark ? '#7E8B9F' : '#64748b'),
                     fontSize: 13.5,
                     fontWeight: incidentType ? '700' : '400',
                     flex: 1,
@@ -2121,7 +2121,7 @@ export function IncidentReportScreen({ navigation }) {
               }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 3 }}>
                   <Text style={{ fontSize: 16 }}>📝</Text>
-                  <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 15, fontWeight: '800' }}>Full Description</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 15, fontWeight: '800' }}>Full Description</Text>
                 </View>
                 <Text style={{ color: '#8E9BAE', fontSize: 12, marginBottom: 12 }}>
                   Explain in detail what happened
@@ -2133,7 +2133,7 @@ export function IncidentReportScreen({ navigation }) {
                     borderWidth: 1.2,
                     borderColor: isDark ? '#232E42' : '#cbd5e1',
                     borderRadius: 10,
-                    color: isDark ? '#FFFFFF' : '#12345A',
+                    color: isDark ? '#F8FAFC' : '#102A43',
                     paddingHorizontal: 14,
                     paddingVertical: 12,
                     fontSize: 13.5,
@@ -2186,14 +2186,14 @@ export function IncidentReportScreen({ navigation }) {
                       <Text style={{ color: isDark ? '#cbd5e1' : '#334155', fontSize: 12.5, fontWeight: '700' }}>Add File</Text>
                     </TouchableOpacity>
                   </View>
-                  {uploadingEvidence && <ActivityIndicator color="#00a896" size="small" style={{ marginTop: 8 }} />}
+                  {uploadingEvidence && <ActivityIndicator color="#007F73" size="small" style={{ marginTop: 8 }} />}
                   {evidenceFiles.map((f, idx) => (
                     <View key={idx} style={{
                       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
                       paddingHorizontal: 10, paddingVertical: 8, marginTop: 8, borderRadius: 8,
-                      backgroundColor: isDark ? '#0B0E17' : '#f1f5f9', borderWidth: 1, borderColor: '#00a896',
+                      backgroundColor: isDark ? '#0B0E17' : '#f1f5f9', borderWidth: 1, borderColor: '#007F73',
                     }}>
-                      <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 12, flex: 1, marginRight: 8 }} numberOfLines={1}>
+                      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12, flex: 1, marginRight: 8 }} numberOfLines={1}>
                         {f.type === 'image' ? '🖼️' : '📄'} {f.name}
                       </Text>
                       <TouchableOpacity onPress={() => setEvidenceFiles(prev => prev.filter((_, i) => i !== idx))} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -2210,7 +2210,7 @@ export function IncidentReportScreen({ navigation }) {
                 disabled={loading || uploadingEvidence}
                 activeOpacity={0.85}
                 style={{
-                  backgroundColor: '#00a896',
+                  backgroundColor: '#007F73',
                   borderRadius: 12,
                   paddingVertical: 14,
                   alignItems: 'center',
@@ -2256,7 +2256,7 @@ export function IncidentReportScreen({ navigation }) {
             padding: 18,
           }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 17, fontWeight: '800' }}>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 17, fontWeight: '800' }}>
                 🚗 Select Ride
               </Text>
               <TouchableOpacity onPress={() => setShowRideModal(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -2265,7 +2265,7 @@ export function IncidentReportScreen({ navigation }) {
             </View>
 
             {ridesLoading ? (
-              <ActivityIndicator color="#00a896" style={{ padding: 24 }} />
+              <ActivityIndicator color="#007F73" style={{ padding: 24 }} />
             ) : rides.length === 0 ? (
               <View style={{ paddingVertical: 24, alignItems: 'center' }}>
                 <Text style={{ fontSize: 32, marginBottom: 8 }}>🚗</Text>
@@ -2301,7 +2301,7 @@ export function IncidentReportScreen({ navigation }) {
                       }}
                     >
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <Text style={{ color: isSel ? '#FFFFFF' : '#00a896', fontSize: 12.5, fontWeight: '800' }}>
+                        <Text style={{ color: isSel ? '#FFFFFF' : '#007F73', fontSize: 12.5, fontWeight: '800' }}>
                           {dt.date} • {dt.time}
                         </Text>
                       </View>
@@ -2309,12 +2309,12 @@ export function IncidentReportScreen({ navigation }) {
                         <View style={{ gap: 2, marginTop: 2 }}>
                           {Boolean(p) && (
                             <Text style={{ color: isSel ? '#E2E8F0' : (isDark ? '#cbd5e1' : '#334155'), fontSize: 12, lineHeight: 17 }}>
-                              Pickup: <Text style={{ color: isSel ? '#FFFFFF' : (isDark ? '#FFFFFF' : '#12345A'), fontWeight: '700' }}>{p}</Text>
+                              Pickup: <Text style={{ color: isSel ? '#FFFFFF' : (isDark ? '#F8FAFC' : '#102A43'), fontWeight: '700' }}>{p}</Text>
                             </Text>
                           )}
                           {Boolean(d) && (
                             <Text style={{ color: isSel ? '#E2E8F0' : (isDark ? '#cbd5e1' : '#334155'), fontSize: 12, lineHeight: 17 }}>
-                              Drop: <Text style={{ color: isSel ? '#FFFFFF' : (isDark ? '#FFFFFF' : '#12345A'), fontWeight: '700' }}>{d}</Text>
+                              Drop: <Text style={{ color: isSel ? '#FFFFFF' : (isDark ? '#F8FAFC' : '#102A43'), fontWeight: '700' }}>{d}</Text>
                             </Text>
                           )}
                         </View>
@@ -2363,7 +2363,7 @@ export function IncidentReportScreen({ navigation }) {
               alignItems: 'center',
               backgroundColor: isDark ? '#141D2E' : '#f1f5f9',
             }}>
-              <Text style={{ color: isDark ? '#FFFFFF' : '#12345A', fontSize: 14.5, fontWeight: '800' }}>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14.5, fontWeight: '800' }}>
                 — Select incident type —
               </Text>
               <TouchableOpacity onPress={() => setShowTypeModal(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -2395,7 +2395,7 @@ export function IncidentReportScreen({ navigation }) {
                     }}
                   >
                     <Text style={{
-                      color: isSelected ? '#FFFFFF' : (isDark ? '#CBD5E1' : '#12345A'),
+                      color: isSelected ? '#FFFFFF' : (isDark ? '#CBD5E1' : '#102A43'),
                       fontSize: 13,
                       fontWeight: isSelected ? '800' : '500',
                     }}>
@@ -2491,7 +2491,7 @@ export function ForgotPasswordScreen({ navigation }) {
     borderWidth: 1.5,
     borderColor: isDark ? '#2a374d' : '#cbd5e1',
     borderRadius: radius.md,
-    color: isDark ? '#ffffff' : '#12345A',
+    color: isDark ? '#F8FAFC' : '#102A43',
     paddingHorizontal: 14,
     paddingVertical: 13,
     fontSize: 14,
@@ -2511,7 +2511,7 @@ export function ForgotPasswordScreen({ navigation }) {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={true}
         >
-          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 24, fontWeight: '800', marginBottom: 4, marginTop: 4 }}>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '800', marginBottom: 4, marginTop: 4 }}>
             {step === 3 ? '🎉 All Set!' : 'Reset Password'}
           </Text>
           <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, marginBottom: spacing.lg }}>
@@ -2526,7 +2526,7 @@ export function ForgotPasswordScreen({ navigation }) {
           {step === 1 && (
             <View>
               <TextInput
-                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#ffffff' : '#12345A', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
+                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#F8FAFC' : '#102A43', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
                 value={email}
                 onChangeText={setEmail}
                 placeholder="you@college.edu"
@@ -2537,7 +2537,7 @@ export function ForgotPasswordScreen({ navigation }) {
                 autoComplete="off"
                 textContentType="none"
                 importantForAutofill="no"
-                cursorColor="#00a896"
+                cursorColor="#007F73"
                 selectionColor="rgba(0, 168, 150,0.3)"
               />
               <TouchableOpacity onPress={handleSendOtp} disabled={loading} style={[styles.btn, loading && { opacity: 0.5 }]}>
@@ -2549,7 +2549,7 @@ export function ForgotPasswordScreen({ navigation }) {
           {step === 2 && (
             <View>
               <TextInput
-                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#ffffff' : '#12345A', borderColor: isDark ? '#2a374d' : '#cbd5e1', letterSpacing: 4, fontWeight: '700', textAlign: 'center', fontSize: 18 }]}
+                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#F8FAFC' : '#102A43', borderColor: isDark ? '#2a374d' : '#cbd5e1', letterSpacing: 4, fontWeight: '700', textAlign: 'center', fontSize: 18 }]}
                 value={otp}
                 onChangeText={setOtp}
                 placeholder="Enter 6-digit OTP"
@@ -2559,11 +2559,11 @@ export function ForgotPasswordScreen({ navigation }) {
                 autoComplete="off"
                 textContentType="none"
                 importantForAutofill="no"
-                cursorColor="#00a896"
+                cursorColor="#007F73"
                 selectionColor="rgba(0, 168, 150,0.3)"
               />
               <TextInput
-                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#ffffff' : '#12345A', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
+                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#F8FAFC' : '#102A43', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
                 value={newPassword}
                 onChangeText={setNewPassword}
                 placeholder="New password (min 6 chars)"
@@ -2572,11 +2572,11 @@ export function ForgotPasswordScreen({ navigation }) {
                 autoComplete="off"
                 textContentType="none"
                 importantForAutofill="no"
-                cursorColor="#00a896"
+                cursorColor="#007F73"
                 selectionColor="rgba(0, 168, 150,0.3)"
               />
               <TextInput
-                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#ffffff' : '#12345A', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
+                style={[inputStyle, { backgroundColor: isDark ? '#141a24' : '#ffffff', color: isDark ? '#F8FAFC' : '#102A43', borderColor: isDark ? '#2a374d' : '#cbd5e1' }]}
                 value={confirmPwd}
                 onChangeText={setConfirmPwd}
                 placeholder="Confirm new password"
@@ -2585,7 +2585,7 @@ export function ForgotPasswordScreen({ navigation }) {
                 autoComplete="off"
                 textContentType="none"
                 importantForAutofill="no"
-                cursorColor="#00a896"
+                cursorColor="#007F73"
                 selectionColor="rgba(0, 168, 150,0.3)"
               />
 
@@ -2614,7 +2614,7 @@ export function ForgotPasswordScreen({ navigation }) {
           {step === 3 && (
             <View style={{ alignItems: 'center', paddingTop: 20 }}>
               <Text style={{ fontSize: 50, marginBottom: 16 }}>✅</Text>
-              <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 18, fontWeight: '700', marginBottom: 12 }}>Password Reset Successful</Text>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 18, fontWeight: '700', marginBottom: 12 }}>Password Reset Successful</Text>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, textAlign: 'center', marginBottom: 24 }}>
                 You can now sign in to HOGO with your new password.
               </Text>

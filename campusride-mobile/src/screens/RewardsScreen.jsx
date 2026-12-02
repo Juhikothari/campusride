@@ -23,7 +23,7 @@ export default function RewardsScreen({ navigation }) {
           <Text style={{ fontSize: 44 }}>🎁</Text>
         </View>
 
-        <Text style={[styles.title, { color: isDark ? '#ffffff' : '#12345A' }]}>
+        <Text style={[styles.title, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
           Campus Rewards
         </Text>
         <Text style={[styles.subtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>

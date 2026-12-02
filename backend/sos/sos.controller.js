@@ -86,8 +86,8 @@ function buildSOSMessage({ userName, lat, lng, activatedAt, rideId, isLocationUp
     month: 'short',
   });
   const rideTag = rideId ? ` Ride #${String(rideId).slice(-6)}.` : '';
-  const prefix = isLocationUpdate ? '[HOGO SOS LOCATION UPDATE]' : '[HOGO EMERGENCY SOS]';
-  return `${prefix} Alert from ${userName || 'Campus Commuter'} at ${timeText}.${rideTag} Coords: ${coordsText}. Map: ${mapUrl}. Contact immediately & dial 112 if needed.`;
+  const prefix = isLocationUpdate ? '[Hogo SOS LOCATION UPDATE]' : '[Hogo EMERGENCY SOS]';
+  return `${prefix} From Hogo (admin@hogo.company) — Alert from ${userName || 'Campus Commuter'} at ${timeText}.${rideTag} Coords: ${coordsText}. Map: ${mapUrl}. Contact immediately & dial 112 if needed.`;
 }
 
 /**

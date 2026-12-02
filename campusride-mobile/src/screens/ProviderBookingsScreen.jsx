@@ -232,7 +232,7 @@ export default function ProviderBookingsScreen({ navigation }) {
                       activeOpacity={0.7}
                     >
                       <View style={{ flex: 1, marginRight: 8 }}>
-                        <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? colors.text : '#12345A') }]}>
+                        <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? '#F8FAFC' : '#102A43') }]}>
                           {fmtDate(r.date)} · {r.time}
                         </Text>
                         <Text style={[styles.verticalRideRoute, { color: isDark ? colors.text2 : '#64748b' }]} numberOfLines={1}>
@@ -293,13 +293,13 @@ export default function ProviderBookingsScreen({ navigation }) {
                         {/* Metadata pills */}
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                           <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                            <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>🗓 {fmtDate(r.date)}</Text>
+                            <Text style={[styles.metaChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🗓 {fmtDate(r.date)}</Text>
                           </View>
                           <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                            <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>⏰ {r.time}</Text>
+                            <Text style={[styles.metaChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>⏰ {r.time}</Text>
                           </View>
                           <View style={[styles.metaChip, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
-                            <Text style={[styles.metaChipText, { color: isDark ? colors.text : '#12345A' }]}>
+                            <Text style={[styles.metaChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
                               💺 {r.status === 'completed'
                                 ? `${r.bookedSeats || 1} seats booked`
                                 : `${r.seatsAvailable} seats available`}
@@ -381,17 +381,17 @@ export default function ProviderBookingsScreen({ navigation }) {
                             <Text style={styles.avatarText}>🪪</Text>
                           </View>
                           <View style={{ flex: 1 }}>
-                            <Text style={[styles.seekerName, { color: isDark ? colors.text : '#12345A' }]}>
+                            <Text style={[styles.seekerName, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
                                 🪪 USN: {getDisplayUSN(seeker, 'Buddy')}
                               </Text>
                             <Text style={styles.seekerMeta}>💺 {b.seats || 1} seat{(b.seats || 1) > 1 ? 's' : ''} requested</Text>
                             {seeker?.college && <Text style={[styles.seekerMeta, { color: isDark ? colors.text3 : '#64748b' }]}>🏫 {seeker.college}</Text>}
                             <View style={{ marginTop: 6, padding: 8, borderRadius: radius.sm, backgroundColor: isDark ? colors.surface2 : '#F4F7FA', borderWidth: 1, borderColor: isDark ? colors.border : '#e2e8f0', gap: 3 }}>
                               <Text style={[styles.seekerMeta, { color: isDark ? colors.text2 : '#334155', marginTop: 0 }]} numberOfLines={2}>
-                                📍 Pickup: <Text style={{ color: isDark ? colors.text : '#12345A', fontWeight: '700' }}>{getAddr(b.pickup) !== '—' ? getAddr(b.pickup) : getAddr(selectedRide?.pickup)}</Text>
+                                📍 Pickup: <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>{getAddr(b.pickup) !== '—' ? getAddr(b.pickup) : getAddr(selectedRide?.pickup)}</Text>
                               </Text>
                               <Text style={[styles.seekerMeta, { color: isDark ? colors.text2 : '#334155', marginTop: 0 }]} numberOfLines={2}>
-                                🏁 Drop: <Text style={{ color: isDark ? colors.text : '#12345A', fontWeight: '700' }}>{getAddr(b.drop) !== '—' ? getAddr(b.drop) : getAddr(selectedRide?.drop)}</Text>
+                                🏁 Drop: <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}>{getAddr(b.drop) !== '—' ? getAddr(b.drop) : getAddr(selectedRide?.drop)}</Text>
                               </Text>
                             </View>
                             <Text style={[styles.seekerMeta, { color: colors.text3, fontSize: 11, fontStyle: 'italic', marginTop: 4 }]}>
@@ -416,7 +416,7 @@ export default function ProviderBookingsScreen({ navigation }) {
                           paddingVertical: 8,
                           marginTop: 8
                         }}>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? colors.text : '#12345A' }}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? '#F8FAFC' : '#102A43' }}>
                             💰 Fare to Collect from Buddy:
                           </Text>
                           <Text style={{ fontSize: 16, fontWeight: '900', color: colors.accent }}>
@@ -480,7 +480,7 @@ export default function ProviderBookingsScreen({ navigation }) {
                 }
               ]}>
                 <Text style={{ fontSize: 32, marginBottom: 8 }}>🔒</Text>
-                <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 16, fontWeight: '800', marginBottom: 6 }}>Ride Completed</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 16, fontWeight: '800', marginBottom: 6 }}>Ride Completed</Text>
                 <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 13, textAlign: 'center', maxWidth: 300, lineHeight: 18 }}>
                   Seeker personal and contact details are hidden once a ride is completed in accordance with student safety and privacy policy.
                 </Text>
@@ -529,7 +529,7 @@ export default function ProviderBookingsScreen({ navigation }) {
                               <Text style={[styles.avatarText, isAccepted && { color: colors.green }]}>🪪</Text>
                             </View>
                             <View style={{ flex: 1 }}>
-                              <Text style={[styles.seekerName, { color: isDark ? colors.text : '#12345A' }]}>
+                              <Text style={[styles.seekerName, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
                                 🪪 USN: {getDisplayUSN(seeker, 'Buddy')}
                               </Text>
                               {/* After rides are completed, hide phone details */}

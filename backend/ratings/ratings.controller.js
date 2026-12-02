@@ -27,10 +27,10 @@ exports.addRating = async (req, res) => {
       return res.status(400).json({ message: 'Rating must be between 1 and 5' });
     }
 
-    // Prevent duplicate rating for the same ride by the same reviewer
-    const existing = await Rating.findOne({ rideId, reviewer });
+    // Prevent duplicate rating for the same reviewedUser on the same ride
+    const existing = await Rating.findOne({ rideId, reviewer, reviewedUser });
     if (existing) {
-      return res.status(409).json({ message: 'You have already rated this ride' });
+      return res.status(409).json({ message: 'You have already rated this buddy for this ride' });
     }
 
     const newRating = new Rating({
@@ -41,7 +41,17 @@ exports.addRating = async (req, res) => {
       comment: comment?.trim() || undefined,
     });
 
-    await newRating.save();
+    try {
+      await newRating.save();
+    } catch (saveErr) {
+      if (saveErr?.code === 11000 && String(saveErr?.message || '').includes('rideId_1_reviewer_1')) {
+        await Rating.collection.dropIndex('rideId_1_reviewer_1').catch(() => {});
+        await Rating.syncIndexes().catch(() => {});
+        await newRating.save();
+      } else {
+        throw saveErr;
+      }
+    }
     console.log('✅ Rating saved:', newRating._id);
 
     // Update the reviewed user's aggregate rating — defensive against missing fields

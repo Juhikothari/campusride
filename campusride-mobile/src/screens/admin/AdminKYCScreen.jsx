@@ -301,7 +301,7 @@ export function AdminKYCScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#091B2E',
+    backgroundColor: '#0B1623',
   },
   container: {
     flex: 1,
@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   headerBadge: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -339,7 +339,7 @@ const styles = StyleSheet.create({
   },
   filterTabActive: {
     backgroundColor: 'rgba(0, 168, 150,0.15)',
-    borderColor: '#00a896',
+    borderColor: '#007F73',
   },
   filterText: {
     color: '#8b949e',
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   filterTextActive: {
-    color: '#00a896',
+    color: '#007F73',
     fontWeight: '800',
   },
   listContent: {
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     borderWidth: 1.5,
-    borderColor: '#00a896',
+    borderColor: '#007F73',
   },
   selfiePlaceholder: {
     backgroundColor: '#161b22',
@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   approveBtn: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
@@ -457,13 +457,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   btnText: {
-    color: '#091B2E',
+    color: '#0B1623',
     fontSize: 12,
     fontWeight: '800',
   },
   modalSafe: {
     flex: 1,
-    backgroundColor: '#091B2E',
+    backgroundColor: '#0B1623',
   },
   modal: {
     flex: 1,
@@ -505,7 +505,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   docLabel: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -589,7 +589,7 @@ const styles = StyleSheet.create({
   },
   modalApproveBtn: {
     flex: 1,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: 'center',

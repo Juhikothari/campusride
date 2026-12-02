@@ -191,7 +191,7 @@ export default function ChatBotScreen({ navigation }) {
 
     const phone = await resolveEmergencyPhone(user);
     const userName = user?.name || user?.usn || 'Campus Commuter';
-    const smsText = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on Hogo!\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Hogo Campus Ride Active'}`;
+    const smsText = `🚨 EMERGENCY SOS! I need immediate help during my campus commute on Hogo!\nOfficial mail: admin@hogo.company\nCommuter: ${userName}\nLive GPS Location: ${mapUrl || 'Hogo Campus Ride Active'}`;
     const launched = await openSmsOnlyComposer(phone, smsText);
     if (!launched) {
       RNAlert.alert('SMS App Unavailable', 'Could not open your device SMS app automatically. Please dial 112 or message your emergency contact directly.');
@@ -209,14 +209,14 @@ export default function ChatBotScreen({ navigation }) {
             activeOpacity={0.7}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={[styles.backBtnText, { color: isDark ? '#ffffff' : '#12345A' }]}>←</Text>
+            <Text style={[styles.backBtnText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>←</Text>
           </TouchableOpacity>
-          <View style={[styles.botAvatar, { backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#00a896', overflow: 'hidden' }]}>
+          <View style={[styles.botAvatar, { backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#007F73', overflow: 'hidden' }]}>
             <Image source={require('../../assets/hogo-logo.png')} style={{ width: 32, height: 32 }} resizeMode="contain" />
             <View style={styles.onlineDot} />
           </View>
           <View>
-            <Text style={[styles.botTitle, { color: isDark ? '#ffffff' : '#12345A' }]}>Hogo AI Assistant</Text>
+            <Text style={[styles.botTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>Hogo AI Assistant</Text>
             <Text style={[styles.botStatus, { color: isDark ? '#8b96b0' : '#475569' }]}>Context-Aware Campus Helper</Text>
           </View>
         </View>
@@ -284,7 +284,7 @@ export default function ChatBotScreen({ navigation }) {
                       styles.msgText,
                       isUser
                         ? styles.msgTextUser
-                        : [styles.msgTextAssistant, { color: m.isError ? '#ef4444' : (isDark ? colors.text : '#12345A') }]
+                        : [styles.msgTextAssistant, { color: m.isError ? '#ef4444' : (isDark ? '#F8FAFC' : '#102A43') }]
                     ]}
                   >
                     {m.content}
@@ -314,7 +314,7 @@ export default function ChatBotScreen({ navigation }) {
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={{
-                          backgroundColor: '#00a896',
+                          backgroundColor: '#007F73',
                           borderRadius: radius.md,
                           paddingHorizontal: 14,
                           paddingVertical: 10,
@@ -387,7 +387,7 @@ export default function ChatBotScreen({ navigation }) {
               styles.input,
               {
                 backgroundColor: isDark ? colors.surface2 : '#F4F7FA',
-                color: isDark ? '#ffffff' : '#12345A',
+                color: isDark ? '#F8FAFC' : '#102A43',
                 borderColor: isDark ? colors.border : '#D1DCE8',
                 minHeight: 42,
                 maxHeight: 112,
@@ -409,7 +409,7 @@ export default function ChatBotScreen({ navigation }) {
               {
                 backgroundColor: (!input.trim() || loading)
                   ? (isDark ? 'rgba(0, 168, 150, 0.25)' : '#E2EAF2')
-                  : '#00a896',
+                  : '#007F73',
               }
             ]}
             onPress={() => handleSend()}

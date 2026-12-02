@@ -84,15 +84,22 @@ function fromHsl({ h, s, l }, a = 1) {
 // ── light-mode mapping rules ──────────────────────────────────────────────────
 // Exact matches for the app's own dark palette -> its light palette (see theme/index.js)
 const PALETTE_MAP = {
-  '#091b2e': '#f4f7fa', // bg
-  '#0d243d': '#e9eff6', // bg2
-  '#12345a': '#ffffff', // surface
-  '#173f6b': '#f4f7fa', // surface2
-  '#1e4c7d': '#e2eaf2', // surface3
-  '#214e7a': '#d1dce8', // border
-  '#2f6294': '#a8bacd', // border2
+  '#0b1623': '#f4f7fa', // bg
+  '#102033': '#eaeff5', // bg2
+  '#142536': '#ffffff', // surface
+  '#1b3047': '#f4f7fa', // surface2
+  '#233d59': '#e2eaf2', // surface3
+  '#223a54': '#d1dce8', // border
+  '#314f70': '#a8bacd', // border2
+  '#091b2e': '#f4f7fa',
+  '#0d243d': '#eaeff5',
+  '#12345a': '#ffffff',
+  '#173f6b': '#f4f7fa',
+  '#1e4c7d': '#e2eaf2',
+  '#214e7a': '#d1dce8',
+  '#2f6294': '#a8bacd',
   '#07090d': '#f4f7fa',
-  '#0c0f17': '#e9eff6',
+  '#0c0f17': '#eaeff5',
   '#101520': '#ffffff',
   '#161c2a': '#f4f7fa',
   '#1d2438': '#e2eaf2',

@@ -62,6 +62,6 @@ As a data principal, you have the following rights:
 For privacy inquiries, rights enforcement, or safety compliance matters:
 
 **Grievance Officer:** Security & Privacy Directorate  
-**Email:** privacy@campusride.in  
+**Email:** admin@hogo.company  
 **Address:** HOGO (CampusRide) Technology Operations, Bangalore, Karnataka, India  
 **Response Window:** Maximum 72 business hours  

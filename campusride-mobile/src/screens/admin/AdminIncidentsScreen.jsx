@@ -201,7 +201,7 @@ export function AdminIncidentsScreen() {
                     </View>
                   </View>
                   <View style={[styles.statusBadge, i.status === 'resolved' ? styles.statusBadgeDone : styles.statusBadgeOpen]}>
-                    <Text style={[styles.statusBadgeText, i.status === 'resolved' ? { color: '#00a896' } : { color: '#f59e0b' }]}>
+                    <Text style={[styles.statusBadgeText, i.status === 'resolved' ? { color: '#007F73' } : { color: '#f59e0b' }]}>
                       {(i.status || 'OPEN').toUpperCase()}
                     </Text>
                   </View>
@@ -252,7 +252,7 @@ export function AdminIncidentsScreen() {
 
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
                         <View style={[styles.sanctionBadge, currentTarget?.suspended ? styles.sanctionBadgeSuspended : styles.sanctionBadgeActive]}>
-                          <Text style={[styles.sanctionBadgeText, currentTarget?.suspended ? { color: '#ef4444' } : { color: '#00a896' }]}>
+                          <Text style={[styles.sanctionBadgeText, currentTarget?.suspended ? { color: '#ef4444' } : { color: '#007F73' }]}>
                             {currentTarget?.suspended ? '⛔ SUSPENDED' : '✅ ACTIVE'}
                           </Text>
                         </View>
@@ -352,7 +352,7 @@ export function AdminIncidentsScreen() {
                       {(sev === 'Low' || sev === 'Medium') && (
                         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
                           <TouchableOpacity
-                            style={[styles.sanctionBtn, { backgroundColor: '#00a896', flex: 1.3 }]}
+                            style={[styles.sanctionBtn, { backgroundColor: '#007F73', flex: 1.3 }]}
                             onPress={() => handleWarnUser(currentTarget, i)}
                             activeOpacity={0.8}
                           >
@@ -444,34 +444,34 @@ export function AdminIncidentsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#091B2E' },
+  safe: { flex: 1, backgroundColor: '#0B1623' },
   container: { flex: 1, padding: 16 },
   header: { marginBottom: 12, paddingTop: 4 },
-  headerBadge: { color: '#00a896', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
+  headerBadge: { color: '#007F73', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
   headerTitle: { color: '#ffffff', fontSize: 22, fontWeight: '900' },
   filterRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d' },
-  chipActive: { backgroundColor: 'rgba(0, 168, 150,0.15)', borderColor: '#00a896' },
+  chipActive: { backgroundColor: 'rgba(0, 168, 150,0.15)', borderColor: '#007F73' },
   chipText: { color: '#8b949e', fontSize: 11, fontWeight: '700' },
-  chipTextActive: { color: '#00a896', fontWeight: '800' },
+  chipTextActive: { color: '#007F73', fontWeight: '800' },
   listContent: { paddingBottom: 24 },
   card: { backgroundColor: '#0d1117', borderRadius: 14, borderWidth: 1, borderColor: '#21262d', padding: 14, marginBottom: 12 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   incidentType: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1 },
   statusBadgeOpen: { backgroundColor: 'rgba(245,158,11,0.12)', borderColor: '#f59e0b' },
-  statusBadgeDone: { backgroundColor: 'rgba(0, 168, 150,0.12)', borderColor: '#00a896' },
+  statusBadgeDone: { backgroundColor: 'rgba(0, 168, 150,0.12)', borderColor: '#007F73' },
   statusBadgeText: { fontSize: 10, fontWeight: '800' },
   description: { color: '#c9d1d9', fontSize: 13, lineHeight: 18, marginBottom: 10 },
   metaText: { color: '#8b949e', fontSize: 11, marginBottom: 2 },
   resNotesBox: { backgroundColor: '#161b22', padding: 10, borderRadius: 8, marginTop: 8, borderWidth: 1, borderColor: '#30363d' },
-  resNotesTitle: { color: '#00a896', fontSize: 11, fontWeight: '700', marginBottom: 2 },
+  resNotesTitle: { color: '#007F73', fontSize: 11, fontWeight: '700', marginBottom: 2 },
   resNotesContent: { color: '#8b949e', fontSize: 12 },
   actionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12, borderTopWidth: 1, borderTopColor: '#161b22', paddingTop: 10 },
   investigateBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 6, backgroundColor: '#161b22', borderWidth: 1, borderColor: '#30363d' },
   investigateBtnText: { color: '#8b949e', fontSize: 11, fontWeight: '700' },
-  resolveBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 6, backgroundColor: '#00a896' },
-  resolveBtnText: { color: '#091B2E', fontSize: 11, fontWeight: '800' },
+  resolveBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 6, backgroundColor: '#007F73' },
+  resolveBtnText: { color: '#0B1623', fontSize: 11, fontWeight: '800' },
   emptyWrap: { alignItems: 'center', paddingVertical: 60 },
   emptyEmoji: { fontSize: 48, marginBottom: 10 },
   emptyTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 },
@@ -481,19 +481,19 @@ const styles = StyleSheet.create({
   modalTitle: { color: '#ffffff', fontSize: 18, fontWeight: '800', marginBottom: 4 },
   modalSub: { color: '#8b949e', fontSize: 12, marginBottom: 12 },
   notesInput: { backgroundColor: '#161b22', color: '#ffffff', borderRadius: 8, borderWidth: 1, borderColor: '#30363d', padding: 10, fontSize: 13, height: 75, textAlignVertical: 'top', marginBottom: 14 },
-  confirmBtn: { backgroundColor: '#00a896', paddingVertical: 12, borderRadius: 8, alignItems: 'center', marginBottom: 8 },
-  confirmBtnText: { color: '#091B2E', fontSize: 13, fontWeight: '800' },
+  confirmBtn: { backgroundColor: '#007F73', paddingVertical: 12, borderRadius: 8, alignItems: 'center', marginBottom: 8 },
+  confirmBtnText: { color: '#0B1623', fontSize: 13, fontWeight: '800' },
   cancelBtn: { paddingVertical: 8, alignItems: 'center' },
   cancelBtnText: { color: '#8b949e', fontSize: 12, fontWeight: '600' },
   targetUserBox: { backgroundColor: '#131924', borderRadius: 10, borderWidth: 1, borderColor: '#26344d', padding: 10, marginTop: 10, marginBottom: 4 },
   targetUserTitle: { color: '#94a3b8', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   targetToggleBtn: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 4, backgroundColor: '#1e293b' },
-  targetToggleBtnActive: { backgroundColor: '#00a896' },
+  targetToggleBtnActive: { backgroundColor: '#007F73' },
   targetToggleText: { color: '#94a3b8', fontSize: 9.5, fontWeight: '700' },
-  targetToggleTextActive: { color: '#091B2E', fontWeight: '900' },
+  targetToggleTextActive: { color: '#0B1623', fontWeight: '900' },
   targetUserName: { color: '#ffffff', fontSize: 12.5, fontWeight: '700', marginTop: 2 },
   sanctionBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1 },
-  sanctionBadgeActive: { backgroundColor: 'rgba(0, 168, 150,0.12)', borderColor: '#00a896' },
+  sanctionBadgeActive: { backgroundColor: 'rgba(0, 168, 150,0.12)', borderColor: '#007F73' },
   sanctionBadgeSuspended: { backgroundColor: 'rgba(239,68,68,0.15)', borderColor: '#ef4444' },
   sanctionBadgeText: { fontSize: 9.5, fontWeight: '900' },
   warningsCountText: { color: '#fbbf24', fontSize: 11, fontWeight: '800' },

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Modal, Image,
+  View, Text, TouchableOpacity, StyleSheet, Modal, Image, Switch,
   ScrollView, Alert as RNAlert, DeviceEventEmitter, Platform, StatusBar as RNStatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -158,7 +158,7 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
 
   return (
     <>
-      <View style={[styles.header, { backgroundColor: isDark ? '#12345A' : '#ffffff', borderBottomColor: isDark ? '#214E7A' : '#D1DCE8' }, fallbackTopPad > 0 && { paddingTop: 10 + fallbackTopPad }]}>
+      <View style={[styles.header, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderBottomColor: isDark ? '#223A54' : '#D1DCE8' }, fallbackTopPad > 0 && { paddingTop: 10 + fallbackTopPad }]}>
         {/* Brand with Back Button */}
         <View style={styles.brandContainer}>
           {canGoBack && (
@@ -182,14 +182,14 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
-              <Text style={{ fontSize: 26, fontWeight: '900', color: isDark ? '#ffffff' : '#12345A' }}>←</Text>
+              <Text style={{ fontSize: 26, fontWeight: '900', color: isDark ? '#F8FAFC' : '#102A43' }}>←</Text>
             </TouchableOpacity>
           )}
-          <View style={[styles.brandLogoFrame, { borderColor: '#00a896', backgroundColor: '#ffffff' }]}>
+          <View style={[styles.brandLogoFrame, { borderColor: '#007F73', backgroundColor: '#ffffff' }]}>
             <Image source={HOGO_LOGO} style={styles.brandLogoImg} resizeMode="contain" />
           </View>
           <View style={{ flexShrink: 1 }}>
-            <Text style={[styles.brandTitle, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>{title === 'HOGO' ? 'Hogo' : title}</Text>
+            <Text style={[styles.brandTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>{title === 'HOGO' ? 'Hogo' : title}</Text>
             {subtitle ? <Text style={[styles.brandSub, { color: isDark ? '#C5D4E4' : '#435D7A' }]} numberOfLines={1}>{subtitle}</Text> : null}
           </View>
         </View>
@@ -223,7 +223,7 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
           {/* Profile Avatar Button */}
           {showProfile && (
             <TouchableOpacity
-              style={[styles.avatarBtn, highlightProfile && { borderColor: '#00a896', borderWidth: 2.5, backgroundColor: 'rgba(0, 168, 150,0.25)', shadowColor: '#00a896', shadowRadius: 10, shadowOpacity: 0.8, elevation: 8 }]}
+              style={[styles.avatarBtn, highlightProfile && { borderColor: '#007F73', borderWidth: 2.5, backgroundColor: 'rgba(0, 168, 150,0.25)', shadowColor: '#007F73', shadowRadius: 10, shadowOpacity: 0.8, elevation: 8 }]}
               onPress={() => setModalVisible(true)}
               activeOpacity={0.8}
               accessibilityRole="button"
@@ -250,35 +250,33 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
           activeOpacity={1}
           onPress={() => setModalVisible(false)}
         >
-          <View style={[styles.dropdownCard, { backgroundColor: isDark ? "#12345A" : "#ffffff", borderColor: isDark ? colors.border : "#cbd5e1" }]}>
-            {/* User Header with Bulb Theme Switcher */}
+          <View style={[styles.dropdownCard, { backgroundColor: isDark ? "#142536" : "#ffffff", borderColor: isDark ? colors.border : "#cbd5e1" }]}>
+            {/* User Header with Light/Dark Theme Switch */}
             <View style={styles.dropdownUser}>
               <View style={styles.largeAvatar}>
                 <Text style={styles.largeAvatarText}>{initials}</Text>
               </View>
               <View style={{ flex: 1, marginRight: 6 }}>
-                <Text style={[styles.userName, { color: isDark ? colors.text : "#12345A" }]} numberOfLines={1}>{user?.name || 'HOGO User'}</Text>
+                <Text style={[styles.userName, { color: isDark ? colors.text : "#102A43" }]} numberOfLines={1}>{user?.name || 'HOGO User'}</Text>
                 <Text style={[styles.userEmail, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>{user?.email}</Text>
                 {user?.college && <Text style={[styles.userCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>🏫 {user.college}</Text>}
               </View>
 
-              {/* Theme Toggle Button with Bulb Symbol */}
-              <TouchableOpacity
-                onPress={toggleTheme}
-                style={[
-                  styles.themeBulbBtn,
-                  {
-                    backgroundColor: isDark ? 'rgba(0,168,150,0.18)' : '#E0F7F4',
-                    borderColor: '#00a896',
-                  }
-                ]}
-                activeOpacity={0.7}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel="Switch light and dark theme"
-              >
-                <Text style={{ fontSize: 20 }}>💡</Text>
-              </TouchableOpacity>
+              {/* Native Light/Dark Theme Switch */}
+              <View style={styles.themeSwitchWrap}>
+                <Text style={[styles.themeSwitchLabel, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
+                  {isDark ? '🌙 Dark' : '☀️ Light'}
+                </Text>
+                <Switch
+                  value={isDark}
+                  onValueChange={toggleTheme}
+                  trackColor={{ false: '#CBD5E1', true: '#27C7B5' }}
+                  thumbColor={isDark ? '#0B1623' : '#007F73'}
+                  ios_backgroundColor="#CBD5E1"
+                  accessibilityRole="switch"
+                  accessibilityLabel="Switch light and dark theme"
+                />
+              </View>
             </View>
 
             <View style={[styles.divider, { backgroundColor: isDark ? colors.border : '#e2e8f0' }]} />
@@ -319,7 +317,7 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
 }
 
 function MenuItem({ icon, label, onPress, highlight, isDark }) {
-  const textColor = highlight ? colors.accent : (isDark ? '#ffffff' : '#12345A');
+  const textColor = highlight ? colors.accent : (isDark ? '#F8FAFC' : '#102A43');
   const arrowColor = isDark ? '#4e566d' : '#94a3b8';
   return (
     <TouchableOpacity
@@ -419,13 +417,14 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   dropdownUser: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
-  themeBulbBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1.5,
+  themeSwitchWrap: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  themeSwitchLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    marginBottom: 2,
   },
   largeAvatar: {
     width: 46, height: 46, borderRadius: 23,

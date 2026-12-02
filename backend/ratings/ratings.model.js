@@ -35,9 +35,9 @@ const ratingSchema = new mongoose.Schema(
 // Index for fast lookup of all ratings for a user
 ratingSchema.index({ reviewedUser: 1, createdAt: -1 });
 
-// Enforce one rating per reviewer per ride (ride-linked ratings only)
+// Enforce one rating per reviewer per reviewedUser per ride (allows provider to rate multiple seekers on the same ride)
 ratingSchema.index(
-  { rideId: 1, reviewer: 1 },
+  { rideId: 1, reviewer: 1, reviewedUser: 1 },
   { unique: true, partialFilterExpression: { rideId: { $exists: true, $ne: null } } }
 );
 

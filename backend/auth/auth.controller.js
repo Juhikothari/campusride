@@ -82,12 +82,13 @@ const sendEmailViaBrevo = async ({ to, toName, subject, html }) => {
   const apiKey = (process.env.BREVO_API_KEY || '').trim();
   if (!apiKey) throw new Error('BREVO_API_KEY is not set in environment variables');
 
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || '').trim();
-  if (!senderEmail) throw new Error('No sender email set (BREVO_SENDER_EMAIL or SMTP_USER required)');
+  const officialEmail = 'admin@hogo.company';
+  const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || officialEmail).trim();
 
   // Use Buffer to correctly compute byte length for Unicode/emoji content
   const bodyStr = JSON.stringify({
     sender:      { name: 'Hogo', email: senderEmail },
+    replyTo:     { email: officialEmail, name: 'Hogo Support' },
     to:          [{ email: to, name: toName || to }],
     subject,
     htmlContent: html,
@@ -627,17 +628,17 @@ const sendOtp = async (req, res) => {
       await sendEmailViaBrevo({
         to:      normalizedEmail,
         toName:  user.name,
-        subject: 'HOGO — Password Reset Verification Code',
-        html: '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#07090d;color:#fff;border-radius:12px;padding:32px;">' +
-              '<div style="font-size:24px;font-weight:900;margin-bottom:8px;letter-spacing:1px;">HO<span style="color:#f5a623;">GO</span></div>' +
-              '<h2 style="color:#f5a623;margin-top:0;">Password Reset Verification</h2>' +
-              '<p style="color:#aaa;">Hi ' + user.name + ',</p>' +
-              '<p style="color:#aaa;">Your single-use verification code to securely reset your HOGO account password is:</p>' +
-              '<div style="background:#1a1d24;border:2px solid #f5a623;border-radius:10px;text-align:center;padding:24px;margin:20px 0;">' +
-              '<span style="font-size:40px;font-weight:900;letter-spacing:12px;color:#f5a623;">' + otp + '</span>' +
+        subject: 'Hogo — Password Reset Verification Code',
+        html: '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#0B1623;color:#F8FAFC;border-radius:12px;padding:32px;border:1px solid #223A54;">' +
+              '<div style="font-size:24px;font-weight:900;margin-bottom:8px;letter-spacing:0.5px;color:#F8FAFC;">Ho<span style="color:#27C7B5;">go</span></div>' +
+              '<h2 style="color:#27C7B5;margin-top:0;">Password Reset Verification</h2>' +
+              '<p style="color:#CBD5E1;">Hi ' + user.name + ',</p>' +
+              '<p style="color:#CBD5E1;">Your single-use verification code to securely reset your Hogo account password is:</p>' +
+              '<div style="background:#142536;border:2px solid #27C7B5;border-radius:10px;text-align:center;padding:24px;margin:20px 0;">' +
+              '<span style="font-size:40px;font-weight:900;letter-spacing:12px;color:#27C7B5;">' + otp + '</span>' +
               '</div>' +
-              '<p style="color:#aaa;font-size:13px;">Valid for <strong style="color:#fff;">10 minutes</strong>. Never share this code with anyone.</p>' +
-              '<p style="color:#555;font-size:12px;margin-top:24px;">If you did not initiate this request, your account remains secure and you can disregard this email.</p>' +
+              '<p style="color:#CBD5E1;font-size:13px;">Valid for <strong style="color:#F8FAFC;">10 minutes</strong>. Never share this code with anyone.</p>' +
+              '<p style="color:#7D93AC;font-size:12px;margin-top:24px;">If you did not initiate this request, you can disregard this email. Support: <a href="mailto:admin@hogo.company" style="color:#27C7B5;">admin@hogo.company</a></p>' +
               '</div>',
       });
       res.json({ message: 'Verification OTP sent to your email. Valid for 10 minutes.' });
@@ -909,15 +910,16 @@ const sendRegistrationEmailOtp = async (req, res) => {
     await sendEmailViaBrevo({
       to: normalizedEmail,
       toName: normalizedEmail.split('@')[0],
-      subject: 'HOGO — Email Verification OTP',
-      html: '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#07090d;color:#fff;border-radius:12px;padding:32px;">' +
-            '<div style="font-size:24px;font-weight:900;margin-bottom:8px;">HO<span style="color:#f5a623;">GO</span></div>' +
-            '<h2 style="color:#f5a623;margin-top:0;">Verify Your College Email</h2>' +
-            '<p style="color:#aaa;">Use this 6-digit code to verify your email during HOGO account creation:</p>' +
-            '<div style="background:#1a1d24;border:2px solid #f5a623;border-radius:10px;text-align:center;padding:24px;margin:20px 0;">' +
-            '<span style="font-size:38px;font-weight:900;letter-spacing:10px;color:#f5a623;">' + otp + '</span>' +
+      subject: 'Hogo — Email Verification OTP',
+      html: '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#0B1623;color:#F8FAFC;border-radius:12px;padding:32px;border:1px solid #223A54;">' +
+            '<div style="font-size:24px;font-weight:900;margin-bottom:8px;color:#F8FAFC;">Ho<span style="color:#27C7B5;">go</span></div>' +
+            '<h2 style="color:#27C7B5;margin-top:0;">Verify Your College Email</h2>' +
+            '<p style="color:#CBD5E1;">Use this 6-digit code to verify your email during Hogo account creation:</p>' +
+            '<div style="background:#142536;border:2px solid #27C7B5;border-radius:10px;text-align:center;padding:24px;margin:20px 0;">' +
+            '<span style="font-size:38px;font-weight:900;letter-spacing:10px;color:#27C7B5;">' + otp + '</span>' +
             '</div>' +
-            '<p style="color:#aaa;font-size:13px;">Valid for <strong>10 minutes</strong>. Never share this code with anyone.</p>' +
+            '<p style="color:#CBD5E1;font-size:13px;">Valid for <strong style="color:#F8FAFC;">10 minutes</strong>. Never share this code with anyone.</p>' +
+            '<p style="color:#7D93AC;font-size:12px;margin-top:20px;">Official Support: <a href="mailto:admin@hogo.company" style="color:#27C7B5;">admin@hogo.company</a></p>' +
             '</div>',
     });
 
@@ -1010,7 +1012,7 @@ const sendRegistrationPhoneOtp = async (req, res) => {
     const { smsService } = require('../services/sms/sms.service');
     const smsRes = await smsService.sendSMS({
       to: rawPhone,
-      message: `[HOGO] Your mobile verification OTP is ${otp}. Valid for 10 minutes. Do not share this code.`,
+      message: `[Hogo | admin@hogo.company] Your mobile verification OTP is ${otp}. Valid for 10 minutes. Do not share this code.`,
       idempotencyKey: `reg-otp-${rawPhone}-${Date.now()}`,
     });
 

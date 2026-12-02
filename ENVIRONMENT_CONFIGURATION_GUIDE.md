@@ -15,7 +15,7 @@
 | `MONGODB_URI` | **YES** | `mongodb+srv://user:pass@cluster.mongodb.net/hogo?retryWrites=true&w=majority` | Production database connection string. Must start with `mongodb://` or `mongodb+srv://`. If absent in production, server fails closed immediately. |
 | `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for HS256 JWT signing and short-lived signed URLs. Minimum 32 bytes of cryptographic entropy. |
 | `BREVO_API_KEY` | **YES** | `xkeysib-...` | Required for sending 6-digit registration/reset OTP verification emails via Brevo HTTPS API. |
-| `BREVO_SENDER_EMAIL`| **YES** | `noreply@hogoapp.com` | Verified transactional email sender address in Brevo. |
+| `BREVO_SENDER_EMAIL`| **YES** | `admin@hogo.company` | Verified transactional email sender address in Brevo. |
 | `REQUIRE_REGISTRATION_OTP` | **YES (Prod)** | `true` | Backend fails closed and mandates college email OTP verification for every non-admin registration in `NODE_ENV=production` even if unset. OTP challenges & single-use tokens are stored hashed in MongoDB (`OtpChallenge`). |
 | `SMS_PROVIDER` | **YES (SOS & Verified Contacts)** | `msg91`, `twilio`, or `fast2sms` | Required for backend automated SOS emergency SMS dispatch & emergency contact verification OTPs. |
 | `KYC_STORAGE_DIR` | **YES (Prod)** | `/data/uploads/kyc_private` | Persistent disk mount path for private KYC files (`render.yaml`). Single-instance durable; multi-instance requires S3/R2. |

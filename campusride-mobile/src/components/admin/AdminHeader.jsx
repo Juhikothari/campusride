@@ -139,14 +139,14 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#21262d',
-    backgroundColor: '#091B2E',
+    backgroundColor: '#0B1623',
   },
   leftCol: {
     flex: 1,
     paddingRight: 8,
   },
   badge: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   line: {
     width: '100%',
     height: 2.5,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderRadius: 2,
     marginVertical: 2,
   },
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   drawerBadge: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1,
@@ -278,11 +278,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   navLabelActive: {
-    color: '#00a896',
+    color: '#007F73',
     fontWeight: '700',
   },
   activePill: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 8,
     fontWeight: '800',
     letterSpacing: 0.5,

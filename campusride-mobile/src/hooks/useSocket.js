@@ -44,9 +44,31 @@ export const resetTabUnread = (tabName) => {
   tabUnreadSubscribers.forEach(cb => { try { cb({ unreadPosts: unreadPostsCount, unreadChat: unreadChatCount }); } catch (e) {} });
 };
 
-export const syncCollegeChatUnread = (unreadCount) => {
+export const resolveCollegeChatLastSeen = async (user) => {
+  const uid = String(user?._id || user?.userId || user?.id || '');
+  if (!uid) return Date.now();
+  try {
+    const rawTs = await AsyncStorage.getItem(`@college_chat_last_seen_${uid}`);
+    const parsed = Number(rawTs);
+    if (rawTs && Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+    const createdMs = user?.createdAt ? new Date(user.createdAt).getTime() : 0;
+    const now = Date.now();
+    // For brand-new accounts (< 7 days old), count only messages posted after account creation.
+    // For older accounts with no local baseline yet, start from now so old history is not counted as unread.
+    const isRecentNewAccount = Number.isFinite(createdMs) && createdMs > 0 && (now - createdMs) < (7 * 24 * 60 * 60 * 1000);
+    const baseline = isRecentNewAccount ? createdMs : now;
+    await AsyncStorage.setItem(`@college_chat_last_seen_${uid}`, String(baseline)).catch(() => {});
+    return baseline;
+  } catch {
+    return Date.now();
+  }
+};
+
+export const syncCollegeChatUnread = (unreadCount, exact = true) => {
   const clean = Math.max(0, Number(unreadCount) || 0);
-  if (clean > unreadChatCount) {
+  if (exact || clean > unreadChatCount) {
     unreadChatCount = clean;
     communityUnreadCount = unreadPostsCount + unreadChatCount;
     if (activeUserId) {
@@ -67,8 +89,12 @@ export const disconnectGlobalSocket = () => {
     globalSocket = null;
   }
   activeUserId = null;
+  unreadPostsCount = 0;
+  unreadChatCount = 0;
   communityUnreadCount = 0;
   notificationSubscribers.clear();
+  communityUnreadSubscribers.forEach(cb => { try { cb(0); } catch (e) {} });
+  tabUnreadSubscribers.forEach(cb => { try { cb({ unreadPosts: 0, unreadChat: 0 }); } catch (e) {} });
 };
 
 const isForMe = (data) => {
@@ -107,14 +133,20 @@ export const getSharedSocket = (userId, userType) => {
   }
   activeUserId = userId;
   if (!globalSocket && userId) {
-    // Load initial persisted unread count
-    AsyncStorage.getItem(`@unread_community_${userId}`).then(val => {
-      if (val) {
-        communityUnreadCount = parseInt(val, 10) || 0;
-        communityUnreadSubscribers.forEach(cb => {
-          try { cb(communityUnreadCount); } catch (e) {}
-        });
-      }
+    // Load initial persisted unread counts (posts + chat)
+    Promise.all([
+      AsyncStorage.getItem(`@unread_posts_${userId}`),
+      AsyncStorage.getItem(`@unread_chat_${userId}`),
+    ]).then(([pVal, cVal]) => {
+      unreadPostsCount = Math.max(0, parseInt(pVal || '0', 10) || 0);
+      unreadChatCount = Math.max(0, parseInt(cVal || '0', 10) || 0);
+      communityUnreadCount = unreadPostsCount + unreadChatCount;
+      communityUnreadSubscribers.forEach(cb => {
+        try { cb(communityUnreadCount); } catch (e) {}
+      });
+      tabUnreadSubscribers.forEach(cb => {
+        try { cb({ unreadPosts: unreadPostsCount, unreadChat: unreadChatCount }); } catch (e) {}
+      });
     }).catch(() => {});
 
     globalSocket = io(API_BASE, {
@@ -359,7 +391,7 @@ export const getSharedSocket = (userId, userType) => {
       if (!isForMe(data)) return;
       notifyAll('new-notification', data);
       if (data?.type === 'community-reply') {
-        incrementCommunityUnread();
+        incrementPostsUnread();
         return; // Suppress duplicate push (handled by community-reply listener)
       }
       if (data?.type === 'RIDER_ARRIVED' || data?.type === 'rider-arrived') {

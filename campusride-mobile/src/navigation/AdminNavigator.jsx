@@ -22,7 +22,7 @@ function MoreStack() {
     <Stack.Navigator
       screenOptions={{
         headerShown: false,
-        cardStyle: { backgroundColor: '#091B2E' },
+        cardStyle: { backgroundColor: '#0B1623' },
       }}
     >
       <Stack.Screen name="MoreHome" component={AdminMoreScreen} />
@@ -39,14 +39,14 @@ export function AdminNavigator() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: '#091B2E',
+          backgroundColor: '#0B1623',
           borderTopColor: '#21262d',
           borderTopWidth: 1,
           height: 72,
           paddingBottom: 16,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#00a896',
+        tabBarActiveTintColor: '#007F73',
         tabBarInactiveTintColor: '#6e7681',
         tabBarLabelStyle: {
           fontSize: 10,

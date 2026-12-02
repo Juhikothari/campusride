@@ -22,7 +22,7 @@ function ProfileRow({ label, value, accent, isDark }) {
   return (
     <View style={styles.profileRow}>
       <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>{label}</Text>
-      <Text style={[styles.profileValue, { color: isDark ? colors.text : '#12345A' }, accent && { color: colors.accent, fontWeight: '700' }]}>{value || '—'}</Text>
+      <Text style={[styles.profileValue, { color: isDark ? '#F8FAFC' : '#102A43' }, accent && { color: colors.accent, fontWeight: '700' }]}>{value || '—'}</Text>
     </View>
   );
 }
@@ -421,7 +421,7 @@ export default function ProfileScreen({ navigation }) {
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.name, { color: isDark ? colors.text : '#12345A' }]}>{p?.name}</Text>
+          <Text style={[styles.name, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{p?.name}</Text>
           {p?.college && <Text style={[styles.college, { color: isDark ? colors.text2 : '#475569' }]}>🏫 {p.college}</Text>}
           {completedRidesCount >= 10 && (
             <View style={styles.ratingBadgeBelowCollege}>
@@ -470,7 +470,7 @@ export default function ProfileScreen({ navigation }) {
               </View>
             ) : (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '500' }}>{p?.emergencyContact || '—'}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.emergencyContact || '—'}</Text>
                 <TouchableOpacity onPress={() => { setNewEmergency(p?.emergencyContact || ''); setEditingEmergency(true); }}>
                   <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
                 </TouchableOpacity>
@@ -500,7 +500,7 @@ export default function ProfileScreen({ navigation }) {
               </View>
             ) : (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
-                <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 13, fontWeight: '500' }}>{p?.phone || '—'}</Text>
+                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.phone || '—'}</Text>
                 {p?.canChangePhone ? (
                   <TouchableOpacity onPress={() => setEditingPhone(true)}>
                     <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
@@ -649,7 +649,7 @@ export default function ProfileScreen({ navigation }) {
               borderWidth: 1.5,
             }
           ]}>
-            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#12345A' }]}>🚗 Add Vehicle</Text>
+            <Text style={[styles.modalTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🚗 Add Vehicle</Text>
             <Text style={[styles.modalSub, { color: isDark ? '#8b96b0' : '#475569' }]}>
               Enter your vehicle details. Campus admin will verify your vehicle within 24 hours.
             </Text>
@@ -694,10 +694,10 @@ export default function ProfileScreen({ navigation }) {
                       {
                         backgroundColor: isSel
                           ? (isDark ? 'rgba(0, 168, 150,0.18)' : '#E0F7F4')
-                          : (isDark ? '#173F6B' : '#f1f5f9'),
+                          : (isDark ? '#1B3047' : '#f1f5f9'),
                         borderColor: isSel
-                          ? (isDark ? '#00a896' : '#00a896')
-                          : (isDark ? '#214E7A' : '#cbd5e1'),
+                          ? (isDark ? '#27C7B5' : '#007F73')
+                          : (isDark ? '#223A54' : '#cbd5e1'),
                         borderWidth: isSel ? 1.5 : 1,
                       }
                     ]}
@@ -707,7 +707,7 @@ export default function ProfileScreen({ navigation }) {
                       styles.typeChipText,
                       {
                         color: isSel
-                          ? (isDark ? '#00a896' : '#b45309')
+                          ? (isDark ? '#27C7B5' : '#b45309')
                           : (isDark ? '#8b96b0' : '#475569'),
                         fontWeight: isSel ? '800' : '600',
                       }
@@ -728,7 +728,7 @@ export default function ProfileScreen({ navigation }) {
             ]}>
               <Text style={[
                 styles.noticeText24h,
-                { color: isDark ? '#00a896' : '#b45309' }
+                { color: isDark ? '#27C7B5' : '#b45309' }
               ]}>
                 ⏱️ Verification will be done by admin in 24 hrs. Once approved, you can offer rides on campus.
               </Text>
@@ -750,7 +750,7 @@ export default function ProfileScreen({ navigation }) {
                   { flex: 1 },
                   !isDark && { borderColor: '#cbd5e1' }
                 ]}
-                textStyle={!isDark && { color: '#12345A' }}
+                textStyle={!isDark && { color: '#102A43' }}
               />
             </View>
           </View>

@@ -357,7 +357,7 @@ function DocRow({ label, icon, onUpload, uri, submitted, required, onView }) {
       )}
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14, fontWeight: '700' }}>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '700' }}>
             {label}{required && !submitted ? ' *' : ''}
           </Text>
           {isAdded && (

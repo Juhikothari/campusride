@@ -27,7 +27,7 @@ const ASPECTS = [
 ];
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
-const CropView = React.forwardRef(function CropView({ uri, accent = '#00a896' }, ref) {
+const CropView = React.forwardRef(function CropView({ uri, accent = '#007F73' }, ref) {
   const { isDark } = useTheme();
   const [src, setSrc] = useState(null);                 // { uri, width, height } real pixels
   const [loading, setLoading] = useState(false);

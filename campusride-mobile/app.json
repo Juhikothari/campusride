@@ -61,7 +61,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#00a896"
+          "color": "#007F73"
         }
       ],
       "expo-font",

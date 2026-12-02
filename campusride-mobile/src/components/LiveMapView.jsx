@@ -23,7 +23,7 @@ import {
 } from '../config/mapConfig';
 
 function GpsCrosshairGlyph({ active = false }) {
-  const c = active ? '#12345A' : '#00a896';
+  const c = active ? '#142536' : '#007F73';
   return (
     <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 1.8, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
@@ -541,7 +541,7 @@ export default function LiveMapView({
             <View style={styles.draggablePinRoot} collapsable={false}>
               <View style={[styles.pinBodyLift, isDraggingPin && styles.pinBodyLifted]}>
                 <View style={[styles.badge, styles.badgePin, isDraggingPin && styles.badgePinDragging]}>
-                  <Text style={[styles.badgeText, { color: '#12345A' }]} numberOfLines={1}>
+                  <Text style={[styles.badgeText, { color: '#102A43' }]} numberOfLines={1}>
                     {isDraggingPin ? 'RELEASE PIN' : 'DRAG PIN'}
                   </Text>
                 </View>
@@ -641,12 +641,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#e11d48',
   },
   badgePin: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     marginBottom: 4,
   },
   badgePinDragging: {
     backgroundColor: '#fbbf24',
-    borderColor: '#12345A',
+    borderColor: '#102A43',
   },
   draggablePinRoot: {
     alignItems: 'center',
@@ -663,7 +663,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderWidth: 3,
     borderColor: '#ffffff',
     alignItems: 'center',
@@ -681,12 +681,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#12345A',
+    backgroundColor: '#102A43',
   },
   pinStem: {
     width: 3,
     height: 10,
-    backgroundColor: '#12345A',
+    backgroundColor: '#102A43',
     borderBottomLeftRadius: 2,
     borderBottomRightRadius: 2,
     marginTop: -1,
@@ -738,7 +738,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   singleLocateBtnActive: {
-    backgroundColor: '#00a896',
+    backgroundColor: '#007F73',
     borderColor: '#ffffff',
   },
   calloutCard: {
@@ -758,7 +758,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   calloutTitle: {
-    color: '#00a896',
+    color: '#007F73',
     fontSize: 12,
     fontWeight: '800',
   },

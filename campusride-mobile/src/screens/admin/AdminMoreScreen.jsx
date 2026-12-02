@@ -171,11 +171,11 @@ export function AdminMoreScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#091B2E' },
+  safe: { flex: 1, backgroundColor: '#0B1623' },
   container: { flex: 1 },
   content: { padding: 16, paddingBottom: 40 },
   header: { marginBottom: 20, paddingTop: 4 },
-  headerBadge: { color: '#00a896', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
+  headerBadge: { color: '#007F73', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
   headerTitle: { color: '#ffffff', fontSize: 22, fontWeight: '900' },
   headerSub: { color: '#8b949e', fontSize: 12, marginTop: 4 },
   sectionLabel: { color: '#8b949e', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 8, marginTop: 12 },

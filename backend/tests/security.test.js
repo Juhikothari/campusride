@@ -2811,3 +2811,50 @@ test('SEEKER BOOKING LIMIT: Seeker can only have 1 active/pending ride booking a
     await Ride.deleteMany({ _id: { $in: [rideA._id, rideB._id] } });
   }
 });
+
+test('MULTI-SEEKER RATINGS: Provider can rate both Seeker 1 and Seeker 2 on the same rideId, while duplicate same-target rating is 409', async () => {
+  const Ride = require('../rides/rides.model');
+  const Rating = require('../ratings/ratings.model');
+
+  const multiRateRide = await Ride.create({
+    providerId: normalUser1._id,
+    pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNSIT Campus' },
+    drop: { type: 'Point', coordinates: [77.59, 12.96], address: 'Majestic' },
+    date: new Date(Date.now() - 3600 * 1000),
+    time: '09:00',
+    seatsAvailable: 2,
+    costPerSeat: 30,
+    vehicleType: 'car',
+    college: normalUser1.college,
+    status: 'completed',
+  });
+
+  try {
+    // 1. Provider rates Seeker 1 (normalUser2)
+    const r1 = await fetch(`${baseUrl}/api/ratings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ rideId: multiRateRide._id.toString(), reviewedUser: normalUser2._id.toString(), rating: 5, comment: 'Punctual seeker 1' }),
+    });
+    assert.equal(r1.status, 201);
+
+    // 2. Provider rates Seeker 2 (adminUser) on the exact same rideId -> must succeed
+    const r2 = await fetch(`${baseUrl}/api/ratings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ rideId: multiRateRide._id.toString(), reviewedUser: adminUser._id.toString(), rating: 4, comment: 'Friendly seeker 2' }),
+    });
+    assert.equal(r2.status, 201);
+
+    // 3. Re-rating Seeker 1 on the same rideId must be blocked with 409
+    const dup = await fetch(`${baseUrl}/api/ratings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenUser1}` },
+      body: JSON.stringify({ rideId: multiRateRide._id.toString(), reviewedUser: normalUser2._id.toString(), rating: 3 }),
+    });
+    assert.equal(dup.status, 409);
+  } finally {
+    await Rating.deleteMany({ rideId: multiRateRide._id });
+    await Ride.deleteOne({ _id: multiRateRide._id });
+  }
+});

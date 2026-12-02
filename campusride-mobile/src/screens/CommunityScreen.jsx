@@ -15,7 +15,7 @@ import CropView from '../components/CropView';
 import { DarkScope } from '../theme/themed';
 import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage } from '../services/api';
 import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
-import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread, syncCollegeChatUnread } from '../hooks/useSocket';
+import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread, syncCollegeChatUnread, resolveCollegeChatLastSeen } from '../hooks/useSocket';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, radius } from '../theme';
 import { Btn, Alert } from '../components/UI';
@@ -84,7 +84,7 @@ export function getCategoryBadge(type) {
     case 'alert':
       return { label: '🚨 CAMPUS ALERT', bg: 'rgba(255, 82, 82, 0.15)', border: '#ff5252', text: '#ff5252' };
     case 'tip':
-      return { label: '💡 COMMUTE TIP', bg: 'rgba(0, 168, 150, 0.15)', border: '#00a896', text: '#00a896' };
+      return { label: '💡 COMMUTE TIP', bg: 'rgba(0, 168, 150, 0.15)', border: '#007F73', text: '#007F73' };
     case 'question':
       return { label: '❓ QUESTION', bg: 'rgba(0, 229, 255, 0.15)', border: '#00e5ff', text: '#00e5ff' };
     case 'general':
@@ -513,7 +513,7 @@ function PostsTab({ user }) {
           </ScrollView>
           <TextInput
             style={[styles.composeInput, {
-              color: isDark ? '#ffffff' : '#12345A',
+              color: isDark ? '#F8FAFC' : '#102A43',
               backgroundColor: isDark ? colors.surface2 : '#F4F7FA',
               borderColor: isDark ? colors.border : '#cbd5e1',
               maxHeight: 160,
@@ -522,7 +522,7 @@ function PostsTab({ user }) {
             onChangeText={setContent}
             placeholder={`Share something with ${sitcomLounge.name}…`}
             placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-            cursorColor="#00a896"
+            cursorColor="#007F73"
             selectionColor="rgba(0, 168, 150,0.3)"
             multiline
             scrollEnabled={true}
@@ -533,7 +533,7 @@ function PostsTab({ user }) {
             <View style={[styles.attachmentPreviewRow, { backgroundColor: isDark ? '#162235' : '#f1f5f9', borderColor: colors.green, borderWidth: 1.5 }]}>
               <Image source={{ uri: attachment.uri }} style={styles.attachmentPreviewThumb} />
               <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                <Text style={[styles.attachmentPreviewName, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>{attachment.name}</Text>
+                <Text style={[styles.attachmentPreviewName, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>{attachment.name}</Text>
                 <Text style={{ color: colors.green, fontSize: 11, fontWeight: '700' }}>
                   ✓ Photo attached
                 </Text>
@@ -668,16 +668,16 @@ function PostsTab({ user }) {
               style={{ padding: 6, marginRight: 12 }}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 24, fontWeight: '700' }}>←</Text>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '700' }}>←</Text>
             </TouchableOpacity>
             <View>
-              <Text style={{ color: isDark ? '#ffffff' : '#12345A', fontSize: 16, fontWeight: '800' }}>Crop & Attach Photo</Text>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 16, fontWeight: '800' }}>Crop & Attach Photo</Text>
               <Text style={{ color: isDark ? '#8b96b0' : '#475569', fontSize: 11 }}>Crop freely, rotate, or tap ✓ to attach</Text>
             </View>
           </View>
 
           {/* Interactive crop editor: drag the box / corners, pick a ratio */}
-          <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#12345A' }}>
+          <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#102A43' }}>
             <CropView ref={cropRef} uri={stagedAttachment?.uri} accent={colors.accent} />
           </View>
 
@@ -728,7 +728,7 @@ function PostsTab({ user }) {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
-                backgroundColor: '#00a896',
+                backgroundColor: '#007F73',
                 borderRadius: radius.md,
                 paddingVertical: 12,
                 paddingHorizontal: 8,
@@ -817,7 +817,7 @@ function PostsTab({ user }) {
               )}
             </View>
 
-            <Text style={{ color: isDark ? colors.text : '#12345A', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>{post.content}</Text>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>{post.content}</Text>
             
             {Array.isArray(post.attachments) && post.attachments.map((att, attIdx) => att?.url ? (
               <TouchableOpacity
@@ -882,7 +882,7 @@ function PostsTab({ user }) {
                     flex: 1,
                     maxHeight: 110,
                     minHeight: 44,
-                    color: isDark ? '#ffffff' : '#12345A',
+                    color: isDark ? '#F8FAFC' : '#102A43',
                     backgroundColor: isDark ? '#162235' : '#f1f5f9',
                     borderColor: isDark ? '#26344d' : '#cbd5e1',
                     fontSize: 14,
@@ -893,7 +893,7 @@ function PostsTab({ user }) {
                   onChangeText={t => setReplyText(r => ({ ...r, [post._id]: t }))}
                   placeholder="Write a reply…"
                   placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-                  cursorColor="#00a896"
+                  cursorColor="#007F73"
                   selectionColor="rgba(0, 168, 150,0.3)"
                   multiline={true}
                   scrollEnabled={true}
@@ -1215,14 +1215,14 @@ function CollegeChatTab({ user }) {
                         style={[
                           styles.chatDocCard,
                           {
-                            backgroundColor: isMe ? 'rgba(0,0,0,0.1)' : (isDark ? '#12345A' : '#ffffff'),
+                            backgroundColor: isMe ? 'rgba(0,0,0,0.1)' : (isDark ? '#142536' : '#FFFFFF'),
                             borderColor: isMe ? 'rgba(0,0,0,0.15)' : (isDark ? '#334155' : '#cbd5e1')
                           }
                         ]}
                       >
                         <Text style={{ fontSize: 22, marginRight: 8 }}>📄</Text>
                         <View style={{ flex: 1, marginRight: 6 }}>
-                          <Text style={[styles.chatDocName, isMe ? { color: '#000000' } : { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>
+                          <Text style={[styles.chatDocName, isMe ? { color: '#000000' } : { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>
                             {item.fileAttachment.name || 'Document.pdf'}
                           </Text>
                           <Text style={[styles.chatDocMeta, isMe ? { color: 'rgba(0,0,0,0.6)' } : { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1233,7 +1233,7 @@ function CollegeChatTab({ user }) {
                       </TouchableOpacity>
                     )}
                     {item.message ? (
-                      <Text style={[styles.msgText, isMe ? styles.msgTextMe : { color: isDark ? colors.text : '#12345A' }]}>{item.message}</Text>
+                      <Text style={[styles.msgText, isMe ? styles.msgTextMe : { color: isDark ? '#F8FAFC' : '#102A43' }]}>{item.message}</Text>
                     ) : null}
                     {timeStr ? (
                       <Text style={{
@@ -1263,7 +1263,7 @@ function CollegeChatTab({ user }) {
           ]}>
             <Text style={{ fontSize: 18, marginRight: 8 }}>📄</Text>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.chatFileName, { color: isDark ? '#ffffff' : '#12345A' }]} numberOfLines={1}>
+              <Text style={[styles.chatFileName, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>
                 {chatFile.name}
               </Text>
               <Text style={{ color: isDark ? '#8b96b0' : '#64748b', fontSize: 10 }}>
@@ -1310,7 +1310,7 @@ function CollegeChatTab({ user }) {
             style={[
               styles.chatTextInput,
               {
-                color: isDark ? '#ffffff' : '#12345A',
+                color: isDark ? '#F8FAFC' : '#102A43',
                 backgroundColor: isDark ? '#162235' : '#f1f5f9',
                 borderColor: isDark ? '#26344d' : '#cbd5e1',
               }
@@ -1325,7 +1325,7 @@ function CollegeChatTab({ user }) {
             }}
             placeholder={anonymous ? 'Send anonymously…' : `Message ${sitcomLounge.name}…`}
             placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-            cursorColor="#00a896"
+            cursorColor="#007F73"
             selectionColor="rgba(0, 168, 150,0.3)"
             multiline={true}
             scrollEnabled={true}
@@ -1369,11 +1369,10 @@ export default function CommunityScreen({ navigation }) {
   // Count unread college chat messages received while user was away
   useEffect(() => {
     if (!user?.college || activeTab === 1) return;
-    const uid = String(user?._id || user?.userId || '');
+    const uid = String(user?._id || user?.userId || user?.id || '');
     if (!uid) return;
-    AsyncStorage.getItem(`@college_chat_last_seen_${uid}`)
-      .then(async (rawTs) => {
-        const lastSeen = Number(rawTs) || 0;
+    resolveCollegeChatLastSeen(user)
+      .then(async (lastSeen) => {
         const msgs = await getChatMessages(user.college).catch(() => []);
         if (!Array.isArray(msgs)) return;
         const unread = msgs.filter(m => {
@@ -1381,10 +1380,17 @@ export default function CommunityScreen({ navigation }) {
           const createdMs = m.createdAt ? new Date(m.createdAt).getTime() : 0;
           return sender && sender !== uid && createdMs > lastSeen;
         }).length;
-        if (unread > 0) syncCollegeChatUnread(unread);
+        syncCollegeChatUnread(unread, true);
       })
       .catch(() => {});
-  }, [user?.college, user?._id, user?.userId, activeTab]);
+  }, [user?.college, user?._id, user?.userId, user?.id, activeTab]);
+
+  // Update last-seen timestamp when leaving College Chat tab
+  useEffect(() => {
+    return () => {
+      if (activeTab === 1) resetTabUnread('chat');
+    };
+  }, [activeTab]);
 
   const handleTabPress = (idx) => {
     setActiveTab(idx);
@@ -1412,7 +1418,7 @@ export default function CommunityScreen({ navigation }) {
               <Text style={[styles.tabText, activeTab === i && styles.tabTextActive]}>{tab}</Text>
               {count > 0 && (
                 <View style={{
-                  backgroundColor: '#00a896',
+                  backgroundColor: colors.accent,
                   paddingHorizontal: 7,
                   paddingVertical: 2,
                   borderRadius: 10,
@@ -1420,7 +1426,7 @@ export default function CommunityScreen({ navigation }) {
                   alignItems: 'center',
                   justifyContent: 'center'
                 }}>
-                  <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>
+                  <Text style={{ color: colors.btnText, fontSize: 11, fontWeight: '900' }}>
                     {count > 9 ? '9+' : count}
                   </Text>
                 </View>
