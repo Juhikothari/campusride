@@ -2,7 +2,7 @@
 
 **Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 156/156 Automated Backend Checks Passing)  
+**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 159/159 Automated Backend Checks Passing)  
 
 ---
 
@@ -60,7 +60,7 @@
 - [x] MongoDB URI format validated regex (`^mongodb(\+srv)?:\/\/`).
 - [x] Production connection pooling enabled (`maxPoolSize: 50`, `minPoolSize: 5`).
 - [x] Database connection awaited before server begins listening.
-- [x] Liveness probe (`/api/health/live`) and readiness probe (`/api/health/ready`) implemented.
+- [x] Liveness probe (`/api/health/live`) and readiness probe (`/api/health/ready`) implemented (readiness returns HTTP `503` in `NODE_ENV=production` if Gmail OAuth2 config is missing/invalid).
 - [x] Insecure plaintext token fallback to `AsyncStorage` removed from mobile app.
 - [x] Query-string tokens/secrets redacted across 404 responses, error handlers, and logs (`backend/utils/sanitize.js`).
 - [x] CI/CD workflows enforce failure checks (no `|| true`, `if-no-files-found: error`).

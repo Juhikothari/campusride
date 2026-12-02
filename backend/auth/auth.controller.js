@@ -70,30 +70,91 @@ const verifyOtpChallenge = async ({
   return { ok: true, challenge: consumed };
 };
 
-const evaluateEmailOtpRateWindow = (priorChallenge, label = 'OTP') => {
-  const nowMs = Date.now();
-  if (
-    priorChallenge &&
-    priorChallenge.consumedAt === null &&
-    priorChallenge.requestedAt &&
-    nowMs - priorChallenge.requestedAt.getTime() < 60000
-  ) {
-    const remainingSec = Math.ceil((60000 - (nowMs - priorChallenge.requestedAt.getTime())) / 1000);
-    return { blocked: true, status: 429, message: `Please wait ${remainingSec} second(s) before requesting another ${label}.` };
-  }
+const reserveEmailOtpSlot = async ({ storeKey, purpose, target, userId = null, otpHash, expiresAt, label = 'OTP' }) => {
+  const now = new Date();
+  const cooldownCutoff = new Date(now.getTime() - 60000);
+  const windowCutoff = new Date(now.getTime() - OTP_EMAIL_RATE_WINDOW_MS);
 
-  const winStart = priorChallenge?.windowStartAt ? priorChallenge.windowStartAt.getTime() : 0;
-  const inWindow = winStart > 0 && nowMs - winStart < OTP_EMAIL_RATE_WINDOW_MS;
-  const currentCount = inWindow ? (priorChallenge.requestCount || 0) : 0;
-  if (inWindow && currentCount >= OTP_EMAIL_RATE_MAX) {
-    return { blocked: true, status: 429, message: `Too many ${label} requests for this email. Please try again later.` };
-  }
-
-  return {
-    blocked: false,
-    nextWindowStartAt: inWindow ? priorChallenge.windowStartAt : new Date(nowMs),
-    nextRequestCount: currentCount + 1,
+  const eligibleFilter = {
+    key: storeKey,
+    purpose,
+    $or: [
+      { consumedAt: { $ne: null } },
+      { requestedAt: { $lte: cooldownCutoff } },
+    ],
+    $and: [
+      {
+        $or: [
+          { windowStartAt: { $lte: windowCutoff } },
+          { requestCount: { $lt: OTP_EMAIL_RATE_MAX } },
+          { requestCount: { $exists: false } },
+        ],
+      },
+    ],
   };
+
+  try {
+    const doc = await OtpChallenge.findOneAndUpdate(
+      eligibleFilter,
+      [
+        {
+          $set: {
+            key: storeKey,
+            purpose,
+            target,
+            userId,
+            secretHash: otpHash,
+            attempts: 0,
+            requestedAt: now,
+            expiresAt,
+            consumedAt: null,
+            requestCount: {
+              $cond: [
+                { $gt: ['$windowStartAt', windowCutoff] },
+                { $add: [{ $ifNull: ['$requestCount', 0] }, 1] },
+                1,
+              ],
+            },
+            windowStartAt: {
+              $cond: [
+                { $gt: ['$windowStartAt', windowCutoff] },
+                '$windowStartAt',
+                now,
+              ],
+            },
+          },
+        },
+      ],
+      { upsert: true, returnDocument: 'after', updatePipeline: true }
+    );
+    return { reserved: true, doc };
+  } catch (err) {
+    if (err?.code === 11000) {
+      const existing = await OtpChallenge.findOne({ key: storeKey, purpose });
+      const nowMs = Date.now();
+      if (
+        existing &&
+        existing.consumedAt === null &&
+        existing.requestedAt &&
+        nowMs - existing.requestedAt.getTime() < 60000
+      ) {
+        const remainingSec = Math.max(1, Math.ceil((60000 - (nowMs - existing.requestedAt.getTime())) / 1000));
+        return {
+          reserved: false,
+          status: 429,
+          code: 'OTP_COOLDOWN_ACTIVE',
+          message: `Please wait ${remainingSec} second(s) before requesting another ${label}.`,
+        };
+      }
+      return {
+        reserved: false,
+        status: 429,
+        code: 'OTP_RATE_LIMITED',
+        message: `Too many ${label} requests for this email. Please try again later.`,
+      };
+    }
+    throw err;
+  }
 };
 
 // ── Register ──────────────────────────────────────────────────────
@@ -532,41 +593,28 @@ const sendOtp = async (req, res) => {
     const safeEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const storeKey = `reset_otp:${normalizedEmail}`;
 
-    // ── Resend cooldown (60s) & per-email window rate limit (5 / 15m) ──
-    const existing = await OtpChallenge.findOne({ key: storeKey, purpose: 'reset_otp' });
-    const rate = evaluateEmailOtpRateWindow(existing, 'OTP');
-    if (rate.blocked) {
-      return res.status(rate.status).json({ message: rate.message });
-    }
-
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (!user) {
       // Generic response to prevent account enumeration
       return res.json({ message: 'If an account exists with this email, a verification OTP request has been submitted. Valid for 10 minutes.' });
     }
 
-    // Cryptographically secure 6-digit OTP (100000 to 999999)
+    // Cryptographically secure 6-digit OTP (100000 to 999999) + atomic cooldown/rate reservation
     const otp = crypto.randomInt(100000, 1000000).toString();
+    const otpHash = hashSecret(otp);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-    await OtpChallenge.findOneAndUpdate(
-      { key: storeKey },
-      {
-        $set: {
-          key: storeKey,
-          purpose: 'reset_otp',
-          target: normalizedEmail,
-          userId: user._id,
-          secretHash: hashSecret(otp),
-          attempts: 0,
-          requestCount: rate.nextRequestCount,
-          windowStartAt: rate.nextWindowStartAt,
-          requestedAt: new Date(),
-          expiresAt,
-          consumedAt: null,
-        },
-      },
-      { upsert: true, returnDocument: 'after' }
-    );
+    const slot = await reserveEmailOtpSlot({
+      storeKey,
+      purpose: 'reset_otp',
+      target: normalizedEmail,
+      userId: user._id,
+      otpHash,
+      expiresAt,
+      label: 'OTP',
+    });
+    if (!slot.reserved) {
+      return res.status(slot.status).json({ message: slot.message, code: slot.code });
+    }
 
     try {
       await sendEmailViaGmail({
@@ -587,7 +635,7 @@ const sendOtp = async (req, res) => {
       });
       res.json({ message: 'Verification OTP accepted for delivery to your email. Valid for 10 minutes.' });
     } catch (mailErr) {
-      await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
+      await OtpChallenge.deleteOne({ key: storeKey, secretHash: otpHash }).catch(() => {});
       console.error('Email delivery error:', sanitizeEmailError(mailErr.message));
       return res.status(503).json({
         message: 'Could not send verification email right now. Please try again later.',
@@ -777,49 +825,54 @@ const sendRegistrationEmailOtp = async (req, res) => {
   const rawEmail = req.body?.email;
   const normalizedEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
   const storeKey = `reg_email_otp:${normalizedEmail}`;
+  let reservedOtpHash = null;
 
   try {
     const { college, role } = req.body;
+    const normalizedRole = typeof role === 'string' ? role.trim().toLowerCase() : 'seeker';
+
+    // Public registration OTP must NEVER permit admin role or bypass college-domain validation
+    if (normalizedRole === 'admin') {
+      return res.status(403).json({
+        message: 'Administrator accounts cannot use public email OTP registration.',
+        code: 'ADMIN_OTP_FORBIDDEN',
+      });
+    }
+    const ALLOWED_PUBLIC_ROLES = ['seeker', 'provider', 'both'];
+    if (!ALLOWED_PUBLIC_ROLES.includes(normalizedRole)) {
+      return res.status(400).json({
+        message: 'Invalid registration role specified.',
+        code: 'INVALID_ROLE',
+      });
+    }
+
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({ message: 'Valid college email is required' });
     }
     const safeEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    if (role !== 'admin') {
-      const { valid, message } = validateCollegeEmail(normalizedEmail, college || '', role || 'seeker');
-      if (!valid) return res.status(400).json({ message: message || 'Please use a valid college email address' });
-    }
+    const { valid, message } = validateCollegeEmail(normalizedEmail, college || '', normalizedRole);
+    if (!valid) return res.status(400).json({ message: message || 'Please use a valid college email address' });
 
     const existingUser = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (existingUser) {
       return res.status(400).json({ message: existingUser.blocked ? 'This account has been blocked.' : 'An account already exists with this email.' });
     }
 
-    const existingOtp = await OtpChallenge.findOne({ key: storeKey, purpose: 'reg_email_otp' });
-    const rate = evaluateEmailOtpRateWindow(existingOtp, 'email OTP');
-    if (rate.blocked) {
-      return res.status(rate.status).json({ message: rate.message });
-    }
-
     const otp = crypto.randomInt(100000, 1000000).toString();
-    await OtpChallenge.findOneAndUpdate(
-      { key: storeKey },
-      {
-        $set: {
-          key: storeKey,
-          purpose: 'reg_email_otp',
-          target: normalizedEmail,
-          secretHash: hashSecret(otp),
-          attempts: 0,
-          requestCount: rate.nextRequestCount,
-          windowStartAt: rate.nextWindowStartAt,
-          requestedAt: new Date(),
-          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-          consumedAt: null,
-        },
-      },
-      { upsert: true, returnDocument: 'after' }
-    );
+    reservedOtpHash = hashSecret(otp);
+    const slot = await reserveEmailOtpSlot({
+      storeKey,
+      purpose: 'reg_email_otp',
+      target: normalizedEmail,
+      otpHash: reservedOtpHash,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      label: 'email OTP',
+    });
+    if (!slot.reserved) {
+      reservedOtpHash = null;
+      return res.status(slot.status).json({ message: slot.message, code: slot.code });
+    }
 
     await sendEmailViaGmail({
       to: normalizedEmail,
@@ -842,7 +895,9 @@ const sendRegistrationEmailOtp = async (req, res) => {
       cooldownSec: 60,
     });
   } catch (err) {
-    await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
+    if (reservedOtpHash) {
+      await OtpChallenge.deleteOne({ key: storeKey, secretHash: reservedOtpHash }).catch(() => {});
+    }
     console.error('sendRegistrationEmailOtp error:', sanitizeEmailError(err.message));
     res.status(503).json({
       message: 'Could not send email verification OTP right now. Please check Gmail OAuth2 configuration and try again.',

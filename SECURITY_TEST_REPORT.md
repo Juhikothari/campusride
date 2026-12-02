@@ -4,11 +4,11 @@
 **Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/registrationOtp.test.js && node tests/sosSystem.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 156 (78 Security + 6 Registration/Gmail OTP + 4 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
-**Passed:** 156  
+**Total Tests:** 159 (78 Security + 9 Registration/Gmail OTP + 4 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
+**Passed:** 159  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 8,497.23 ms (`security.test.js` 3586.19ms + `registrationOtp.test.js` 712.11ms + `sosSystem.test.js` 1624.65ms + `chatbot.test.js` 2561.77ms + `olaMaps.test.js` 12.51ms)  
+**Total Execution Duration:** 9,556.70 ms (`security.test.js` 3605.87ms + `registrationOtp.test.js` 1146.96ms + `sosSystem.test.js` 1996.21ms + `chatbot.test.js` 2784.72ms + `olaMaps.test.js` 22.94ms)  
 
 ---
 
@@ -117,12 +117,12 @@
 | `FINAL GATE (Atomic KYC Document Claim Concurrency)` (`137.61 ms`) | Two concurrent `Promise.all` registrations with same staging doc produce `[201, 409]` (`DOCUMENT_ALREADY_CLAIMED`); failed second-doc claim rolls back `ownerId: null, status: 'staging'` cleanly | PASS |
 | `COMMUNITY CHAT RELIABILITY` (`36.06 ms`) | `POST /api/community/chat/messages` persists & returns anonymous campus messages cleanly | PASS |
 | `FINAL GATE (Signed KYC Version Binding)` (`168.34 ms`) | Verifies `docId` + `sha256` token claims, replacement/hash/owner/deletion invalidation, cross-user prohibition, and owner/admin Bearer access | PASS |
-| `HOGO AI Suite (backend/tests/chatbot.test.js — 60 tests)` (`2,561.77 ms`) | Verified 30-topic KB, RAG, emergency/Dial-112 disambiguation, appTools IDOR/privacy, Groq 400/403/404/429 handling, concise prompt rules & confidentiality guardrail (`CHATBOT 57–60`) | PASS |
-| `Registration Email-Only OTP & Gmail OAuth2 Suite (backend/tests/registrationOtp.test.js — 6 tests)` (`712.11 ms`) | Verified email-only registration OTP, removed phone OTP endpoints (`404`), Google Workspace Gmail OAuth2 config validation, mocked token refresh, `invalid_grant` revocation, sender match, retry, OTP cleanup on failure & secret scrubbing | PASS |
-| `SOS Privacy & System Suite (backend/tests/sosSystem.test.js — 4 tests)` (`1,624.65 ms`) | Verified SOS activation/retry/contacts + `P0 SOS CONTACT PRIVACY` stripping `emergencyContacts`, phones & `notificationsSent` across `getSOS`, `getSOSStatus`, `acknowledge`, `resolve`, `active` | PASS |
+| `HOGO AI Suite (backend/tests/chatbot.test.js — 60 tests)` (`2,784.72 ms`) | Verified 30-topic KB, RAG, emergency/Dial-112 disambiguation, appTools IDOR/privacy, Groq 400/403/404/429 handling, concise prompt rules & confidentiality guardrail (`CHATBOT 57–60`) | PASS |
+| `Registration Email-Only OTP & Gmail OAuth2 Suite (backend/tests/registrationOtp.test.js — 9 tests)` (`1,146.96 ms`) | Verified email-only registration OTP, removed phone OTP endpoints (`404`), Google Workspace Gmail OAuth2 config validation, mocked token refresh, `invalid_grant` revocation, sender match, retry, OTP cleanup on failure, secret scrubbing, `role=admin` domain-bypass rejection (`403`), `/api/health/ready` `503` Gmail readiness gating (`NODE_ENV=production`) & 5-way concurrent OTP cooldown race (`1x 200`, `4x 429`) | PASS |
+| `SOS Privacy & System Suite (backend/tests/sosSystem.test.js — 4 tests)` (`1,996.21 ms`) | Verified SOS activation/retry/contacts + `P0 SOS CONTACT PRIVACY` stripping `emergencyContacts`, phones & `notificationsSent` across `getSOS`, `getSOSStatus`, `acknowledge`, `resolve`, `active` | PASS |
 | `P0 JWT SESSION REVOCATION` (`security.test.js`) | Verified missing, empty, and stale `sessionSeed` tokens rejected (`401` REST + `SESSION_REVOKED` Socket.IO) across logout & password reset | PASS |
 | `ADMIN AUTHORIZATION` (`security.test.js`) | Verified scoped `requirePermission` boundaries (`ADMIN_PERMISSION_DENIED`) and `isSuperAdmin` enforcement (`SUPERADMIN_REQUIRED`) | PASS |
-| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`12.51 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
+| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`22.94 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
 
 ---
 

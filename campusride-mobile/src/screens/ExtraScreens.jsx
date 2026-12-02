@@ -1415,12 +1415,9 @@ export function ResetPasswordScreen({ navigation }) {
 //  PRE-RIDE CHECKLIST SCREEN
 // ════════════════════════════════════════════════════════════════
 export const PRERIDE_CHECKLIST_ITEMS = [
-  { key: 'matchDriver',   label: 'I verified the provider name & college identity' },
+  { key: 'matchDriver',   label: 'I verified the provider name, USN & campus identity' },
   { key: 'vehicleNumber', label: 'I matched the vehicle registration plate & model' },
-  { key: 'gearSafety',    label: 'I am wearing helmet (bike) or seatbelt (car)' },
-  { key: 'routeKnown',    label: 'I confirmed my exact pickup & drop destination' },
-  { key: 'toldSomeone',   label: 'I have shared my ride status with an emergency contact' },
-  { key: 'sosKnown',      label: 'I know how to use the in-app SOS emergency button' },
+  { key: 'gearSafety',    label: 'I am wearing helmet/seatbelt & confirmed pickup/drop + SOS' },
 ];
 const CHECKS = PRERIDE_CHECKLIST_ITEMS;
 

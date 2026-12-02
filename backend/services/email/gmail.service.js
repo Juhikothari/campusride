@@ -104,6 +104,24 @@ function validateGmailConfig(env = process.env) {
   };
 }
 
+/**
+ * Non-throwing readiness inspector for health probes.
+ * Never exposes credential values, secrets, or email addresses.
+ */
+function getGmailReadinessStatus(env = process.env) {
+  try {
+    validateGmailConfig(env);
+    return { ready: true, provider: 'gmail', scope: GOOGLE_OAUTH_SCOPE };
+  } catch (err) {
+    return {
+      ready: false,
+      provider: String(env.EMAIL_PROVIDER || '').trim().toLowerCase() || 'unconfigured',
+      code: err.code || 'GMAIL_CONFIG_INCOMPLETE',
+      message: sanitizeEmailError(err.message),
+    };
+  }
+}
+
 function httpsJsonRequest({ hostname, path, method = 'GET', headers = {}, body = null, timeoutMs = 15000 }) {
   if (process.env.NODE_ENV === 'test' && typeof testHttpsRequester === 'function') {
     return testHttpsRequester({ hostname, path, method, headers, body, timeoutMs });
@@ -353,6 +371,7 @@ async function sendEmailViaGmail({ to, toName, subject, html, replyTo, fromName 
 module.exports = {
   GOOGLE_OAUTH_SCOPE,
   validateGmailConfig,
+  getGmailReadinessStatus,
   fetchGoogleAccessToken,
   sendEmailViaGmail,
   buildRawMimeMessage,

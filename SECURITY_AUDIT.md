@@ -4,7 +4,7 @@
 **Auditor / Role:** Principal Application Security Architect & DevSecOps  
 **Repository:** `campusride-mobile/campusride`  
 **Target Environment:** Staging & Production (`campusride-backend-gwgr.onrender.com`)  
-**Overall Posture:** Launch Hardened (156/156 Automated Backend Tests Passing: 78 Security + 6 Gmail/Registration OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps; Google Workspace Gmail OAuth2 Configured; Brevo & Registration Phone OTP Removed; Pending Live Production Gmail OTP & Render Env Verification)  
+**Overall Posture:** Launch Hardened (159/159 Automated Backend Tests Passing: 78 Security + 9 Gmail/Registration OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps; Google Workspace Gmail OAuth2 Configured & Readiness-Gated; Brevo & Registration Phone OTP Removed; Pending Live Production Gmail OTP & Render Env Verification)  
 
 ---
 
@@ -185,3 +185,4 @@ This comprehensive security audit and remediation was executed across the backen
 | CR-SEC-22 | P0 Missing/Empty `sessionSeed` JWT Bypass & Obsolete `socket.js` Removal | **CRITICAL (P0)** | **VERIFIED** | `auth.js` & `server.js` reject missing/empty/stale `sessionSeed` (no legacy bypass); `suspendUser`/`warnUser`/`blockUser` rotate `currentSessionSeed`; obsolete `backend/socket/socket.js` deleted (`security.test.js` `P0 JWT SESSION REVOCATION`) |
 | CR-SEC-23 | P0 SOS Emergency Contact & Notification Recipient Privacy Leak | **CRITICAL (P0)** | **VERIFIED** | `serializeSosForViewer` allowlist DTO in `sos.controller.js` strips `emergencyContacts`, phones & `notificationsSent` for non-owner ride participants across `getSOS`, `getSOSStatus`, `acknowledgeSOS`, `resolveSOS`, `cancelSOS`, `getActiveSOSForRide` (`sosSystem.test.js`) |
 | CR-SEC-24 | Admin Route Permission & Superadmin Boundary Enforcement | HIGH | **VERIFIED** | `admin.middleware.js` `requirePermission(...)` & `isSuperAdmin` enforced across `admin.routes.js`, `incidents.routes.js`, `kyc.routes.js`, `sos.routes.js`; scoped admins cannot access unlisted resources or superadmin actions (`security.test.js` `ADMIN AUTHORIZATION`) |
+| CR-SEC-25 | Registration OTP `role=admin` Domain Bypass, Production Gmail Readiness Probe, Atomic OTP Cooldown Race & Dedicated `otpAuthLimiter` | HIGH | **VERIFIED** | `sendRegistrationEmailOtp()` rejects `role=admin` (`403`), restricts public OTP roles to `['seeker','provider','both']` (`400`), & unconditionally enforces `validateCollegeEmail()`; `/api/health/ready` returns HTTP `503` if Gmail OAuth2 config invalid in production (`NODE_ENV=production`); `reserveEmailOtpSlot()` uses atomic MongoDB pipeline `findOneAndUpdate`; dedicated `otpAuthLimiter` prevents `/api/auth/register` double-counting (`registrationOtp.test.js` Tests 16–18) |

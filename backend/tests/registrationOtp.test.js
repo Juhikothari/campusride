@@ -696,3 +696,143 @@ test('15. Google Workspace Gmail OAuth2 validation, token refresh, revocation, r
     }
   }
 });
+
+test('16. Rejects role=admin/invalid role bypass on registration email OTP while allowing valid college emails', async () => {
+  const ts = Date.now() + 10;
+  const personalEmail = `bypass.attacker.${ts}@gmail.com`;
+  const validCollegeEmail = `valid.student.${ts}@rnsit.ac.in`;
+  createdTargets.push(personalEmail, validCollegeEmail);
+
+  let sendCount = 0;
+  authCtrl.setEmailSenderForTesting(async () => {
+    sendCount++;
+    return { accepted: true, messageId: `msg-${sendCount}` };
+  });
+
+  try {
+    // role=admin with arbitrary personal email MUST be rejected cleanly (403 ADMIN_OTP_FORBIDDEN)
+    const adminBypass = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: personalEmail, role: 'admin', college: '' }),
+    });
+    assert.equal(adminBypass.status, 403);
+    assert.equal((await adminBypass.json()).code, 'ADMIN_OTP_FORBIDDEN');
+    assert.equal(sendCount, 0);
+
+    // Unsupported arbitrary role MUST be rejected (400 INVALID_ROLE)
+    const bogusRole = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: personalEmail, role: 'superroot', college: 'RNS Institute of Technology (RNSIT)' }),
+    });
+    assert.equal(bogusRole.status, 400);
+    assert.equal((await bogusRole.json()).code, 'INVALID_ROLE');
+    assert.equal(sendCount, 0);
+
+    // Valid college email & normal role still works seamlessly
+    const validRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: validCollegeEmail,
+        college: 'RNS Institute of Technology (RNSIT)',
+        role: 'seeker',
+      }),
+    });
+    assert.equal(validRes.status, 200);
+    assert.equal(sendCount, 1);
+  } finally {
+    authCtrl.setEmailSenderForTesting(null);
+  }
+});
+
+test('17. Production readiness (/api/health/ready) requires Gmail OAuth2 configuration while preserving liveness (/api/health/live)', async () => {
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+    GOOGLE_EMAIL: process.env.GOOGLE_EMAIL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    GOOGLE_REFRESH_TOKEN: process.env.GOOGLE_REFRESH_TOKEN,
+  };
+
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.EMAIL_PROVIDER;
+    delete process.env.GOOGLE_EMAIL;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_REFRESH_TOKEN;
+
+    // Liveness stays 200 for diagnostics
+    const liveRes = await fetch(`${baseUrl}/api/health/live`);
+    assert.equal(liveRes.status, 200);
+    assert.equal((await liveRes.json()).status, 'alive');
+
+    // Readiness fails closed with 503 when Gmail OAuth2 config is missing
+    const notReadyRes = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(notReadyRes.status, 503);
+    const notReadyBody = await notReadyRes.json();
+    assert.equal(notReadyBody.status, 'not_ready');
+    assert.equal(notReadyBody.email, 'unconfigured');
+
+    // Partial Gmail config still returns 503
+    process.env.EMAIL_PROVIDER = 'gmail';
+    process.env.GOOGLE_EMAIL = 'admin@hogo.company';
+    const partialRes = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(partialRes.status, 503);
+
+    // Full Gmail OAuth2 config passes readiness 200 without leaking credentials
+    process.env.GOOGLE_CLIENT_ID = 'prod-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'GOCSPX-prodSecretDoNotLeak';
+    process.env.GOOGLE_REFRESH_TOKEN = '1//prodRefreshTokenDoNotLeak';
+    const readyRes = await fetch(`${baseUrl}/api/health/ready`);
+    assert.equal(readyRes.status, 200);
+    const readyText = await readyRes.text();
+    assert.doesNotMatch(readyText, /prodSecretDoNotLeak|prodRefreshTokenDoNotLeak|admin@hogo\.company/);
+    const readyJson = JSON.parse(readyText);
+    assert.equal(readyJson.status, 'ready');
+    assert.equal(readyJson.email, 'gmail');
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('18. Concurrent registration OTP requests cannot bypass 60s resend cooldown via read-then-write race', async () => {
+  const ts = Date.now() + 20;
+  const raceEmail = `cooldown.race.${ts}@rnsit.ac.in`;
+  createdTargets.push(raceEmail);
+
+  let deliveries = 0;
+  authCtrl.setEmailSenderForTesting(async () => {
+    deliveries++;
+    return { accepted: true, messageId: `race-mail-${deliveries}` };
+  });
+
+  try {
+    const burst = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: raceEmail,
+            college: 'RNS Institute of Technology (RNSIT)',
+            role: 'seeker',
+          }),
+        })
+      )
+    );
+
+    const statuses = burst.map(r => r.status);
+    assert.equal(statuses.filter(s => s === 200).length, 1, `Strictly 1 concurrent OTP send may succeed; got ${statuses}`);
+    assert.equal(statuses.filter(s => s === 429).length, 4, `Remaining 4 concurrent sends must be rate-limited 429; got ${statuses}`);
+    assert.equal(deliveries, 1, 'Email delivery must execute exactly once under burst concurrency');
+  } finally {
+    authCtrl.setEmailSenderForTesting(null);
+  }
+});

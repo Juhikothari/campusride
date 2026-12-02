@@ -107,13 +107,22 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Too many authentication attempts, please try again after 15 minutes.' }
 });
+const otpAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many OTP requests, please try again after 15 minutes.' }
+});
 app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/register', authLimiter);
-app.use('/api/auth/register/send-email-otp', authLimiter);
-app.use('/api/auth/register/verify-email-otp', authLimiter);
-app.use('/api/auth/send-otp', authLimiter);
+app.use('/api/auth/register', (req, res, next) => (
+  req.path === '/' ? authLimiter(req, res, next) : next()
+));
+app.use('/api/auth/register/send-email-otp', otpAuthLimiter);
+app.use('/api/auth/register/verify-email-otp', otpAuthLimiter);
+app.use('/api/auth/send-otp', otpAuthLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
-app.use('/api/auth/verify-otp', authLimiter);
+app.use('/api/auth/verify-otp', otpAuthLimiter);
 app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/auth/contact-support', authLimiter);
 
@@ -530,21 +539,38 @@ app.get('/api/health/live', (req, res) => {
   });
 });
 
-// Readiness probe: confirms the database is connected and ready to serve traffic
+// Readiness probe: confirms database connection AND production Gmail OAuth2 readiness
 app.get('/api/health/ready', (req, res) => {
   const dbState = mongoose.connection.readyState;
-  if (dbState === 1) {
-    return res.status(200).json({
-      status: 'ready',
-      database: 'connected',
-      uptime: process.uptime(),
-      timestamp: new Date().toISOString()
+  if (dbState !== 1) {
+    return res.status(503).json({
+      status: 'not_ready',
+      database: dbState === 2 ? 'connecting' : 'disconnected',
+      error: 'Database is not ready to serve traffic'
     });
   }
-  return res.status(503).json({
-    status: 'not_ready',
-    database: dbState === 2 ? 'connecting' : 'disconnected',
-    error: 'Database is not ready to serve traffic'
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd) {
+    const { getGmailReadinessStatus } = require('./services/email/gmail.service');
+    const gmailStatus = getGmailReadinessStatus(process.env);
+    if (!gmailStatus.ready) {
+      return res.status(503).json({
+        status: 'not_ready',
+        database: 'connected',
+        email: 'unconfigured',
+        code: gmailStatus.code,
+        error: 'Email OTP delivery is unavailable: Gmail OAuth2 configuration incomplete.',
+      });
+    }
+  }
+
+  return res.status(200).json({
+    status: 'ready',
+    database: 'connected',
+    email: isProd ? 'gmail' : 'test_mode',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString()
   });
 });
 

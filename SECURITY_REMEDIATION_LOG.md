@@ -2,7 +2,7 @@
 
 **Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (156/156 Automated Backend Tests Passing: 78 Security + 6 Registration/Gmail OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps)  
+**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (159/159 Automated Backend Tests Passing: 78 Security + 9 Registration/Gmail OTP + 4 SOS System + 60 Chatbot + 8 Ola Maps)  
 
 ---
 
@@ -279,4 +279,15 @@
   - Added explicit `serializeSosForViewer` allowlist DTO in `backend/sos/sos.controller.js` so `emergencyContacts`, phones, and `notificationsSent` are stripped for non-owner ride participants across `getSOS`, `getSOSStatus`, `acknowledgeSOS`, `resolveSOS`, `cancelSOS`, and `getActiveSOSForRide`.
   - Added `requirePermission(...)` and enforced `isSuperAdmin` across `admin.routes.js`, `incidents.routes.js`, `kyc.routes.js`, and `sos.routes.js`. Uninstalled `@getbrevo/brevo` and patched `ws` transitive advisories (`0` production vulnerabilities in `npm audit --omit=dev`).
 - **Status:** **VERIFIED** via `npm test` (`156 / 156`: `78` Security + `6` Registration/Gmail OTP + `4` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`0` syntax errors), `@babel/parser` (`65 / 65` mobile files), and `npx expo-doctor` (`18 / 18`). Note: live Gmail OAuth2 delivery against production Google Workspace requires live `GOOGLE_*` credentials on Render.
+
+---
+
+### [2026-12-03] REM-26: Registration OTP Domain-Bypass Fix, Production Gmail Readiness Gating, Atomic Cooldown Concurrency & Dedicated OTP Rate Limiter
+- **Affected Components:** `backend/auth/auth.controller.js`, `backend/services/email/gmail.service.js`, `backend/server.js`, `backend/tests/registrationOtp.test.js`, `campusride-mobile/src/screens/ExtraScreens.jsx`
+- **Actions Taken:**
+  - Closed the `role=admin` college-domain validation bypass in `sendRegistrationEmailOtp()` (`backend/auth/auth.controller.js`): explicitly rejects `role=admin` (`403 ADMIN_OTP_FORBIDDEN`), restricts public registration OTP roles strictly to `['seeker', 'provider', 'both']` (`400 INVALID_ROLE`), and unconditionally enforces `validateCollegeEmail()`, while preserving `ADMIN_KEY`-protected admin registration in `register()`.
+  - Added `getGmailReadinessStatus()` in `backend/services/email/gmail.service.js` and gated `GET /api/health/ready` in `backend/server.js` so `NODE_ENV=production` returns HTTP `503` (`email: 'unconfigured'`) when `EMAIL_PROVIDER=gmail` or any `GOOGLE_*` variable is missing/invalid, while keeping `/api/health/live` alive (`200`) and preserving `NODE_ENV=test`.
+  - Replaced read-then-write OTP cooldown checking with an atomic MongoDB aggregation-pipeline `findOneAndUpdate(..., { upsert: true, returnDocument: 'after' })` reservation (`reserveEmailOtpSlot`) backed by the unique `key` index so concurrent bursts cannot bypass the 60s resend cooldown or 15-minute limit; added `otpAuthLimiter` on OTP routes and scoped `/api/auth/register` `authLimiter` strictly to `req.path === '/'` so OTP endpoints are never double-counted.
+  - Added regression tests 16 (`role=admin`/invalid role rejection), 17 (production `/api/health/ready` Gmail check + `/api/health/live`), and 18 (5-way concurrent burst cooldown race) in `backend/tests/registrationOtp.test.js`; also synchronized the shared `PRERIDE_CHECKLIST_ITEMS` to 3 items in `ExtraScreens.jsx`.
+- **Status:** **VERIFIED** via `npm test` (`159 / 159` passing in `9,556.70 ms`: `78` Security + `9` Registration/Gmail OTP + `4` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed).
 
