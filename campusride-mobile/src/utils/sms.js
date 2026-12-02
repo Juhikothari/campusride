@@ -1,4 +1,5 @@
 import { Platform, Linking } from 'react-native';
+import * as SMS from 'expo-sms';
 import * as api from '../services/api';
 
 /**
@@ -23,13 +24,26 @@ export async function resolveEmergencyPhone(user) {
 }
 
 /**
- * Launch ONLY the device's native SMS composer app (`smsto:` then `sms:` fallback).
- * Avoids `Linking.canOpenURL` pre-checks that return false on Android 11+ without `<queries>`.
+ * Launch ONLY the device's default native SMS app directly (`setPackage(defaultSmsPackage)` via expo-sms)
+ * so Android never displays WhatsApp or other messaging apps in an "Open with" chooser.
  */
 export async function openSmsOnlyComposer(phone = '', message = '') {
-  const cleanPhone = String(phone || '').split(/[;,]/)[0].trim();
-  const encodedBody = encodeURIComponent(String(message || ''));
+  const recipients = String(phone || '')
+    .split(/[;,]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const cleanPhone = recipients[0] || '';
+  const body = String(message || '');
 
+  try {
+    const canTryExpoSms = Platform.OS === 'android' || (await SMS.isAvailableAsync());
+    if (canTryExpoSms) {
+      await SMS.sendSMSAsync(recipients, body);
+      return true;
+    }
+  } catch {}
+
+  const encodedBody = encodeURIComponent(body);
   const urls = [];
   if (Platform.OS === 'android') {
     if (cleanPhone) {
