@@ -3732,3 +3732,306 @@ test('VERSION 20 P1 + RATING: Controlled legacy admin migration, Admin disable r
     await User.deleteOne({ _id: legacyUser._id });
   }
 });
+
+test('VERSION 21 P0: Pre-compile Mongoose hooks immediately evict revoked Socket.IO rooms without notifyAdmins or manual reconcile', async () => {
+  const Admin = require('../admin/admin.model');
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 221;
+
+  // Verify hooks are attached cleanly on compiled model schemas (registered before mongoose.model())
+  for (const Model of [Admin, User, Booking, Ride]) {
+    assert.equal(Model.schema._hogoSocketReconcileHooked, true, `${Model.modelName} schema must have pre-compile socket reconcile hooks`);
+  }
+
+  const createdUsers = [];
+  const createdAdmins = [];
+  const openedSockets = [];
+  let revRide = null;
+  let compRide = null;
+  let revBooking = null;
+  let compBooking = null;
+
+  const mkSocketUser = async (suffix, role, phone, adminConfig = null) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const u = await User.create({
+      name: `V21 ${suffix}`,
+      email: `v21.${suffix}.${ts}@hogo.company`,
+      phone,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role,
+      college: 'RNS Institute of Technology',
+      kycStatus: 'approved',
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+    });
+    createdUsers.push(u._id);
+    let rec = null;
+    if (adminConfig) {
+      rec = await Admin.create({
+        userId: u._id,
+        email: u.email,
+        role: adminConfig.role,
+        permissions: adminConfig.permissions,
+        disabled: false,
+      });
+      createdAdmins.push(rec._id);
+    }
+    const token = jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user: u, rec, token };
+  };
+
+  const connectAndJoin = async (token, rooms = []) => {
+    const sock = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    openedSockets.push(sock);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Socket auth timeout')), 3000);
+      sock.on('connect', () => sock.emit('authenticate', { token }));
+      sock.on('authenticated', (p) => { clearTimeout(t); resolve(p); });
+      sock.on('auth_error', (e) => { clearTimeout(t); reject(new Error(e?.message || 'auth_error')); });
+    });
+    for (const r of rooms) {
+      sock.emit('join-room', r);
+    }
+    await new Promise((r) => setTimeout(r, 60));
+    return sock;
+  };
+
+  try {
+    const [repAdm, sosAdm, kycAdm, supAdm, delAdm, disAdm, provU, seekU1, seekU2, suspU] = await Promise.all([
+      mkSocketUser('rep', 'admin', '9510000001', { role: 'admin', permissions: ['reports'] }),
+      mkSocketUser('sos', 'admin', '9510000002', { role: 'admin', permissions: ['sos_sensitive'] }),
+      mkSocketUser('kyc', 'admin', '9510000003', { role: 'admin', permissions: ['verifications'] }),
+      mkSocketUser('sup', 'admin', '9510000004', { role: 'superadmin', permissions: [] }),
+      mkSocketUser('del', 'admin', '9510000005', { role: 'admin', permissions: ['reports'] }),
+      mkSocketUser('dis', 'admin', '9510000006', { role: 'admin', permissions: ['reports'] }),
+      mkSocketUser('prov', 'provider', '9510000007', null),
+      mkSocketUser('seek1', 'seeker', '9510000008', null),
+      mkSocketUser('seek2', 'seeker', '9510000009', null),
+      mkSocketUser('susp', 'seeker', '9510000010', null),
+    ]);
+
+    revRide = await Ride.create({
+      providerId: provU.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Campus Gate' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Majestic' },
+      date: new Date(),
+      time: '10:00',
+      seatsAvailable: 2,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+    });
+    revBooking = await Booking.create({
+      rideId: revRide._id,
+      seekerId: seekU1.user._id,
+      providerId: provU.user._id,
+      seats: 1,
+      status: 'accepted',
+    });
+
+    compRide = await Ride.create({
+      providerId: provU.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.53, 12.91], address: 'Campus Block' },
+      drop: { type: 'Point', coordinates: [77.57, 12.96], address: 'Silk Board' },
+      date: new Date(),
+      time: '11:00',
+      seatsAvailable: 2,
+      totalSeats: 2,
+      costPerSeat: 35,
+      status: 'in-progress',
+    });
+    compBooking = await Booking.create({
+      rideId: compRide._id,
+      seekerId: seekU2.user._id,
+      providerId: provU.user._id,
+      seats: 1,
+      status: 'accepted',
+    });
+
+    const [repS, sosS, kycS, supS, delS, disS, provS, seek1S, seek2S, suspS] = await Promise.all([
+      connectAndJoin(repAdm.token, ['admin-reports']),
+      connectAndJoin(sosAdm.token, ['admin-sos-sensitive']),
+      connectAndJoin(kycAdm.token, ['admin-verifications']),
+      connectAndJoin(supAdm.token, ['admin', 'admins', 'admin-reports', 'admin-sos-sensitive']),
+      connectAndJoin(delAdm.token, ['admin-reports']),
+      connectAndJoin(disAdm.token, ['admin-reports']),
+      connectAndJoin(provU.token, [`provider-${provU.user._id}`, `ride-${revRide._id}`]),
+      connectAndJoin(seekU1.token, [`ride-${revRide._id}`]),
+      connectAndJoin(seekU2.token, [`ride-${compRide._id}`]),
+      connectAndJoin(suspU.token, [`user-${suspU.user._id}`]),
+    ]);
+
+    const got = {
+      rep: 0, sos: 0, kyc: 0, supAdm: 0, supSos: 0, supRep: 0,
+      del: 0, dis: 0, prov: 0, seek1: 0, seek2: 0, susp: 0, suspTerm: false,
+    };
+    repS.on('newIncidentReport', () => { got.rep += 1; });
+    sosS.on('adminSOSAlert', () => { got.sos += 1; });
+    kycS.on('newKYCSubmission', () => { got.kyc += 1; });
+    supS.on('admin-test-broadcast', () => { got.supAdm += 1; });
+    supS.on('adminSOSAlert', () => { got.supSos += 1; });
+    supS.on('newIncidentReport', () => { got.supRep += 1; });
+    delS.on('newIncidentReport', () => { got.del += 1; });
+    disS.on('newIncidentReport', () => { got.dis += 1; });
+    provS.on('new-booking', () => { got.prov += 1; });
+    seek1S.on('locationUpdate', () => { got.seek1 += 1; });
+    seek2S.on('locationUpdate', () => { got.seek2 += 1; });
+    suspS.on('new-notification', () => { got.susp += 1; });
+    suspS.on('session_terminated', () => { got.suspTerm = true; });
+
+    // Direct MongoDB mutations ONLY — deliberately NEVER calling notifyAdmins() or reconcileSocketAuthorizations()
+    await Admin.findByIdAndUpdate(repAdm.rec._id, { permissions: [] });
+    await Admin.updateOne({ _id: sosAdm.rec._id }, { $set: { permissions: [] } });
+    await Admin.findByIdAndUpdate(kycAdm.rec._id, { permissions: [] });
+    await Admin.findByIdAndUpdate(supAdm.rec._id, { role: 'admin', permissions: ['reports'] });
+    await Admin.findByIdAndDelete(delAdm.rec._id);
+    await Admin.findByIdAndUpdate(disAdm.rec._id, { disabled: true });
+    await User.findByIdAndUpdate(provU.user._id, { role: 'seeker' });
+    await Booking.findByIdAndUpdate(revBooking._id, { status: 'cancelled' });
+    await Ride.findByIdAndUpdate(compRide._id, { status: 'completed', completedAt: new Date() });
+    await User.findByIdAndUpdate(suspU.user._id, { suspended: true });
+
+    // Broadcast directly via global.io.to() without touching notifyAdmins() or manual reconcile
+    global.io.to('admin').emit('admin-test-broadcast', { direct: true });
+    global.io.to('admins').emit('admin-test-broadcast', { direct: true });
+    global.io.to('admin-reports').emit('newIncidentReport', { direct: true });
+    global.io.to('admin-sos-sensitive').emit('adminSOSAlert', { direct: true });
+    global.io.to('admin-verifications').emit('newKYCSubmission', { direct: true });
+    global.io.to(`provider-${provU.user._id}`).emit('new-booking', { direct: true });
+    global.io.to(`ride-${revRide._id}`).emit('locationUpdate', { lat: 12.9, lng: 77.52 });
+    global.io.to(`ride-${compRide._id}`).emit('locationUpdate', { lat: 12.91, lng: 77.53 });
+    global.io.to(`user-${suspU.user._id}`).emit('new-notification', { title: 'Blocked' });
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    assert.equal(got.rep, 0, 'Reports admin lost permission via direct DB mutation and must receive 0 events');
+    assert.equal(got.sos, 0, 'SOS admin lost permission via updateOne and must receive 0 events');
+    assert.equal(got.kyc, 0, 'KYC admin lost permission via direct DB mutation and must receive 0 events');
+    assert.equal(got.supAdm, 0, 'Demoted superadmin must be evicted from admin & admins rooms immediately');
+    assert.equal(got.supSos, 0, 'Demoted superadmin must be evicted from admin-sos-sensitive immediately');
+    assert.equal(got.supRep, 1, 'Demoted superadmin must retain explicit admin-reports subscription');
+    assert.equal(got.del, 0, 'Deleted admin must receive 0 events immediately');
+    assert.equal(got.dis, 0, 'Disabled admin must receive 0 events immediately');
+    assert.equal(got.prov, 0, 'Demoted provider must be evicted from provider-{id} room immediately');
+    assert.equal(got.seek1, 0, 'Seeker whose booking was cancelled in DB must be evicted from ride-{id} immediately');
+    assert.equal(got.seek2, 0, 'Seeker whose ride was completed in DB must be evicted from ride-{id} immediately');
+    assert.equal(got.suspTerm, true, 'Suspended user must receive session_terminated via User post-hook');
+    assert.equal(got.susp, 0, 'Suspended user must receive 0 notifications after DB suspension');
+  } finally {
+    for (const s of openedSockets) {
+      try { s.disconnect(); } catch {}
+    }
+    if (revBooking) await Booking.deleteOne({ _id: revBooking._id });
+    if (compBooking) await Booking.deleteOne({ _id: compBooking._id });
+    if (revRide) await Ride.deleteOne({ _id: revRide._id });
+    if (compRide) await Ride.deleteOne({ _id: compRide._id });
+    if (createdUsers.length) await Notification.deleteMany({ userId: { $in: createdUsers } });
+    if (createdAdmins.length) await Admin.deleteMany({ _id: { $in: createdAdmins } });
+    if (createdUsers.length) await User.deleteMany({ _id: { $in: createdUsers } });
+  }
+});
+
+test('3-HOUR AUTO-CANCEL: Active posted & in-progress rides older than 3h auto-cancel with their bookings while future/fresh rides stay active', async () => {
+  const Booking = require('../bookings/bookings.model');
+  const { autoCancelStaleRides } = require('../rides/rides.controller');
+  const now = Date.now();
+  const fourHoursAgo = new Date(now - 4 * 60 * 60 * 1000);
+  const tenMinsAgo = new Date(now - 10 * 60 * 1000);
+  const tomorrow = new Date(now + 24 * 60 * 60 * 1000);
+
+  let staleActive = null;
+  let staleInProgress = null;
+  let freshActive = null;
+  let futureActive = null;
+  let b1 = null;
+  let b2 = null;
+
+  try {
+    staleActive = await Ride.create({
+      providerId: normalUser1._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate A' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Metro' },
+      date: fourHoursAgo,
+      time: '06:00',
+      seatsAvailable: 2,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+      createdAt: fourHoursAgo,
+    });
+    staleInProgress = await Ride.create({
+      providerId: normalUser1._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate B' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Metro' },
+      date: fourHoursAgo,
+      time: '06:30',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'in-progress',
+      startedAt: fourHoursAgo,
+      createdAt: fourHoursAgo,
+    });
+    freshActive = await Ride.create({
+      providerId: normalUser1._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate C' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Metro' },
+      date: tenMinsAgo,
+      time: '10:50',
+      seatsAvailable: 2,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+      createdAt: tenMinsAgo,
+    });
+    futureActive = await Ride.create({
+      providerId: normalUser1._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate D' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Metro' },
+      date: tomorrow,
+      time: '09:00',
+      seatsAvailable: 2,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+      createdAt: fourHoursAgo,
+    });
+
+    b1 = await Booking.create({ rideId: staleActive._id, seekerId: normalUser2._id, providerId: normalUser1._id, seats: 1, status: 'pending' });
+    b2 = await Booking.create({ rideId: staleInProgress._id, seekerId: normalUser2._id, providerId: normalUser1._id, seats: 1, status: 'accepted' });
+
+    const cancelled = await autoCancelStaleRides();
+    assert.ok(cancelled >= 2);
+
+    const [rStale1, rStale2, rFresh, rFuture, b1After, b2After] = await Promise.all([
+      Ride.findById(staleActive._id),
+      Ride.findById(staleInProgress._id),
+      Ride.findById(freshActive._id),
+      Ride.findById(futureActive._id),
+      Booking.findById(b1._id),
+      Booking.findById(b2._id),
+    ]);
+
+    assert.equal(rStale1.status, 'cancelled');
+    assert.equal(rStale2.status, 'cancelled');
+    assert.equal(rFresh.status, 'active');
+    assert.equal(rFuture.status, 'active');
+    assert.equal(b1After.status, 'cancelled');
+    assert.equal(b2After.status, 'cancelled');
+  } finally {
+    await Booking.deleteMany({ _id: { $in: [b1?._id, b2?._id].filter(Boolean) } });
+    await Ride.deleteMany({ _id: { $in: [staleActive?._id, staleInProgress?._id, freshActive?._id, futureActive?._id].filter(Boolean) } });
+  }
+});

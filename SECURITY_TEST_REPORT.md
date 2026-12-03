@@ -4,11 +4,11 @@
 **Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/registrationOtp.test.js && node tests/sosSystem.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 165 (82 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
-**Passed:** 165  
+**Total Tests:** 167 (84 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
+**Passed:** 167  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 10,563.76 ms (`security.test.js` 4158.55ms + `registrationOtp.test.js` 1408.39ms + `sosSystem.test.js` 2234.12ms + `chatbot.test.js` 2741.40ms + `olaMaps.test.js` 21.30ms)  
+**Total Execution Duration:** 11,470.56 ms (`security.test.js` 5772.96ms + `registrationOtp.test.js` 999.84ms + `sosSystem.test.js` 2011.06ms + `chatbot.test.js` 2671.82ms + `olaMaps.test.js` 14.89ms)  
 
 ---
 
@@ -124,7 +124,9 @@
 | `ADMIN AUTHORIZATION` (`security.test.js`) | Verified scoped `requirePermission` boundaries (`ADMIN_PERMISSION_DENIED`) and `isSuperAdmin` enforcement (`SUPERADMIN_REQUIRED`) | PASS |
 | `SOCKET.IO V18 (1–12)` (`security.test.js`) | Real `socket.io-client` verification across all 12 cases: regular user blocked from admin/provider/unrelated ride rooms; scoped reports vs `sos_sensitive` room & broadcast isolation; superadmin authorized access; inconsistent `Admin` record on non-admin user blocked; missing/stale `sessionSeed` rejection; live logout & password reset socket termination | PASS |
 | `VERSION 20 P0+P1 (Real-Time Room Revocation, Migration & Pending Ratings)` (`security.test.js`) | Connected-socket live eviction across `admin-reports`, `admin-sos-sensitive`, `admin-verifications`, demoted `superadmin`, deleted/disabled `Admin` record, demoted `provider-*`, cancelled-booking `ride-*`, & account suspension; controlled `migrateLegacyAdmins` dry-run & non-superadmin apply; `GET /api/ratings/pending` persistence until submitted | PASS |
-| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`21.30 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
+| `VERSION 21 P0 (Pre-Compile Mongoose Hooks Isolated Revocation)` (`security.test.js`) | Verified `_hogoSocketReconcileHooked` pre-compile hooks on `Admin`, `User`, `Booking`, & `Ride` schemas immediately evict revoked rooms on direct DB mutations (`findByIdAndUpdate`, `updateOne`, `findByIdAndDelete`, ride completion, booking cancellation, user suspension) WITHOUT calling `notifyAdmins()` or `reconcileSocketAuthorizations()` before direct `global.io.to()` emits | PASS |
+| `3-HOUR AUTO-CANCEL` (`security.test.js`) | Verified `autoCancelStaleRides()` automatically cancels both `active` posted & `in-progress` rides older than 3 hours along with their `pending`/`accepted` bookings while keeping fresh & future-scheduled rides active | PASS |
+| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`14.89 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
 
 ---
 

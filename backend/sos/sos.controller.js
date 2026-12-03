@@ -672,6 +672,10 @@ exports.resolveSOS = async (req, res) => {
       notes: resolutionNotes || `Marked as ${sos.status}`
     });
     await sos.save();
+
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
     
     // Notify ride participants
     const io = req.app.get('io');
@@ -729,6 +733,10 @@ exports.cancelSOS = async (req, res) => {
       notes: cancellationReason || 'Cancelled by user'
     });
     await sos.save();
+
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
 
     const io = req.app.get('io');
     if (io && sos.rideId) {

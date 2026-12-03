@@ -592,7 +592,7 @@ export default function SearchRidesScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]} edges={['top']}>
       <TopHeader title="Find a Ride" subtitle="Find verified campus rides & buddies" showBack={true} />
 
       <KeyboardAvoidingView
@@ -601,7 +601,7 @@ export default function SearchRidesScreen({ navigation }) {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       >
         {/* Pinned Location Inputs: Always visible when scrolling or typing */}
-        <View style={[styles.pinnedSearchHeader, { backgroundColor: isDark ? colors.bg : '#F4F7FA', borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
+        <View style={[styles.pinnedSearchHeader, { backgroundColor: isDark ? colors.bg : '#F7F8FA', borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
           <Text style={[styles.sectionTitle, { marginTop: spacing.xs, color: isDark ? colors.text3 : '#64748b' }]}>FIND A RIDE</Text>
 
           {/* Pickup */}
@@ -651,7 +651,7 @@ export default function SearchRidesScreen({ navigation }) {
             <View style={{
               marginTop: 6,
               marginBottom: 4,
-              backgroundColor: isDark ? 'rgba(0, 168, 150, 0.12)' : '#E0F7F4',
+              backgroundColor: isDark ? 'rgba(255, 138, 50, 0.12)' : '#E0F7F4',
               paddingVertical: 6,
               paddingHorizontal: 10,
               borderRadius: radius.sm,
@@ -702,18 +702,18 @@ export default function SearchRidesScreen({ navigation }) {
         {Boolean(user?.college) && (
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 12 }}>
             <TouchableOpacity
-              style={[styles.campusChip, { backgroundColor: isDark ? '#1B3047' : '#ffffff', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}
+              style={[styles.campusChip, { backgroundColor: isDark ? '#2B3644' : '#ffffff', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}
               onPress={() => fillCollegeLocation('pickup')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
+              <Text style={[styles.campusChipText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.campusChip, { backgroundColor: isDark ? '#1B3047' : '#ffffff', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}
+              style={[styles.campusChip, { backgroundColor: isDark ? '#2B3644' : '#ffffff', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}
               onPress={() => fillCollegeLocation('drop')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
+              <Text style={[styles.campusChipText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -730,7 +730,7 @@ export default function SearchRidesScreen({ navigation }) {
                 🕒 RECENT SEARCHES ({searchHistory.length})
               </Text>
               <View style={{
-                backgroundColor: isDark ? 'rgba(0, 168, 150,0.15)' : '#E0F7F4',
+                backgroundColor: isDark ? 'rgba(255, 138, 50,0.15)' : '#E0F7F4',
                 paddingHorizontal: 8,
                 paddingVertical: 2,
                 borderRadius: radius.full,
@@ -753,7 +753,7 @@ export default function SearchRidesScreen({ navigation }) {
                     <View
                       key={i}
                       style={{
-                        backgroundColor: isDark ? '#1B3047' : '#ffffff',
+                        backgroundColor: isDark ? '#2B3644' : '#ffffff',
                         borderColor: isDark ? '#26344d' : '#cbd5e1',
                         borderWidth: 1,
                         borderRadius: radius.md,
@@ -770,13 +770,13 @@ export default function SearchRidesScreen({ navigation }) {
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
                           <Text style={{ color: colors.green, fontSize: 13, fontWeight: '900', marginTop: 1 }}>📍</Text>
-                          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
+                          <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
                             {pName}
                           </Text>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 4 }}>
                           <Text style={{ color: '#ff6b6b', fontSize: 13, fontWeight: '900', marginTop: 1 }}>🏁</Text>
-                          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
+                          <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
                             {dName}
                           </Text>
                         </View>
@@ -836,13 +836,13 @@ export default function SearchRidesScreen({ navigation }) {
         />
 
         {schedMode === 'later' && (
-          <View style={[styles.scheduleBox, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: isDark ? '#223A54' : '#e2e8f0' }]}>
+          <View style={[styles.scheduleBox, { backgroundColor: isDark ? '#242D38' : '#FFFFFF', borderColor: isDark ? '#394552' : '#e2e8f0' }]}>
             <Text style={[styles.scheduleTitle, { color: isDark ? colors.text2 : '#475569' }]}>🗓 SELECT DATE & TIME</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
               <TouchableOpacity
                 style={[
                   styles.dateChip,
-                  { backgroundColor: isDark ? '#1B3047' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' },
+                  { backgroundColor: isDark ? '#2B3644' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' },
                   (!date || date === getFormattedDMY(new Date())) && styles.dateChipActive
                 ]}
                 onPress={() => setDate(getFormattedDMY(new Date()))}
@@ -856,7 +856,7 @@ export default function SearchRidesScreen({ navigation }) {
               <TouchableOpacity
                 style={[
                   styles.dateChip,
-                  { backgroundColor: isDark ? '#1B3047' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' },
+                  { backgroundColor: isDark ? '#2B3644' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' },
                   date === getFormattedDMY(new Date(Date.now() + 86400000)) && styles.dateChipActive
                 ]}
                 onPress={() => setDate(getFormattedDMY(new Date(Date.now() + 86400000)))}
@@ -885,14 +885,14 @@ export default function SearchRidesScreen({ navigation }) {
                   style={[
                     styles.timeSelectBtn,
                     {
-                      backgroundColor: isDark ? '#1B3047' : '#ffffff',
+                      backgroundColor: isDark ? '#2B3644' : '#ffffff',
                       borderColor: isDark ? '#26344d' : '#cbd5e1',
                     }
                   ]}
                   onPress={() => setShowTimePicker(true)}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.timeSelectBtnText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{formatDisplayTime(time)}</Text>
+                  <Text style={[styles.timeSelectBtnText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{formatDisplayTime(time)}</Text>
                   <Text style={{ fontSize: 14 }}>🕒 ▼</Text>
                 </TouchableOpacity>
               </View>
@@ -922,11 +922,11 @@ export default function SearchRidesScreen({ navigation }) {
                         styles.vehicleVerticalCard,
                         {
                           backgroundColor: isSelected
-                            ? (isDark ? 'rgba(0, 168, 150, 0.12)' : '#fffbeb')
-                            : (isDark ? '#1B3047' : '#ffffff'),
+                            ? (isDark ? 'rgba(255, 138, 50, 0.14)' : '#FFF7ED')
+                            : (isDark ? '#242D38' : '#FFFFFF'),
                           borderColor: isSelected
-                            ? colors.accent
-                            : (isDark ? 'rgba(255,255,255,0.08)' : '#cbd5e1'),
+                            ? '#FF8A32'
+                            : (isDark ? '#394552' : '#E5E7EB'),
                           borderWidth: isSelected ? 2 : 1,
                         }
                       ]}
@@ -938,17 +938,17 @@ export default function SearchRidesScreen({ navigation }) {
                             <Text style={{
                               fontSize: 15,
                               fontWeight: '800',
-                              color: isSelected ? colors.accent : (isDark ? '#F8FAFC' : '#102A43'),
+                              color: isSelected ? '#FF8A32' : (isDark ? '#F5F5F5' : '#202B38'),
                             }}>
                               {v.label}
                             </Text>
                             {isSelected && (
-                              <View style={{ backgroundColor: colors.accent, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1.5 }}>
-                                <Text style={{ color: '#000', fontSize: 9.5, fontWeight: '900' }}>SELECTED</Text>
+                              <View style={{ backgroundColor: '#FF8A32', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1.5 }}>
+                                <Text style={{ color: '#FFFFFF', fontSize: 9.5, fontWeight: '900' }}>SELECTED</Text>
                               </View>
                             )}
                           </View>
-                          <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 11, marginTop: 1 }}>
+                          <Text style={{ color: isDark ? '#AAB4C0' : '#64748B', fontSize: 11, marginTop: 1 }}>
                             {v.desc || ''}
                           </Text>
                         </View>
@@ -959,11 +959,11 @@ export default function SearchRidesScreen({ navigation }) {
                           <Text style={{
                             fontSize: 18,
                             fontWeight: '900',
-                            color: isSelected ? colors.accent : (isDark ? '#27C7B5' : '#059669'),
+                            color: isDark ? '#F5F5F5' : '#202B38',
                           }}>
                             ₹{vPrice}
                           </Text>
-                          <Text style={{ fontSize: 10, color: isDark ? colors.text3 : '#94a3b8' }}>
+                          <Text style={{ fontSize: 10, color: isDark ? '#AAB4C0' : '#64748B' }}>
                             ~{sDist} km
                           </Text>
                         </View>
@@ -1010,12 +1010,12 @@ export default function SearchRidesScreen({ navigation }) {
             <View style={[
               styles.noRidesCard,
               {
-                backgroundColor: isDark ? '#1B3047' : '#ffffff',
+                backgroundColor: isDark ? '#2B3644' : '#ffffff',
                 borderColor: isDark ? '#26344d' : '#cbd5e1',
               }
             ]}>
               <Text style={{ fontSize: 40, textAlign: 'center', marginBottom: 12 }}>🚗</Text>
-              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 16, fontWeight: '700', textAlign: 'center', marginBottom: 6 }}>No rides along your route</Text>
+              <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 16, fontWeight: '700', textAlign: 'center', marginBottom: 6 }}>No rides along your route</Text>
               <Text style={{ color: isDark ? '#8b96b0' : '#475569', fontSize: 13, textAlign: 'center', marginBottom: 14 }}>
                 No providers are currently offering rides within 5km of your route. You can post a ride request in the campus Community or check back shortly.
               </Text>
@@ -1024,7 +1024,7 @@ export default function SearchRidesScreen({ navigation }) {
             </View>
           ) : (
             <View>
-              <Text style={[styles.resultsHeader, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
+              <Text style={[styles.resultsHeader, { color: isDark ? '#F5F5F5' : '#202B38' }]}>
                 {rides.length} match{rides.length !== 1 ? 'es' : ''} found (within 5km of your route)
               </Text>
               {rides.map(ride => {
@@ -1237,7 +1237,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)', borderRadius: radius.md,
     paddingHorizontal: 12, paddingVertical: 8,
   },
-  vehicleChipActive:     { backgroundColor: 'rgba(0, 168, 150,0.2)', borderColor: colors.accent },
+  vehicleChipActive:     { backgroundColor: 'rgba(255, 138, 50,0.2)', borderColor: colors.accent },
   vehicleChipText:       { color: colors.text2, fontSize: 13, fontWeight: '600' },
   vehicleChipTextActive: { color: colors.accent },
   vehicleVerticalCard: {

@@ -217,7 +217,7 @@ export default function KYCScreen({ navigation }) {
     const docs_   = kycStatus?.documents || {};
 
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]} edges={['top']}>
         <TopHeader title="KYC Verification" subtitle="Student & Vehicle Verification" showBack={true} />
         <ScrollView contentContainerStyle={styles.scroll}>
 
@@ -357,7 +357,7 @@ function DocRow({ label, icon, onUpload, uri, submitted, required, onView }) {
       )}
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '700' }}>
+          <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 14, fontWeight: '700' }}>
             {label}{required && !submitted ? ' *' : ''}
           </Text>
           {isAdded && (
@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface2, borderRadius: radius.lg,
     borderWidth: 1, borderColor: colors.border, padding: 12, marginBottom: 10,
   },
-  docRowDone: { borderColor: colors.green + '55', backgroundColor: 'rgba(0, 168, 150,0.06)' },
+  docRowDone: { borderColor: colors.green + '55', backgroundColor: 'rgba(255, 138, 50,0.06)' },
   docThumbnail: {
     width: 48,
     height: 48,

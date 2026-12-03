@@ -8,6 +8,9 @@ const Notification = require('../notifications/notifications.model');
 // ================= REQUEST BOOKING (Seeker) =================
 exports.requestBooking = async (req, res) => {
   try {
+    const { autoCancelStaleRides } = require('../rides/rides.controller');
+    await autoCancelStaleRides();
+
     //const { rideId } = req.body;
     const { rideId, seats } = req.body;
     const seekerId = req.user.userId;
@@ -487,6 +490,8 @@ exports.respondBooking = async (req, res) => {
 // ================= GET MY BOOKINGS (Seeker) =================
 exports.getMyBookings = async (req, res) => {
   try {
+    const { autoCancelStaleRides } = require('../rides/rides.controller');
+    await autoCancelStaleRides();
     const bookings = await Booking.find({ seekerId: req.user.userId })
       .populate({
         path: 'rideId',
@@ -530,6 +535,8 @@ exports.getMyBookings = async (req, res) => {
 // ================= GET RIDE REQUESTS (Provider) =================
 exports.getRideRequests = async (req, res) => {
   try {
+    const { autoCancelStaleRides } = require('../rides/rides.controller');
+    await autoCancelStaleRides();
     const providerId = req.user.userId;
 
     // Get all rides by this provider

@@ -15,9 +15,9 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
   const isGhost    = variant === 'ghost';
   const isDanger   = variant === 'danger';
 
-  const primaryBg = tc?.accent || (isDark ? '#27C7B5' : '#007F73');
-  const primaryFg = isDark ? '#0B1623' : '#FFFFFF';
-  const dangerBg  = tc?.red || (isDark ? '#FF7070' : '#C93636');
+  const primaryBg = tc?.accent || '#FF8A32';
+  const primaryFg = '#FFFFFF';
+  const dangerBg  = tc?.red || (isDark ? '#FF7070' : '#DC4545');
 
   return (
     <TouchableOpacity
@@ -27,7 +27,7 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
       style={[
         styles.btn,
         isPrimary && { backgroundColor: primaryBg },
-        isOutline && [styles.btnOutline, { borderColor: isDark ? (tc?.border2 || '#314F70') : '#A8BACD' }],
+        isOutline && [styles.btnOutline, { borderColor: isDark ? (tc?.border2 || '#485666') : '#CBD2DB' }],
         isGhost   && styles.btnGhost,
         isDanger  && { backgroundColor: dangerBg },
         (disabled || loading) && styles.btnDisabled,
@@ -43,9 +43,9 @@ export function Btn({ label, onPress, variant = 'primary', loading = false, disa
             style={[
               styles.btnText,
               isPrimary && [styles.btnPrimaryText, { color: primaryFg }],
-              isOutline && [styles.btnOutlineText, { color: isDark ? '#F8FAFC' : '#102A43' }],
-              isGhost   && [styles.btnGhostText, { color: isDark ? '#CBD5E1' : '#486581' }],
-              isDanger  && [styles.btnDangerText, { color: isDark ? '#0B1623' : '#FFFFFF' }],
+              isOutline && [styles.btnOutlineText, { color: isDark ? '#F5F5F5' : '#202B38' }],
+              isGhost   && [styles.btnGhostText, { color: isDark ? '#AAB4C0' : '#64748B' }],
+              isDanger  && [styles.btnDangerText, { color: '#FFFFFF' }],
               textStyle,
             ]}
             numberOfLines={1}
@@ -66,31 +66,31 @@ export function Input({ label, error, icon, rightIcon, isPassword, style, contai
   const themeCtx = useTheme();
   const isDark = forceDark || (themeCtx?.isDark ?? true);
   const isSecure = isPassword ? !showPassword : secureTextEntry;
-  const accentCol = isDark ? '#27C7B5' : '#007F73';
-  const errCol = isDark ? '#FF7070' : '#C93636';
+  const accentCol = '#FF8A32';
+  const errCol = isDark ? '#FF7070' : '#DC4545';
 
   return (
     <View style={[{ marginBottom: spacing.md }, containerStyle]}>
-      {label && <Text style={[styles.label, { color: isDark ? '#CBD5E1' : '#486581' }]}>{label}</Text>}
+      {label && <Text style={[styles.label, { color: isDark ? '#AAB4C0' : '#64748B' }]}>{label}</Text>}
       <View style={[
         styles.inputWrap,
         {
-          backgroundColor: isDark ? '#1B3047' : '#ffffff',
-          borderColor: error ? errCol : (isDark ? '#223A54' : '#D1DCE8'),
+          backgroundColor: isDark ? '#242D38' : '#FFFFFF',
+          borderColor: error ? errCol : (isDark ? '#394552' : '#E5E7EB'),
         }
       ]}>
         {icon && <Text style={styles.inputIcon}>{icon}</Text>}
         <TextInput
           style={[
             styles.input,
-            { color: isDark ? '#F8FAFC' : '#102A43' },
+            { color: isDark ? '#F5F5F5' : '#202B38' },
             icon && { paddingLeft: 40 },
             (rightIcon || isPassword) && { paddingRight: isPassword ? 48 : 44 },
             style
           ]}
-          placeholderTextColor={isDark ? '#7D93AC' : '#627D98'}
+          placeholderTextColor={isDark ? '#AAB4C0' : '#64748B'}
           cursorColor={accentCol}
-          selectionColor={isDark ? 'rgba(39,199,181,0.3)' : 'rgba(0,127,115,0.28)'}
+          selectionColor="rgba(255,138,50,0.28)"
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -123,8 +123,8 @@ export function Input({ label, error, icon, rightIcon, isPassword, style, contai
 export function Card({ children, style, onPress }) {
   const { isDark } = useTheme();
   const cardTheme = {
-    backgroundColor: isDark ? '#142536' : '#FFFFFF',
-    borderColor: isDark ? '#223A54' : '#D1DCE8',
+    backgroundColor: isDark ? '#242D38' : '#FFFFFF',
+    borderColor: isDark ? '#394552' : '#E5E7EB',
   };
   if (onPress) {
     return (
@@ -150,15 +150,15 @@ export function Alert({ message, type = 'error' }) {
   const { isDark } = useTheme();
   if (!message) return null;
   const fg = type === 'success'
-    ? (isDark ? '#36C98F' : '#16865D')
+    ? (isDark ? '#36C98F' : '#16A36A')
     : type === 'warning'
-      ? (isDark ? '#FFC45C' : '#A96508')
-      : (isDark ? '#FF7070' : '#C93636');
+      ? (isDark ? '#FFC45C' : '#FFB020')
+      : (isDark ? '#FF7070' : '#DC4545');
   const bg = type === 'success'
-    ? (isDark ? 'rgba(54,201,143,0.14)' : 'rgba(22,134,93,0.12)')
+    ? (isDark ? 'rgba(54,201,143,0.16)' : 'rgba(22,163,106,0.12)')
     : type === 'warning'
-      ? (isDark ? 'rgba(255,196,92,0.14)' : 'rgba(169,101,8,0.12)')
-      : (isDark ? 'rgba(255,112,112,0.14)' : 'rgba(201,54,54,0.12)');
+      ? (isDark ? 'rgba(255,196,92,0.16)' : 'rgba(255,176,32,0.14)')
+      : (isDark ? 'rgba(255,112,112,0.16)' : 'rgba(220,69,69,0.12)');
   return (
     <View style={[styles.alert, { backgroundColor: bg, borderColor: fg + '55' }]}>
       <Text style={{ color: fg, fontSize: 13 }}>{message}</Text>
@@ -194,8 +194,8 @@ export function EmptyState({ icon, title, subtitle, action, actionLabel }) {
   return (
     <View style={styles.emptyState}>
       <Text style={{ fontSize: 52, marginBottom: 12 }}>{icon}</Text>
-      <Text style={[styles.emptyTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{title}</Text>
-      {subtitle && <Text style={[styles.emptySubtitle, { color: isDark ? colors.text2 : '#475569' }]}>{subtitle}</Text>}
+      <Text style={[styles.emptyTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{title}</Text>
+      {subtitle && <Text style={[styles.emptySubtitle, { color: isDark ? '#AAB4C0' : '#64748B' }]}>{subtitle}</Text>}
       {action && actionLabel && (
         <Btn label={actionLabel} onPress={action} style={{ marginTop: 20, minWidth: 160 }} />
       )}
@@ -210,8 +210,8 @@ export function TogglePill({ options, value, onChange }) {
     <View style={[
       styles.toggleRow,
       {
-        backgroundColor: isDark ? '#1B3047' : '#f1f5f9',
-        borderColor: isDark ? '#26344d' : '#cbd5e1',
+        backgroundColor: isDark ? '#242D38' : '#F7F8FA',
+        borderColor: isDark ? '#394552' : '#E5E7EB',
         borderWidth: 1,
       }
     ]}>
@@ -224,17 +224,17 @@ export function TogglePill({ options, value, onChange }) {
             style={[
               styles.togglePill,
               {
-                backgroundColor: isSel ? (isDark ? '#27C7B5' : '#007F73') : (isDark ? 'transparent' : '#ffffff'),
+                backgroundColor: isSel ? '#FF8A32' : (isDark ? 'transparent' : '#FFFFFF'),
                 borderWidth: isSel ? 0 : (isDark ? 0 : 1),
-                borderColor: isDark ? 'transparent' : '#D1DCE8',
+                borderColor: isDark ? 'transparent' : '#E5E7EB',
               }
             ]}
           >
             {opt.icon && <Text style={{ fontSize: 13, marginRight: 4 }}>{opt.icon}</Text>}
             <Text style={[
               styles.togglePillText,
-              { color: isDark ? '#CBD5E1' : '#486581' },
-              isSel && { color: isDark ? '#0B1623' : '#FFFFFF', fontWeight: '800' }
+              { color: isDark ? '#AAB4C0' : '#64748B' },
+              isSel && { color: '#FFFFFF', fontWeight: '800' }
             ]}>
               {opt.label}
             </Text>
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnPrimary:     { backgroundColor: '#007F73' },
+  btnPrimary:     { backgroundColor: '#FF8A32' },
   btnOutline:     { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: colors.border2 },
   btnGhost:       { backgroundColor: 'transparent' },
   btnDanger:      { backgroundColor: colors.red },

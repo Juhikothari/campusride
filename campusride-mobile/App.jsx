@@ -296,11 +296,11 @@ const customDarkTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    background: '#0B1623',
-    card: '#142536',
-    text: '#F8FAFC',
-    border: '#223A54',
-    primary: '#27C7B5',
+    background: '#171D25',
+    card: '#242D38',
+    text: '#F5F5F5',
+    border: '#394552',
+    primary: '#FF8A32',
   },
 };
 
@@ -308,11 +308,11 @@ const customLightTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    background: '#F4F7FA',
+    background: '#F7F8FA',
     card: '#FFFFFF',
-    text: '#102A43',
-    border: '#D1DCE8',
-    primary: '#007F73',
+    text: '#202B38',
+    border: '#E5E7EB',
+    primary: '#FF8A32',
   },
 };
 

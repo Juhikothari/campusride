@@ -301,7 +301,7 @@ export function AdminKYCScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#0B1623',
+    backgroundColor: '#171D25',
   },
   container: {
     flex: 1,
@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   headerBadge: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -338,8 +338,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   filterTabActive: {
-    backgroundColor: 'rgba(0, 168, 150,0.15)',
-    borderColor: '#007F73',
+    backgroundColor: 'rgba(255, 138, 50,0.15)',
+    borderColor: '#FF8A32',
   },
   filterText: {
     color: '#8b949e',
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   filterTextActive: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontWeight: '800',
   },
   listContent: {
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     borderWidth: 1.5,
-    borderColor: '#007F73',
+    borderColor: '#FF8A32',
   },
   selfiePlaceholder: {
     backgroundColor: '#161b22',
@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   approveBtn: {
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
@@ -457,13 +457,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   btnText: {
-    color: '#0B1623',
+    color: '#171D25',
     fontSize: 12,
     fontWeight: '800',
   },
   modalSafe: {
     flex: 1,
-    backgroundColor: '#0B1623',
+    backgroundColor: '#171D25',
   },
   modal: {
     flex: 1,
@@ -505,7 +505,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   docLabel: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -589,7 +589,7 @@ const styles = StyleSheet.create({
   },
   modalApproveBtn: {
     flex: 1,
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: 'center',

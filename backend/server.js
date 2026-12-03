@@ -363,32 +363,9 @@ async function reconcileSocketAuthorizations({ userIds } = {}) {
 global.reconcileSocketAuthorizations = reconcileSocketAuthorizations;
 global.reconcileAdminSocketRooms = reconcileSocketAuthorizations;
 
-// Install automatic post-mutation Mongoose hooks on auth-critical models so direct DB permission
-// changes, admin deletions/disables, role changes, suspensions, or booking cancellations evict
-// stale Socket.IO room subscriptions before subsequent broadcasts can reach revoked sockets.
-(function installSocketReconcileHooks() {
-  try {
-    const Admin = require('./admin/admin.model');
-    const User = require('./users/users.model');
-    const Booking = require('./bookings/bookings.model');
-    const Ride = require('./rides/rides.model');
-
-    for (const Model of [Admin, User, Booking, Ride]) {
-      const schema = Model?.schema;
-      if (!schema || schema._hogoSocketReconcileHooked) continue;
-      schema._hogoSocketReconcileHooked = true;
-      for (const hookName of ['save', 'findOneAndUpdate', 'updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany']) {
-        schema.post(hookName, async () => {
-          await reconcileSocketAuthorizations();
-        });
-      }
-    }
-  } catch (err) {
-    console.warn('Socket reconcile hook setup warning:', err?.message);
-  }
-})();
-
-// Background safety sweep for any external out-of-band DB mutations
+// Authorization-critical Mongoose post-hooks are registered pre-compilation inside each
+// respective model file (users.model.js, admin.model.js, bookings.model.js, rides.model.js)
+// via utils/socketReconcileHook.js. Keep a periodic safety sweep for external out-of-band DB mutations.
 setInterval(() => {
   reconcileSocketAuthorizations().catch(() => {});
 }, 15000).unref();
@@ -956,12 +933,12 @@ if (require.main === module) {
           console.warn('⚠️  Email configuration notice:', mailCfgErr.message);
         }
 
-        // Periodic 3-hour stale ride auto-cancel job (every 10 minutes)
+        // Periodic 3-hour stale ride auto-cancel job (every 5 minutes)
         try {
           const { autoCancelStaleRides } = require('./rides/rides.controller');
           autoCancelStaleRides();
-          setInterval(autoCancelStaleRides, 10 * 60 * 1000);
-          console.log('⏰ 3-Hour Ride Auto-Cancel Background Job started (10m interval)');
+          setInterval(autoCancelStaleRides, 5 * 60 * 1000).unref();
+          console.log('⏰ 3-Hour Ride Auto-Cancel Background Job started (5m interval)');
         } catch (jobErr) {
           console.error('Failed to start auto-cancel job:', jobErr.message);
         }

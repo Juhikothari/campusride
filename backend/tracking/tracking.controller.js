@@ -139,6 +139,10 @@ const endRide = async (req, res) => {
     tracking.status = "completed";
     await tracking.save();
 
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
+
     const io = req.app.get("io");
     io.to(`ride-${rideId}`).emit("rideEnded", {
       rideId: tracking.rideId

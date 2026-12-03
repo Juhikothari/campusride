@@ -28,7 +28,7 @@ export default function StopPlanScreen({ navigation, route }) {
   }, []);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F7F8FA' }} edges={['top']}>
       <TopHeader title="Route Plan" subtitle="Pickups & drops in the best order" showBack={navigation.canGoBack()} />
       <ScrollView contentContainerStyle={{ padding: spacing.md, gap: 12 }}>
         <StopsMap stops={plan?.stops} geometry={plan?.geometry} height={280} />

@@ -51,4 +51,7 @@ const bookingSchema = new mongoose.Schema({
   cancelledAt:  { type: Date },
 }, { timestamps: true });
 
+const { attachSocketReconcileHooks } = require('../utils/socketReconcileHook');
+attachSocketReconcileHooks(bookingSchema);
+
 module.exports = mongoose.model('Booking', bookingSchema);

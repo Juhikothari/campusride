@@ -216,13 +216,13 @@ export default function LocationSearch({ value, coordinates, onChange, placehold
 
       <View style={[styles.inputWrap, { backgroundColor: isDark ? colors.surface2 : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
         <TextInput
-          style={[styles.input, { color: isDark ? '#F8FAFC' : '#102A43' }]}
+          style={[styles.input, { color: isDark ? '#F5F5F5' : '#202B38' }]}
           value={query}
           onChangeText={search}
           placeholder={placeholder || 'Search area, landmark, campus…'}
           placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
-          cursorColor="#007F73"
-          selectionColor="rgba(0, 168, 150,0.3)"
+          cursorColor="#FF8A32"
+          selectionColor="rgba(255, 138, 50,0.3)"
           autoCorrect={false}
           autoCapitalize="none"
           onFocus={() => query.trim().length >= 2 && results.length > 0 && setShowResults(true)}
@@ -273,7 +273,7 @@ export default function LocationSearch({ value, coordinates, onChange, placehold
                 >
                   <Text style={styles.resultIcon}>📍</Text>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.resultTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>{primaryName}</Text>
+                    <Text style={[styles.resultTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={1}>{primaryName}</Text>
                     {displayName !== primaryName && (
                       <Text style={[styles.resultSub, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={2}>{displayName}</Text>
                     )}

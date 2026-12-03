@@ -22,4 +22,7 @@ const adminSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+const { attachSocketReconcileHooks } = require('../utils/socketReconcileHook');
+attachSocketReconcileHooks(adminSchema);
+
 module.exports = mongoose.model('Admin', adminSchema);

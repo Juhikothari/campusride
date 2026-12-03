@@ -15,7 +15,7 @@ export default function FloatingChatBot() {
       onPress={() => navigation.navigate('ChatBot')}
       activeOpacity={0.85}
     >
-      <View style={[styles.iconCircle, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: colors.accent }]}>
+      <View style={[styles.iconCircle, { backgroundColor: isDark ? '#242D38' : '#FFFFFF', borderColor: colors.accent }]}>
         <MaterialCommunityIcons name="robot-happy-outline" size={28} color={colors.accent} />
       </View>
       <View style={[styles.badge, { backgroundColor: colors.accent }]}>

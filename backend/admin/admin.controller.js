@@ -783,6 +783,10 @@ exports.forceCancelRide = async (req, res) => {
       );
     }
 
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
+
     if (global.io) {
       global.io.to(`ride-${rideId}`).emit('ride-cancelled', { rideId, reason });
     }

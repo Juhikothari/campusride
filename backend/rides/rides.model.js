@@ -65,4 +65,7 @@ rideSchema.index({ pickup: '2dsphere' });
 rideSchema.index({ recurringGroupId: 1 });
 rideSchema.index({ parentRideId: 1 });
 
+const { attachSocketReconcileHooks } = require('../utils/socketReconcileHook');
+attachSocketReconcileHooks(rideSchema);
+
 module.exports = mongoose.model('Ride', rideSchema);

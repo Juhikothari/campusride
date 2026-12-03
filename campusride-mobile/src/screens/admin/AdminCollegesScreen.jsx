@@ -177,7 +177,7 @@ export function AdminCollegesScreen({ navigation }) {
         <FlatList
           style={styles.container}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#27C7B5" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FF8A32" />}
           data={pending}
           keyExtractor={(item, index) => item._id || String(index)}
           ListHeaderComponent={
@@ -252,7 +252,7 @@ export function AdminCollegesScreen({ navigation }) {
                 <Text style={styles.sectionTitle}>APPROVED DIRECTORY ({approved.length})</Text>
                 {approved.slice(0, 30).map((c, i) => (
                   <View key={c._id || i} style={styles.approvedRow}>
-                    <Text style={{ color: '#007F73', fontSize: 14 }}>✓</Text>
+                    <Text style={{ color: '#FF8A32', fontSize: 14 }}>✓</Text>
                     <View style={{ flex: 1, marginLeft: 8 }}>
                       <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>{c.name}</Text>
                       <Text style={{ color: colors.text3, fontSize: 11 }}>📍 {c.city || 'Bengaluru'} ({c.short || '—'})</Text>
@@ -357,7 +357,7 @@ export function AdminCollegesScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#0B1623',
+    backgroundColor: '#171D25',
   },
   container: {
     flex: 1,
@@ -411,15 +411,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pendingBadge: {
-    backgroundColor: 'rgba(0, 168, 150, 0.15)',
+    backgroundColor: 'rgba(255, 138, 50, 0.15)',
     borderWidth: 1,
-    borderColor: '#007F73',
+    borderColor: '#FF8A32',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   pendingBadgeText: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontSize: 9.5,
     fontWeight: '800',
   },
@@ -429,13 +429,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   studentCount: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontSize: 11.5,
     fontWeight: '700',
     marginTop: 4,
   },
   actionBtn: {
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     borderRadius: radius.sm,
     paddingVertical: 10,
     alignItems: 'center',
@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   addBtn: {
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.sm,
@@ -569,7 +569,7 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     flex: 2,
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     paddingVertical: 10,
     borderRadius: radius.sm,
     alignItems: 'center',

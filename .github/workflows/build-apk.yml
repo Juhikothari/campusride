@@ -125,7 +125,13 @@ jobs:
               }
 
               g = g.slice(0, releaseBlock.openBrace + 1) + releaseBody + g.slice(releaseBlock.closeBrace);
+              const ciRunNum = parseInt(process.env.GITHUB_RUN_NUMBER || "1", 10) || 1;
+              const monotonicVersionCode = 250 + ciRunNum;
+              if (/versionCode\s+\d+/.test(g)) {
+                g = g.replace(/versionCode\s+\d+/, "versionCode " + monotonicVersionCode);
+              }
               fs.writeFileSync(p, g);
+              console.log("Set Android release versionCode=" + monotonicVersionCode);
 
               const verifySrc = fs.readFileSync(p, "utf8");
               const vBuildTypes = findBlock(verifySrc, "buildTypes");

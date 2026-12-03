@@ -23,7 +23,7 @@ import {
 } from '../config/mapConfig';
 
 function GpsCrosshairGlyph({ active = false }) {
-  const c = active ? '#142536' : '#007F73';
+  const c = active ? '#242D38' : '#FF8A32';
   return (
     <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 1.8, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
@@ -430,7 +430,7 @@ export default function LiveMapView({
               id="hogo-route-halo"
               type="line"
               paint={{
-                'line-color': '#1d4ed8',
+                'line-color': '#E06E18',
                 'line-width': 8,
                 'line-opacity': 0.32,
                 'line-cap': 'round',
@@ -441,7 +441,7 @@ export default function LiveMapView({
               id="hogo-route-line"
               type="line"
               paint={{
-                'line-color': '#2563eb',
+                'line-color': '#FF8A32',
                 'line-width': 4.5,
                 'line-opacity': 0.96,
                 'line-cap': 'round',
@@ -460,7 +460,7 @@ export default function LiveMapView({
                   🚗 {driverStale ? 'LAST KNOWN' : 'DRIVER'}
                 </Text>
               </View>
-              <View style={[styles.arrow, { borderTopColor: driverStale ? '#64748b' : '#2563eb' }]} />
+              <View style={[styles.arrow, { borderTopColor: driverStale ? '#64748b' : '#202B38' }]} />
             </View>
           </Marker>
         )}
@@ -541,7 +541,7 @@ export default function LiveMapView({
             <View style={styles.draggablePinRoot} collapsable={false}>
               <View style={[styles.pinBodyLift, isDraggingPin && styles.pinBodyLifted]}>
                 <View style={[styles.badge, styles.badgePin, isDraggingPin && styles.badgePinDragging]}>
-                  <Text style={[styles.badgeText, { color: '#102A43' }]} numberOfLines={1}>
+                  <Text style={[styles.badgeText, { color: '#202B38' }]} numberOfLines={1}>
                     {isDraggingPin ? 'RELEASE PIN' : 'DRAG PIN'}
                   </Text>
                 </View>
@@ -605,7 +605,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(0, 168, 150,0.35)',
+    borderColor: 'rgba(255, 138, 50,0.35)',
     backgroundColor: '#0f131a',
   },
   map: {
@@ -623,30 +623,30 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   badgeDriver: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#202B38',
   },
   badgeStale: {
     backgroundColor: '#64748b',
   },
   badgePickup: {
-    backgroundColor: '#059669',
+    backgroundColor: '#16A36A',
   },
   badgeSeekerPickup: {
-    backgroundColor: '#10b981',
+    backgroundColor: '#16A36A',
   },
   badgeDrop: {
-    backgroundColor: '#dc2626',
+    backgroundColor: '#FF8A32',
   },
   badgeSeekerDrop: {
-    backgroundColor: '#e11d48',
+    backgroundColor: '#FF8A32',
   },
   badgePin: {
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     marginBottom: 4,
   },
   badgePinDragging: {
-    backgroundColor: '#fbbf24',
-    borderColor: '#102A43',
+    backgroundColor: '#FFB020',
+    borderColor: '#202B38',
   },
   draggablePinRoot: {
     alignItems: 'center',
@@ -663,7 +663,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     borderWidth: 3,
     borderColor: '#ffffff',
     alignItems: 'center',
@@ -681,12 +681,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#102A43',
+    backgroundColor: '#202B38',
   },
   pinStem: {
     width: 3,
     height: 10,
-    backgroundColor: '#102A43',
+    backgroundColor: '#202B38',
     borderBottomLeftRadius: 2,
     borderBottomRightRadius: 2,
     marginTop: -1,
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     backgroundColor: 'rgba(15, 23, 42, 0.92)',
     borderWidth: 1.5,
-    borderColor: 'rgba(0, 168, 150,0.75)',
+    borderColor: 'rgba(255, 138, 50,0.75)',
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 5,
@@ -738,7 +738,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   singleLocateBtnActive: {
-    backgroundColor: '#007F73',
+    backgroundColor: '#FF8A32',
     borderColor: '#ffffff',
   },
   calloutCard: {
@@ -746,10 +746,10 @@ const styles = StyleSheet.create({
     top: 12,
     left: 12,
     right: 12,
-    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    backgroundColor: 'rgba(23, 29, 37, 0.94)',
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(0, 168, 150,0.55)',
+    borderColor: 'rgba(255, 138, 50, 0.55)',
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -758,7 +758,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   calloutTitle: {
-    color: '#007F73',
+    color: '#FF8A32',
     fontSize: 12,
     fontWeight: '800',
   },

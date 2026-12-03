@@ -117,4 +117,7 @@ const userSchema = new mongoose.Schema({
 // Sparse unique index to guarantee no two accounts share a vehicle registration number
 userSchema.index({ 'vehicles.vehicleNumber': 1 }, { unique: true, sparse: true });
 
+const { attachSocketReconcileHooks } = require('../utils/socketReconcileHook');
+attachSocketReconcileHooks(userSchema);
+
 module.exports = mongoose.model('User', userSchema);

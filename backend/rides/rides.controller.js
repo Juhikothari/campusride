@@ -39,25 +39,78 @@ const calculateFare = (distanceKm, vehicleType) => {
 exports.calculateFare = calculateFare;
 
 // ================= 3-HOUR AUTO-CANCEL HELPER =================
+const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+
+const getRideExpiryReferenceMs = (ride) => {
+  if (!ride) return Date.now();
+  if (ride.status === 'in-progress') {
+    return ride.startedAt
+      ? new Date(ride.startedAt).getTime()
+      : new Date(ride.createdAt || ride.date || Date.now()).getTime();
+  }
+  const createdMs = ride.createdAt ? new Date(ride.createdAt).getTime() : 0;
+  const scheduledMs = ride.date ? new Date(ride.date).getTime() : 0;
+  return Math.max(createdMs, scheduledMs) || Date.now();
+};
+
 const autoCancelStaleRides = async () => {
   try {
-    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
-    const staleRides = await Ride.find({
-      status: 'active',
-      createdAt: { $lt: threeHoursAgo }
+    const cutoffMs = Date.now() - THREE_HOURS_MS;
+    const candidates = await Ride.find({
+      status: { $in: ['active', 'in-progress'] },
     });
-    for (const sr of staleRides) {
+
+    let cancelledCount = 0;
+    const now = new Date();
+    for (const sr of candidates) {
+      if (getRideExpiryReferenceMs(sr) >= cutoffMs) continue;
+
       sr.status = 'cancelled';
-      sr.cancelReason = 'Auto-cancelled after 3 hours of inactivity';
-      sr.cancelledAt = new Date();
+      sr.cancelReason = 'Auto-cancelled after 3 hours without completion';
+      sr.cancelledAt = now;
       await sr.save();
+      cancelledCount += 1;
+
+      const affectedBookings = await Booking.find({
+        rideId: sr._id,
+        status: { $in: ['pending', 'accepted'] },
+      });
+
       await Booking.updateMany(
         { rideId: sr._id, status: { $in: ['pending', 'accepted'] } },
-        { status: 'cancelled', cancelReason: 'Ride auto-cancelled after 3 hours' }
+        { status: 'cancelled', cancelReason: 'Ride auto-cancelled after 3 hours', cancelledAt: now }
       );
+
+      if (global.io) {
+        global.io.to(`ride-${sr._id}`).emit('rideCancelled', {
+          rideId: sr._id,
+          status: 'cancelled',
+          reason: sr.cancelReason,
+          cancelledAt: now,
+          cancelledBy: 'system',
+        });
+        for (const b of affectedBookings) {
+          if (b.seekerId) {
+            global.io.to(`user-${b.seekerId}`).to(`seeker-${b.seekerId}`).emit('booking-response', {
+              status: 'cancelled',
+              booking: { _id: b._id, status: 'cancelled' },
+              notification: {
+                title: '⏰ Ride Auto-Cancelled',
+                body: 'This ride exceeded the 3-hour window without completion and was automatically cancelled.',
+              },
+            });
+          }
+        }
+      }
     }
+
+    if (cancelledCount > 0 && typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
+    return cancelledCount;
   } catch (e) {
     console.error('Auto-cancel stale rides error:', e.message);
+    return 0;
   }
 };
 exports.autoCancelStaleRides = autoCancelStaleRides;
@@ -67,8 +120,8 @@ exports.createRide = async (req, res) => {
   try {
     const { pickup, drop, date, time, seatsAvailable, costPerSeat, vehicleName, vehicleNumber } = req.body;
 
-    // Run auto-cancel on stale rides
-    autoCancelStaleRides().catch(() => {});
+    // Run auto-cancel on stale rides (>3h) before checking provider active-ride limits
+    await autoCancelStaleRides();
 
     // Validate coordinates
     if (!Array.isArray(pickup?.coordinates) || pickup.coordinates.length !== 2 ||
@@ -358,8 +411,8 @@ exports.searchRides = async (req, res) => {
   try {
     const { lat, lng, maxDistance = 5000, date, time, dropLat, dropLng, vehicleType, pickupText, dropText } = req.query;
     
-    // Auto-cancel any stale rides first
-    autoCancelStaleRides().catch(() => {});
+    // Auto-cancel any stale rides (>3h) before search
+    await autoCancelStaleRides();
 
     // If no search parameters are provided, return empty array (do NOT show all offered rides before search)
     if (!lat && !lng && !dropLat && !dropLng && !pickupText && !dropText) {
@@ -852,6 +905,7 @@ exports.deleteRide = async (req, res) => {
 // ================= GET MY RIDES =================
 exports.getMyRides = async (req, res) => {
   try {
+    await autoCancelStaleRides();
     const userId = req.user?.userId || req.user?.id;
     const rides = await Ride.find({ providerId: userId }).sort({ createdAt: -1 });
     const rideIds = rides.map(r => r._id);
