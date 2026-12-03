@@ -100,31 +100,29 @@ const globalLimiter = rateLimit({
 });
 app.use('/api/', globalLimiter);
 
-const authLimiter = rateLimit({
+const createAuthLimiter = (max = 25, msg = 'Too many authentication attempts, please try again after 15 minutes.') => rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 25,
+  max,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Too many authentication attempts, please try again after 15 minutes.' }
+  message: { message: msg }
 });
-const otpAuthLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many OTP requests, please try again after 15 minutes.' }
-});
-app.use('/api/auth/login', authLimiter);
+const loginLimiter = createAuthLimiter(40);
+const registerLimiter = createAuthLimiter(25);
+const passwordResetLimiter = createAuthLimiter(25);
+const supportLimiter = createAuthLimiter(25);
+const otpAuthLimiter = createAuthLimiter(30, 'Too many OTP requests, please try again after 15 minutes.');
+app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth/register', (req, res, next) => (
-  req.path === '/' ? authLimiter(req, res, next) : next()
+  req.path === '/' ? registerLimiter(req, res, next) : next()
 ));
 app.use('/api/auth/register/send-email-otp', otpAuthLimiter);
 app.use('/api/auth/register/verify-email-otp', otpAuthLimiter);
 app.use('/api/auth/send-otp', otpAuthLimiter);
-app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/forgot-password', passwordResetLimiter);
 app.use('/api/auth/verify-otp', otpAuthLimiter);
-app.use('/api/auth/reset-password', authLimiter);
-app.use('/api/auth/contact-support', authLimiter);
+app.use('/api/auth/reset-password', passwordResetLimiter);
+app.use('/api/auth/contact-support', supportLimiter);
 
 // ==========================================
 // 5. REQUEST LOGGING (Sanitized: No credentials or tokens)

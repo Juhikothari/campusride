@@ -464,6 +464,10 @@ const register = async (req, res) => {
   }
 };
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const BASE_LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes initial lockout
+const MAX_LOGIN_LOCKOUT_MS = 24 * 60 * 60 * 1000; // Cap escalation at 24 hours
+
 // ── Login ─────────────────────────────────────────────────────────
 const login = async (req, res) => {
   try {
@@ -475,8 +479,60 @@ const login = async (req, res) => {
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeLoginEmail}$`, 'i') } });
     if (!user) return res.status(400).json({ message: 'No account found with this email. Please register first.' });
 
+    const now = new Date();
+    if (user.lockUntil && new Date(user.lockUntil).getTime() > now.getTime()) {
+      const remainingSeconds = Math.max(1, Math.ceil((new Date(user.lockUntil).getTime() - now.getTime()) / 1000));
+      res.set('Retry-After', String(remainingSeconds));
+      return res.status(429).json({
+        code: 'ACCOUNT_LOCKED',
+        message: 'Too many failed sign-in attempts. Please wait before trying again or reset your password.'
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ message: 'Incorrect password. Please try again.' });
+    if (!isMatch) {
+      let failedDoc;
+      if (user.lockUntil && new Date(user.lockUntil).getTime() <= now.getTime()) {
+        // Previous lockout window elapsed: reset counter to 1 for this fresh failure
+        failedDoc = await User.findOneAndUpdate(
+          { _id: user._id },
+          { $set: { failedLoginAttempts: 1, lockUntil: null } },
+          { returnDocument: 'after' }
+        );
+      } else {
+        failedDoc = await User.findOneAndUpdate(
+          { _id: user._id },
+          { $inc: { failedLoginAttempts: 1 } },
+          { returnDocument: 'after' }
+        );
+      }
+
+      if (failedDoc && failedDoc.failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+        const nextLockoutCount = (failedDoc.lockoutCount || 0) + 1;
+        const lockDurationMs = Math.min(
+          BASE_LOGIN_LOCKOUT_MS * Math.pow(2, nextLockoutCount - 1),
+          MAX_LOGIN_LOCKOUT_MS
+        );
+        const lockUntilDate = new Date(Date.now() + lockDurationMs);
+        await User.updateOne(
+          { _id: user._id },
+          {
+            $set: {
+              lockUntil: lockUntilDate,
+              failedLoginAttempts: 0,
+              lockoutCount: nextLockoutCount
+            }
+          }
+        );
+        res.set('Retry-After', String(Math.ceil(lockDurationMs / 1000)));
+        return res.status(429).json({
+          code: 'ACCOUNT_LOCKED',
+          message: 'Too many failed sign-in attempts. Please wait before trying again or reset your password.'
+        });
+      }
+
+      return res.status(400).json({ message: 'Incorrect password. Please try again.' });
+    }
 
     if (user.blocked || user.isBlocked) {
       return res.status(403).json({
@@ -511,6 +567,9 @@ const login = async (req, res) => {
     const sessionSeed = crypto.randomBytes(16).toString('hex');
     user.currentSessionSeed = sessionSeed;
     user.isLoggedIn = true;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    user.lockoutCount = 0;
     if (deviceId) {
       user.activeDeviceId = deviceId;
     }
@@ -729,10 +788,13 @@ const resetPasswordWithToken = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     user.password = await bcrypt.hash(newPwd, salt);
 
-    // Invalidate all existing sessions and refresh tokens
+    // Invalidate all existing sessions and refresh tokens & clear login lockout
     user.currentSessionSeed = crypto.randomBytes(16).toString('hex');
     user.isLoggedIn = false;
     user.activeDeviceId = null;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    user.lockoutCount = 0;
     await user.save();
     if (typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'password_reset');

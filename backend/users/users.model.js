@@ -112,6 +112,11 @@ const userSchema = new mongoose.Schema({
   // Users can only update their phone number once every 90 days.
   phoneLastUpdatedAt: { type: Date, default: null },
 
+  // ── Per-account brute-force login lockout ───────────────────────
+  failedLoginAttempts: { type: Number, default: 0 },
+  lockUntil:           { type: Date, default: null },
+  lockoutCount:        { type: Number, default: 0 },
+
 }, { timestamps: true });
 
 // Sparse unique index to guarantee no two accounts share a vehicle registration number

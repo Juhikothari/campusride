@@ -4531,3 +4531,95 @@ test('TASK 3: AES-256-GCM at-rest KYC encryption, tamper rejection, key rotation
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('TASK 4: Per-account login lockout locks after 5 failures, escalates, and resets on success/expiry', async () => {
+  const bcrypt = require('bcryptjs');
+  const ts = Date.now() + 404;
+  const email = `lockout.test.${ts}@rnsit.ac.in`;
+  const password = 'ValidPassword123!';
+  const user = await User.create({
+    name: 'Lockout Test User',
+    email,
+    phone: `96333${String(ts).slice(-5)}`,
+    password: await bcrypt.hash(password, 4),
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+  });
+
+  try {
+    // 4 wrong passwords fail with 400 (not yet locked); 5th wrong triggers 429 ACCOUNT_LOCKED
+    for (let i = 1; i <= 4; i++) {
+      const badRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: `WrongPass_${i}` }),
+      });
+      assert.equal(badRes.status, 400);
+    }
+
+    const dbBeforeLock = await User.findById(user._id).lean();
+    assert.equal(dbBeforeLock.failedLoginAttempts, 4);
+
+    // 5th consecutive failure locks the account (429 + Retry-After)
+    const fifthRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'WrongPass_5' }),
+    });
+    assert.equal(fifthRes.status, 429);
+    assert.ok(fifthRes.headers.get('retry-after'));
+    const fifthBody = await fifthRes.json();
+    assert.equal(fifthBody.code, 'ACCOUNT_LOCKED');
+
+    const dbLocked = await User.findById(user._id).lean();
+    assert.equal(dbLocked.lockoutCount, 1);
+    assert.ok(dbLocked.lockUntil && new Date(dbLocked.lockUntil).getTime() > Date.now() + 14 * 60 * 1000);
+
+    // Even the CORRECT password must be rejected while locked
+    const correctWhileLocked = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(correctWhileLocked.status, 429);
+    assert.equal((await correctWhileLocked.json()).code, 'ACCOUNT_LOCKED');
+
+    // Simulate first lockout expiration -> trigger 5 more failures -> second lockout escalates (~30 min)
+    await User.updateOne({ _id: user._id }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
+    for (let i = 1; i <= 4; i++) {
+      const r = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: `WrongSecond_${i}` }),
+      });
+      assert.equal(r.status, 400);
+    }
+    const secondLockRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'WrongSecond_5' }),
+    });
+    assert.equal(secondLockRes.status, 429);
+    const dbEscalated = await User.findById(user._id).lean();
+    assert.equal(dbEscalated.lockoutCount, 2);
+    assert.ok(new Date(dbEscalated.lockUntil).getTime() > Date.now() + 28 * 60 * 1000);
+
+    // After expiry, valid password succeeds and resets failedLoginAttempts, lockUntil, lockoutCount
+    await User.updateOne({ _id: user._id }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
+    const okRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.ok(okJson.token);
+
+    const dbReset = await User.findById(user._id).lean();
+    assert.equal(dbReset.failedLoginAttempts, 0);
+    assert.equal(dbReset.lockUntil, null);
+    assert.equal(dbReset.lockoutCount, 0);
+  } finally {
+    await User.deleteOne({ _id: user._id });
+  }
+});
