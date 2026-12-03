@@ -12,9 +12,10 @@ const {
   sanitizeEmailError,
   setEmailSenderForTesting,
 } = require('../services/email/gmail.service');
+const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
 
 // Pre-computed dummy bcrypt hash for constant-time comparison when user email does not exist
-const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), BCRYPT_COST);
 const GENERIC_LOGIN_ERROR = 'Invalid email or password';
 const GENERIC_RESET_OTP_MSG = 'If an account exists with this email, a verification OTP has been sent. Valid for 10 minutes.';
 
@@ -178,6 +179,11 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
+    const pwdCheck = validatePasswordPolicy(password, email);
+    if (!pwdCheck.valid) {
+      return res.status(400).json({ code: pwdCheck.code, message: pwdCheck.message });
+    }
+
     // Profile avatar stays separate from private KYC identity document storage
     const effectivePhoto = profilePhoto || selfie || '';
 
@@ -315,7 +321,7 @@ const register = async (req, res) => {
         boundVehiclePhoto = resClaim.storedRef;
       }
 
-      const salt = await bcrypt.genSalt(10);
+      const salt = await bcrypt.genSalt(BCRYPT_COST);
       const hashedPassword = await bcrypt.hash(password, salt);
       const sessionSeed = crypto.randomBytes(16).toString('hex');
 
@@ -573,6 +579,15 @@ const login = async (req, res) => {
       }
     }
 
+    // Transparently upgrade legacy lower-cost bcrypt hashes on successful login
+    try {
+      const rounds = typeof bcrypt.getRounds === 'function' ? bcrypt.getRounds(user.password) : BCRYPT_COST;
+      if (rounds < BCRYPT_COST) {
+        const upgradeSalt = await bcrypt.genSalt(BCRYPT_COST);
+        user.password = await bcrypt.hash(password, upgradeSalt);
+      }
+    } catch {}
+
     const sessionSeed = crypto.randomBytes(16).toString('hex');
     user.currentSessionSeed = sessionSeed;
     user.isLoggedIn = true;
@@ -748,8 +763,8 @@ const resetPasswordWithToken = async (req, res) => {
     const newPwd     = req.body.password || req.body.newPassword;
     const { email, otp } = req.body;
 
-    if (!newPwd || typeof newPwd !== 'string' || newPwd.length < 6) {
-      return res.status(400).json({ message: 'New password must be at least 6 characters long' });
+    if (!newPwd || typeof newPwd !== 'string') {
+      return res.status(400).json({ code: 'PASSWORD_TOO_SHORT', message: 'New password must be at least 10 characters long.' });
     }
 
     let targetEmail = null;
@@ -789,12 +804,17 @@ const resetPasswordWithToken = async (req, res) => {
       return res.status(400).json({ message: 'Reset token or verified OTP with email is required' });
     }
 
+    const pwdCheck = validatePasswordPolicy(newPwd, targetEmail);
+    if (!pwdCheck.valid) {
+      return res.status(400).json({ code: pwdCheck.code, message: pwdCheck.message });
+    }
+
     const safeTargetEmail = targetEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeTargetEmail}$`, 'i') } });
     if (!user) return res.status(404).json({ message: 'User account not found.' });
 
-    // Hash password securely
-    const salt = await bcrypt.genSalt(10);
+    // Hash password securely at cost 12
+    const salt = await bcrypt.genSalt(BCRYPT_COST);
     user.password = await bcrypt.hash(newPwd, salt);
 
     // Invalidate all existing sessions and refresh tokens & clear login lockout

@@ -268,7 +268,8 @@ export default function RegisterScreen({ navigation }) {
     if (!/\S+@\S+\.\S+/.test(email)) return 'Enter a valid college email';
     if (!emailVerified || !emailVerifToken) return 'Please verify your college email with OTP before creating account';
     if (!college.trim()) return 'College / University is required';
-    if (password.length < 6) return 'Password must be at least 6 characters';
+    if (password.length < 10) return 'Password must be at least 10 characters';
+    if (password.length > 128) return 'Password must not exceed 128 characters';
     if (password !== confirm) return 'Passwords do not match';
     if (!gender)          return 'Please select your gender';
     if (emergency.trim() && emergency.trim().length !== 10) return 'Emergency contact must be exactly 10 digits';

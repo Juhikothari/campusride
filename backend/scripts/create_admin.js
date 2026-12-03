@@ -16,6 +16,7 @@ try {
 
 const User = require('../users/users.model');
 const Admin = require('../admin/admin.model');
+const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
 
 const ALL_ADMIN_PERMISSIONS = [
   'users',
@@ -87,8 +88,9 @@ async function createAdminAccount({
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Valid administrator email address is required.');
   }
-  if (!password || typeof password !== 'string' || password.length < 10) {
-    throw new Error('Administrator password must be at least 10 characters.');
+  const pwdCheck = validatePasswordPolicy(password, cleanEmail);
+  if (!pwdCheck.valid) {
+    throw new Error(pwdCheck.message);
   }
 
   const normalizedRole = role === 'superadmin' ? 'superadmin' : (role === 'admin' ? 'admin' : null);

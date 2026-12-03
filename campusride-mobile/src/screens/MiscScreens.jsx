@@ -2460,8 +2460,12 @@ export function ForgotPasswordScreen({ navigation }) {
       setError('Enter the 6-digit OTP sent to your email');
       return;
     }
-    if (!newPassword || newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (!newPassword || newPassword.length < 10) {
+      setError('Password must be at least 10 characters');
+      return;
+    }
+    if (newPassword.length > 128) {
+      setError('Password must not exceed 128 characters');
       return;
     }
     if (newPassword !== confirmPwd) {

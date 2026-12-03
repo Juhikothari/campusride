@@ -1355,7 +1355,8 @@ export function ResetPasswordScreen({ navigation }) {
   };
 
   const setNewPassword = async () => {
-    if (password.length < 6) { setError('Password must be at least 6 characters'); return; }
+    if (password.length < 10) { setError('Password must be at least 10 characters'); return; }
+    if (password.length > 128) { setError('Password must not exceed 128 characters'); return; }
     if (password !== confirm) { setError('Passwords do not match'); return; }
     setError(''); setLoading(true);
     try {

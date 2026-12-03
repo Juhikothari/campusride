@@ -4714,3 +4714,100 @@ test('TASK 5: No account enumeration on login, forgot-password/send-otp, and reg
     await User.deleteMany({ _id: { $in: [knownUser._id, blockedAcct._id] } });
   }
 });
+
+test('TASK 6: Password policy (10-128 chars, top-10k blocklist, !=email) & bcrypt cost-12 with login rehash', async () => {
+  const bcrypt = require('bcryptjs');
+  const OtpChallenge = require('../auth/otp.model');
+  const { loadCommonPasswordsSet } = require('../utils/commonPasswords');
+  assert.ok(loadCommonPasswordsSet().size >= 10000, 'Bundled common password list must have >= 10,000 entries');
+
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082',
+    'hex'
+  );
+  const ts = Date.now() + 606;
+  const email = `pwd.policy.${ts}@rnsit.ac.in`;
+
+  // Stage KYC & College ID for register checks
+  const regPayloadBase = {
+    name: 'Policy Test Student',
+    email,
+    phone: `96111${String(ts).slice(-5)}`,
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+    profilePhoto: `data:image/png;base64,${pngBytes.toString('base64')}`,
+    collegeIdCard: `data:image/png;base64,${pngBytes.toString('base64')}`,
+  };
+
+  // 1. Register rejects short, oversized, email-matching, and top-10k common passwords
+  const weakCases = [
+    { pwd: 'Short123!', code: 'PASSWORD_TOO_SHORT' },
+    { pwd: 'A'.repeat(129), code: 'PASSWORD_TOO_LONG' },
+    { pwd: email, code: 'PASSWORD_MATCHES_EMAIL' },
+    { pwd: 'password123', code: 'PASSWORD_TOO_COMMON' },
+    { pwd: 'qwerty12345', code: 'PASSWORD_TOO_COMMON' },
+  ];
+  for (const wc of weakCases) {
+    const r = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...regPayloadBase, password: wc.pwd }),
+    });
+    assert.equal(r.status, 400, `Register must reject ${wc.code}`);
+    assert.equal((await r.json()).code, wc.code);
+  }
+
+  // 2. Valid registration stores bcrypt cost-12 hash
+  const validRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...regPayloadBase, password: 'UniqueCampusPass!2026' }),
+  });
+  assert.equal(validRegRes.status, 201);
+  const createdId = (await validRegRes.json()).user.id;
+  try {
+    const saved = await User.findById(createdId).lean();
+    assert.equal(bcrypt.getRounds(saved.password), 12);
+
+    // 3. Reset-password rejects weak/common/email-matching passwords using seeded single-use reset token
+    for (const wc of weakCases) {
+      const resetToken = crypto.randomBytes(16).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+      await OtpChallenge.create({
+        key: `reset_token:${tokenHash}`,
+        purpose: 'reset_token',
+        target: email,
+        secretHash: tokenHash,
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      const resetRes = await fetch(`${baseUrl}/api/auth/reset-password-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetToken, newPassword: wc.pwd }),
+      });
+      assert.equal(resetRes.status, 400, `Reset password must reject ${wc.code}`);
+      assert.equal((await resetRes.json()).code, wc.code);
+      await OtpChallenge.deleteMany({ key: `reset_token:${tokenHash}` });
+    }
+
+    // 4. Transparent bcrypt cost-10 -> cost-12 rehash on login
+    const legacyPwd = 'LegacyUpgradablePass!99';
+    await User.updateOne(
+      { _id: createdId },
+      { $set: { password: await bcrypt.hash(legacyPwd, 8), isLoggedIn: false, activeDeviceId: null } }
+    );
+    assert.equal(bcrypt.getRounds((await User.findById(createdId).lean()).password), 8);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: legacyPwd }),
+    });
+    assert.equal(loginRes.status, 200);
+    const rehashed = await User.findById(createdId).lean();
+    assert.equal(bcrypt.getRounds(rehashed.password), 12, 'Login must transparently upgrade legacy bcrypt cost to 12');
+    assert.equal(await bcrypt.compare(legacyPwd, rehashed.password), true);
+  } finally {
+    await User.deleteOne({ _id: createdId });
+  }
+});
