@@ -1,14 +1,14 @@
 // backend/scripts/create_admin.js
-// CLI utility to provision an administrator account out-of-band (replaces disabled public admin self-registration).
+// CLI utility to provision an administrator account out-of-band (never via public HTTP API).
 // Usage:
-//   node scripts/create_admin.js --email=ops@hogo.company --name="Ops Admin" --phone=9999999999 --role=admin
-//   (Prompts securely for password if --password is omitted; never logs passwords.)
+//   node scripts/create_admin.js --email admin@hogo.company --name "Hogo Admin" [--role admin|superadmin] [--permissions users,rides,reports] [--dry-run]
+//   (Password is prompted cleanly when --password is omitted; never logged.)
 
+const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const path = require('path');
 const readline = require('readline');
-const bcrypt = require('bcryptjs');
-const mongoose = require('mongoose');
 
 try {
   require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -16,7 +16,6 @@ try {
 
 const User = require('../users/users.model');
 const Admin = require('../admin/admin.model');
-const { LEGACY_ADMIN_MIGRATION_PERMISSIONS } = require('../admin/admin.middleware');
 
 const ALL_ADMIN_PERMISSIONS = [
   'users',
@@ -29,60 +28,86 @@ const ALL_ADMIN_PERMISSIONS = [
   'sos_sensitive',
   'sos_manage',
 ];
+const DEFAULT_ADMIN_PERMISSIONS = ['users', 'rides', 'bookings', 'verifications', 'reports'];
 
 function parseCliArgs(argv) {
   const args = {};
-  for (const raw of argv) {
-    if (!raw.startsWith('--')) continue;
-    const eq = raw.indexOf('=');
-    if (eq === -1) {
-      args[raw.slice(2)] = true;
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (!token.startsWith('--')) continue;
+    const eqIdx = token.indexOf('=');
+    if (eqIdx > -1) {
+      args[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
     } else {
-      args[raw.slice(2, eq)] = raw.slice(eq + 1);
+      const key = token.slice(2);
+      const next = argv[i + 1];
+      if (next && !next.startsWith('--')) {
+        args[key] = next;
+        i++;
+      } else {
+        args[key] = true;
+      }
     }
   }
   return args;
 }
 
-function promptLine(question, { hidden = false } = {}) {
+function promptQuestion(query, { silent = false } = {}) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
-      terminal: process.stdin.isTTY,
+      terminal: Boolean(process.stdin.isTTY),
     });
-    if (hidden && process.stdin.isTTY) {
-      const origWrite = rl._writeToOutput;
-      rl._writeToOutput = function writeMuted(str) {
-        if (str.includes(question)) origWrite.call(rl, question);
+    if (silent && rl.output) {
+      rl._writeToOutput = function writeMasked(strToWrite) {
+        if (strToWrite.includes(query)) {
+          rl.output.write(query);
+        }
       };
     }
-    rl.question(question, (answer) => {
+    rl.question(query, (answer) => {
+      if (silent && rl.output) rl.output.write('\n');
       rl.close();
-      if (hidden) process.stdout.write('\n');
       resolve(answer);
     });
   });
 }
 
-async function createAdminUser({
+async function createAdminAccount({
   email,
   password,
-  name = 'HOGO Administrator',
+  name = 'Hogo Administrator',
   phone = '9000000000',
   role = 'admin',
-  permissions,
+  permissions = null,
+  dryRun = false,
 } = {}) {
-  const normEmail = String(email || '').trim().toLowerCase();
-  if (!normEmail || !normEmail.includes('@')) {
-    throw new Error('A valid admin email is required.');
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Valid administrator email address is required.');
   }
-  const passStr = String(password || '');
-  if (passStr.length < 10 || passStr.length > 128) {
-    throw new Error('Admin password must be between 10 and 128 characters.');
+  if (!password || typeof password !== 'string' || password.length < 10) {
+    throw new Error('Administrator password must be at least 10 characters.');
   }
-  if (!['admin', 'superadmin'].includes(role)) {
-    throw new Error('Admin record role must be "admin" or "superadmin".');
+
+  const normalizedRole = role === 'superadmin' ? 'superadmin' : (role === 'admin' ? 'admin' : null);
+  if (!normalizedRole) {
+    throw new Error('Admin role must be "admin" or "superadmin".');
+  }
+
+  let resolvedPermissions;
+  if (Array.isArray(permissions) && permissions.length > 0) {
+    resolvedPermissions = permissions
+      .map((p) => String(p).trim())
+      .filter((p) => ALL_ADMIN_PERMISSIONS.includes(p));
+    if (resolvedPermissions.length === 0) {
+      throw new Error('No valid admin permissions specified.');
+    }
+  } else {
+    resolvedPermissions = normalizedRole === 'superadmin'
+      ? [...ALL_ADMIN_PERMISSIONS]
+      : [...DEFAULT_ADMIN_PERMISSIONS];
   }
 
   let shouldCloseDb = false;
@@ -96,24 +121,31 @@ async function createAdminUser({
   }
 
   try {
-    const existing = await User.findOne({ email: normEmail });
+    const existing = await User.findOne({ email: cleanEmail });
     if (existing) {
-      throw new Error(`An account with email ${normEmail} already exists.`);
+      throw new Error(`A user with email ${cleanEmail} already exists.`);
     }
 
-    const hashedPassword = await bcrypt.hash(passStr, 12);
-    const sessionSeed = crypto.randomBytes(32).toString('hex');
-    const resolvedPerms = Array.isArray(permissions) && permissions.length > 0
-      ? permissions
-      : (role === 'superadmin' ? [...ALL_ADMIN_PERMISSIONS] : [...LEGACY_ADMIN_MIGRATION_PERMISSIONS]);
+    if (dryRun) {
+      return {
+        dryRun: true,
+        email: cleanEmail,
+        name: String(name || 'Hogo Administrator').trim(),
+        adminRole: normalizedRole,
+        permissions: resolvedPermissions,
+      };
+    }
+
+    const salt = await bcrypt.genSalt(12);
+    const hashedPassword = await bcrypt.hash(password, salt);
+    const sessionSeed = crypto.randomBytes(16).toString('hex');
 
     const user = await User.create({
-      name: String(name || 'HOGO Administrator').trim(),
-      email: normEmail,
+      name: String(name || 'Hogo Administrator').trim(),
+      email: cleanEmail,
       phone: String(phone || '9000000000').trim(),
       password: hashedPassword,
       role: 'admin',
-      college: 'Admin HQ',
       kycStatus: 'approved',
       isLoggedIn: false,
       currentSessionSeed: sessionSeed,
@@ -121,17 +153,18 @@ async function createAdminUser({
 
     const adminRecord = await Admin.create({
       userId: user._id,
-      email: user.email,
-      role,
-      permissions: resolvedPerms,
+      email: cleanEmail,
+      role: normalizedRole,
+      permissions: resolvedPermissions,
       disabled: false,
     });
 
     return {
+      dryRun: false,
       userId: String(user._id),
       adminId: String(adminRecord._id),
       email: user.email,
-      role: adminRecord.role,
+      adminRole: adminRecord.role,
       permissions: adminRecord.permissions,
     };
   } finally {
@@ -143,25 +176,36 @@ async function createAdminUser({
 
 if (require.main === module) {
   (async () => {
-    try {
-      const cli = parseCliArgs(process.argv.slice(2));
-      const email = cli.email || (await promptLine('Admin email: '));
-      const password = cli.password || (await promptLine('Admin password (min 10 chars): ', { hidden: true }));
-      const name = cli.name || 'HOGO Administrator';
-      const phone = cli.phone || '9000000000';
-      const role = cli.role === 'superadmin' ? 'superadmin' : 'admin';
-      const permissions = typeof cli.permissions === 'string'
-        ? cli.permissions.split(',').map((s) => s.trim()).filter(Boolean)
-        : undefined;
+    const args = parseCliArgs(process.argv.slice(2));
+    const email = args.email || (await promptQuestion('Admin email: '));
+    const password = args.password || (await promptQuestion('Admin password (min 10 chars): ', { silent: true }));
+    const name = args.name || 'Hogo Administrator';
+    const phone = args.phone || '9000000000';
+    const role = args.role || 'admin';
+    const permissions = typeof args.permissions === 'string'
+      ? args.permissions.split(',').map((p) => p.trim()).filter(Boolean)
+      : null;
+    const dryRun = Boolean(args['dry-run']);
 
-      const created = await createAdminUser({ email, password, name, phone, role, permissions });
-      console.log(JSON.stringify({ status: 'created', ...created }, null, 2));
-      process.exit(0);
-    } catch (err) {
-      console.error('Failed to create admin user:', err.message);
-      process.exit(1);
-    }
-  })();
+    const result = await createAdminAccount({
+      email,
+      password,
+      name,
+      phone,
+      role,
+      permissions,
+      dryRun,
+    });
+    console.log(JSON.stringify(result, null, 2));
+    process.exit(0);
+  })().catch((err) => {
+    console.error('create_admin failed:', err.message);
+    process.exit(1);
+  });
 }
 
-module.exports = { createAdminUser, ALL_ADMIN_PERMISSIONS };
+module.exports = {
+  createAdminAccount,
+  ALL_ADMIN_PERMISSIONS,
+  DEFAULT_ADMIN_PERMISSIONS,
+};

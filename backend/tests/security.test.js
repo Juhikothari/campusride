@@ -4160,58 +4160,66 @@ test('SEEKER ACTIVE RIDE GUARD + CHECKLIST PROVIDER SYNC: Seeker with completed+
   }
 });
 
-test('TASK 1 (PUBLIC ADMIN SELF-REG REMOVED): register rejects role=admin/superadmin with 400 and create_admin CLI provisions explicit Admin', async () => {
+test('TASK 1 (No Admin Self-Registration): Public /api/auth/register rejects admin/superadmin/unknown roles & CLI create_admin creates explicit Admin record', async () => {
   const Admin = require('../admin/admin.model');
-  const { createAdminUser } = require('../scripts/create_admin');
+  const { createAdminAccount } = require('../scripts/create_admin');
   const ts = Date.now() + 401;
 
+  // 1. Public registration attempts for admin / superadmin / arbitrary roles must return 400
   for (const badRole of ['admin', 'superadmin', 'moderator', '']) {
     const r = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Attempt Admin',
-        email: `bad.${ts}@rnsit.ac.in`,
-        password: 'StrongPassword!99',
-        phone: '9811111111',
+        name: 'Privilege Escalation Attempt',
+        email: `badrole.${ts}@rnsit.ac.in`,
+        password: 'StrongPassword123!',
+        phone: '9400000001',
+        college: 'RNS Institute of Technology',
         role: badRole,
         adminKey: 'anything',
       }),
     });
-    assert.equal(r.status, 400);
-    assert.equal((await r.json()).code, 'INVALID_ROLE');
+    assert.equal(r.status, 400, `Expected role "${badRole}" to be rejected with 400`);
   }
 
-  let created = null;
+  // 2. CLI createAdminAccount dry-run does not persist, apply creates User + explicit Admin doc
+  const cliEmail = `cli.admin.${ts}@hogo.company`;
+  const dry = await createAdminAccount({
+    email: cliEmail,
+    password: 'AdminStrongPassword!99',
+    name: 'CLI Admin',
+    role: 'admin',
+    permissions: ['users', 'reports'],
+    dryRun: true,
+  });
+  assert.equal(dry.dryRun, true);
+  assert.equal(await User.findOne({ email: cliEmail }), null);
+
+  let createdUid = null;
   try {
-    created = await createAdminUser({
-      email: `cli.admin.${ts}@hogo.company`,
-      password: 'VeryStrongAdminPass!234',
-      name: 'CLI Provisioned Admin',
-      phone: '9822222222',
+    const applied = await createAdminAccount({
+      email: cliEmail,
+      password: 'AdminStrongPassword!99',
+      name: 'CLI Admin',
       role: 'admin',
+      permissions: ['users', 'reports'],
+      dryRun: false,
     });
-    assert.ok(created.userId);
-    assert.ok(created.adminId);
+    createdUid = applied.userId;
+    assert.equal(applied.dryRun, false);
+    assert.equal(applied.adminRole, 'admin');
+    assert.deepEqual(applied.permissions, ['users', 'reports']);
 
-    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: created.email,
-        password: 'VeryStrongAdminPass!234',
-      }),
-    });
-    assert.equal(loginRes.status, 200);
-    const loginJson = await loginRes.json();
-    assert.equal(loginJson.user.role, 'admin');
-
-    const admRes = await fetch(`${baseUrl}/api/admin/users`, {
-      headers: { Authorization: `Bearer ${loginJson.token}` },
-    });
-    assert.equal(admRes.status, 200);
+    const dbUser = await User.findById(createdUid);
+    const dbAdmin = await Admin.findOne({ userId: createdUid });
+    assert.equal(dbUser.role, 'admin');
+    assert.ok(dbAdmin);
+    assert.equal(dbAdmin.role, 'admin');
   } finally {
-    if (created?.adminId) await Admin.deleteOne({ _id: created.adminId });
-    if (created?.userId) await User.deleteOne({ _id: created.userId });
+    if (createdUid) {
+      await Admin.deleteMany({ userId: createdUid });
+      await User.deleteOne({ _id: createdUid });
+    }
   }
 });

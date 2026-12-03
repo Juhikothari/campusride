@@ -51,10 +51,9 @@ function getDomainsForCollege(collegeName) {
 
 /**
  * Returns { valid: boolean, message: string }
- * Admin role bypasses domain check entirely.
+ * Public registration & email OTP always validate against college domain rules.
  */
-function validateCollegeEmail(email, collegeName, role) {
-  if (role === 'admin') return { valid: true, message: '' };
+function validateCollegeEmail(email, collegeName) {
   if (!email || !collegeName) return { valid: false, message: 'Email and college are required' };
 
   const domain = email.split('@')[1]?.toLowerCase();

@@ -96,7 +96,8 @@ services:
 
 ---
 
-## 4. Secret Management Best Practices
+## 4. Secret Management & Admin Provisioning Best Practices
 1. **Never commit `.env` files**: `.gitignore` must always include `.env`, `*.key`, and `uploads/kyc_private/`.
-2. **Log Sanitization**: Database URIs containing passwords are automatically masked (`//***:***@`) in application logs.
-3. **Rotating Secrets**: If `JWT_SECRET` is rotated, all existing sessions and tokens are automatically revoked, requiring users to log in again.
+2. **CLI-Only Admin Provisioning (No Public `ADMIN_KEY` Registration)**: Public `/api/auth/register` rejects `admin`/`superadmin` roles (`400`). Provision new administrator accounts via CLI out-of-band: `cd backend && node scripts/create_admin.js --email <admin-email> --role admin`.
+3. **Log Sanitization**: Database URIs containing passwords are automatically masked (`//***:***@`) in application logs.
+4. **Rotating Secrets**: If `JWT_SECRET` is rotated, all existing sessions and tokens are automatically revoked, requiring users to log in again.

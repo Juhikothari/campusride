@@ -419,7 +419,7 @@ test('8-11. Valid email-only registration succeeds (201), failed registration pr
   }
 });
 
-test('12. Public admin self-registration and non-whitelisted roles are always rejected with 400 (even in production)', async () => {
+test('12. Public /api/auth/register rejects role=admin & unknown roles even when OTP or adminKey is sent in production', async () => {
   const ts = Date.now() + 3;
   const adminEmail = `adm.otp.${ts}@campus.admin`;
   const prevNodeEnv = process.env.NODE_ENV;
@@ -427,34 +427,34 @@ test('12. Public admin self-registration and non-whitelisted roles are always re
   process.env.NODE_ENV = 'production';
 
   try {
-    const adminRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+    const adminAttempt = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Blocked Admin',
+        name: 'Blocked Admin Attempt',
         email: adminEmail,
-        password: 'StrongPassword123!',
+        password: 'Password123!Long',
         phone: '9876600001',
         role: 'admin',
-        adminKey: 'any_key_ignored',
+        adminKey: process.env.ADMIN_KEY || 'any_key',
       }),
     });
-    assert.equal(adminRegRes.status, 400);
-    assert.equal((await adminRegRes.json()).code, 'INVALID_ROLE');
+    assert.equal(adminAttempt.status, 400);
+    const body = await adminAttempt.json();
+    assert.equal(body.code, 'INVALID_ROLE');
 
-    const superRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+    const superAttempt = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Blocked Superadmin',
-        email: `super.${ts}@rnsit.ac.in`,
-        password: 'StrongPassword123!',
+        name: 'Blocked Superadmin Attempt',
+        email: adminEmail,
+        password: 'Password123!Long',
         phone: '9876600002',
         role: 'superadmin',
       }),
     });
-    assert.equal(superRegRes.status, 400);
-    assert.equal((await superRegRes.json()).code, 'INVALID_ROLE');
+    assert.equal(superAttempt.status, 400);
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
   }

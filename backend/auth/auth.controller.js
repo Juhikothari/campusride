@@ -157,8 +157,6 @@ const reserveEmailOtpSlot = async ({ storeKey, purpose, target, userId = null, o
   }
 };
 
-const ALLOWED_SELF_REGISTER_ROLES = ['seeker', 'provider', 'both'];
-
 // ── Register ──────────────────────────────────────────────────────
 const register = async (req, res) => {
   try {
@@ -175,17 +173,19 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    if (!role || !ALLOWED_SELF_REGISTER_ROLES.includes(role)) {
-      return res.status(400).json({
-        message: 'Invalid registration role. Allowed roles are seeker, provider, or both.',
-        code: 'INVALID_ROLE',
-      });
-    }
-
     // Profile avatar stays separate from private KYC identity document storage
     const effectivePhoto = profilePhoto || selfie || '';
 
     const { normalizeCollege } = require('../config/collegeDomains');
+
+    const ALLOWED_REGISTER_ROLES = ['seeker', 'provider', 'both'];
+    const normalizedRole = typeof role === 'string' ? role.trim().toLowerCase() : '';
+    if (!ALLOWED_REGISTER_ROLES.includes(normalizedRole)) {
+      return res.status(400).json({
+        code: 'INVALID_ROLE',
+        message: 'Public registration only supports seeker, provider, or both roles.',
+      });
+    }
 
     const safeEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const blockedUser = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') }, blocked: true });
@@ -194,7 +194,7 @@ const register = async (req, res) => {
     const blockedPhone = await User.findOne({ phone, blocked: true });
     if (blockedPhone) return res.status(403).json({ message: 'This phone number has been blocked. Contact support.' });
 
-    const { valid, message } = validateCollegeEmail(email, college, role);
+    const { valid, message } = validateCollegeEmail(email, college, normalizedRole);
     if (!valid) return res.status(400).json({ message: message || 'Please use your official college email address' });
 
     // Mandatory selfie verification
@@ -322,7 +322,7 @@ const register = async (req, res) => {
         email: email.toLowerCase(),
         password: hashedPassword,
         phone,
-        role,
+        role: normalizedRole,
         college: normalizeCollege(college),
         gender: gender || 'prefer_not_to_say',
         usn: usn || '',

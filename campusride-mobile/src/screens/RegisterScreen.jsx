@@ -273,7 +273,6 @@ export default function RegisterScreen({ navigation }) {
     if (password !== confirm) return 'Passwords do not match';
     if (!gender)          return 'Please select your gender';
     if (emergency.trim() && emergency.trim().length !== 10) return 'Emergency contact must be exactly 10 digits';
-    if (!['seeker', 'provider', 'both'].includes(role)) return 'Invalid registration role selected.';
     if (!selfieUri)      return 'Selfie capture is compulsory. Please take a live selfie using front camera.';
     if (!docs.collegeId) return 'College ID Card photo is compulsory. Please upload.';
     return null;
