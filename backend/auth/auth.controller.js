@@ -13,6 +13,11 @@ const {
   setEmailSenderForTesting,
 } = require('../services/email/gmail.service');
 
+// Pre-computed dummy bcrypt hash for constant-time comparison when user email does not exist
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+const GENERIC_LOGIN_ERROR = 'Invalid email or password';
+const GENERIC_RESET_OTP_MSG = 'If an account exists with this email, a verification OTP has been sent. Valid for 10 minutes.';
+
 // ── Shared Persistent OTP helpers (MongoDB TTL-backed) ────────────
 const hashSecret = (val) => crypto.createHash('sha256').update(String(val)).digest('hex');
 const OTP_EMAIL_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -472,12 +477,16 @@ const MAX_LOGIN_LOCKOUT_MS = 24 * 60 * 60 * 1000; // Cap escalation at 24 hours
 const login = async (req, res) => {
   try {
     const { email, password, deviceId, forceLogout } = req.body;
-    if (!email || !password)
+    if (!email || typeof email !== 'string' || !password || typeof password !== 'string')
       return res.status(400).json({ message: 'Email and password are required' });
 
-    const safeLoginEmail = String(email).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const safeLoginEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeLoginEmail}$`, 'i') } });
-    if (!user) return res.status(400).json({ message: 'No account found with this email. Please register first.' });
+    if (!user) {
+      // Timing parity with real bcrypt verification so unknown emails cannot be enumerated
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
+    }
 
     const now = new Date();
     if (user.lockUntil && new Date(user.lockUntil).getTime() > now.getTime()) {
@@ -531,7 +540,7 @@ const login = async (req, res) => {
         });
       }
 
-      return res.status(400).json({ message: 'Incorrect password. Please try again.' });
+      return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
     }
 
     if (user.blocked || user.isBlocked) {
@@ -640,8 +649,8 @@ const sendOtp = async (req, res) => {
 
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (!user) {
-      // Generic response to prevent account enumeration
-      return res.json({ message: 'If an account exists with this email, a verification OTP request has been submitted. Valid for 10 minutes.' });
+      // Identical generic response as existing user to prevent account enumeration
+      return res.json({ message: GENERIC_RESET_OTP_MSG });
     }
 
     // Cryptographically secure 6-digit OTP (100000 to 999999) + atomic cooldown/rate reservation
@@ -678,7 +687,7 @@ const sendOtp = async (req, res) => {
               '<p style="color:#7D93AC;font-size:12px;margin-top:24px;">If you did not initiate this request, you can disregard this email. Support: <a href="mailto:admin@hogo.company" style="color:#27C7B5;">admin@hogo.company</a></p>' +
               '</div>',
       });
-      res.json({ message: 'Verification OTP accepted for delivery to your email. Valid for 10 minutes.' });
+      res.json({ message: GENERIC_RESET_OTP_MSG });
     } catch (mailErr) {
       await OtpChallenge.deleteOne({ key: storeKey, secretHash: otpHash }).catch(() => {});
       console.error('Email delivery error:', sanitizeEmailError(mailErr.message));
@@ -904,7 +913,11 @@ const sendRegistrationEmailOtp = async (req, res) => {
 
     const existingUser = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
     if (existingUser) {
-      return res.status(400).json({ message: existingUser.blocked ? 'This account has been blocked.' : 'An account already exists with this email.' });
+      // Return identical neutral payload so registration OTP cannot enumerate existing or blocked accounts
+      return res.json({
+        message: 'Email verification OTP request accepted for delivery via Gmail. Valid for 10 minutes.',
+        cooldownSec: 60,
+      });
     }
 
     const otp = crypto.randomInt(100000, 1000000).toString();

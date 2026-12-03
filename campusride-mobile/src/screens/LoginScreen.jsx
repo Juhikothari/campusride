@@ -46,7 +46,7 @@ export default function LoginScreen({ navigation }) {
           ]
         );
       } else {
-        setError(err.message || 'Login failed. Check your credentials.');
+        setError(err.message || 'Invalid email or password.');
       }
     } finally {
       setLoading(false);

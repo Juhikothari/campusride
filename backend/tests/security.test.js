@@ -4623,3 +4623,94 @@ test('TASK 4: Per-account login lockout locks after 5 failures, escalates, and r
     await User.deleteOne({ _id: user._id });
   }
 });
+
+test('TASK 5: No account enumeration on login, forgot-password/send-otp, and registration OTP send', async () => {
+  const { setEmailSenderForTesting } = require('../services/email/gmail.service');
+  const bcrypt = require('bcryptjs');
+  const ts = Date.now() + 505;
+  const knownEmail = `enum.known.${ts}@rnsit.ac.in`;
+  const unknownEmail = `enum.unknown.${ts}@rnsit.ac.in`;
+  const blockedEmail = `enum.blocked.${ts}@rnsit.ac.in`;
+
+  const knownUser = await User.create({
+    name: 'Enum Known User',
+    email: knownEmail,
+    phone: `96222${String(ts).slice(-5)}`,
+    password: await bcrypt.hash('StrongPass123!', 4),
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+  });
+  const blockedAcct = await User.create({
+    name: 'Enum Blocked User',
+    email: blockedEmail,
+    phone: `96221${String(ts).slice(-5)}`,
+    password: await bcrypt.hash('StrongPass123!', 4),
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+    blocked: true,
+  });
+
+  setEmailSenderForTesting(async () => ({ provider: 'gmail', messageId: 'enum-test-msg-id' }));
+  try {
+    // 1. Login: unknown email vs wrong password return IDENTICAL status and body
+    const unknownLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail, password: 'WrongPassword1!' }),
+    });
+    const wrongPassRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: knownEmail, password: 'WrongPassword1!' }),
+    });
+    assert.equal(unknownLoginRes.status, 400);
+    assert.equal(wrongPassRes.status, 400);
+    const unknownBody = await unknownLoginRes.json();
+    const wrongBody = await wrongPassRes.json();
+    assert.deepEqual(unknownBody, wrongBody);
+    assert.equal(unknownBody.message, 'Invalid email or password');
+
+    // 2. Forgot-password / send-otp: registered vs unregistered email return IDENTICAL status & message
+    const otpKnownRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: knownEmail }),
+    });
+    const otpUnknownRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail }),
+    });
+    assert.equal(otpKnownRes.status, 200);
+    assert.equal(otpUnknownRes.status, 200);
+    assert.deepEqual(await otpKnownRes.json(), await otpUnknownRes.json());
+
+    // 3. Registration email OTP send does NOT leak existing or blocked user status
+    const regKnownRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: knownEmail, college: 'RNS Institute of Technology (RNSIT)', role: 'seeker' }),
+    });
+    const regBlockedRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: blockedEmail, college: 'RNS Institute of Technology (RNSIT)', role: 'seeker' }),
+    });
+    const regFreshRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail, college: 'RNS Institute of Technology (RNSIT)', role: 'seeker' }),
+    });
+    assert.equal(regKnownRes.status, 200);
+    assert.equal(regBlockedRes.status, 200);
+    assert.equal(regFreshRes.status, 200);
+    const regKnownJson = await regKnownRes.json();
+    const regBlockedJson = await regBlockedRes.json();
+    const regFreshJson = await regFreshRes.json();
+    assert.deepEqual(regKnownJson, regFreshJson);
+    assert.deepEqual(regBlockedJson, regFreshJson);
+  } finally {
+    setEmailSenderForTesting(null);
+    await User.deleteMany({ _id: { $in: [knownUser._id, blockedAcct._id] } });
+  }
+});
