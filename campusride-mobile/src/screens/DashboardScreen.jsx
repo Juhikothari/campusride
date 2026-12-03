@@ -606,7 +606,7 @@ export default function DashboardScreen({ navigation }) {
           AsyncStorage.getItem(`@checklist_done_${rId}_${uid}`).catch(() => null),
           AsyncStorage.getItem(`@checklist_items_${rId}_${uid}`).catch(() => null),
         ]);
-        const checklistDone = Boolean(activeSeekerBooking.checklistCompleted || activeSeekerBooking.rideId?.seekerChecklistCompleted || localDone === 'true');
+        const checklistDone = Boolean(activeSeekerBooking.checklistCompleted || localDone === 'true');
         if (checklistDone) {
           setInlineChecks(Object.fromEntries(PRERIDE_CHECKLIST_ITEMS.map(c => [c.key, true])));
         } else if (localItemsRaw) {
@@ -682,6 +682,8 @@ export default function DashboardScreen({ navigation }) {
       if (event === 'checklistCompleted') {
         setActiveTrip(prev => {
           if (!prev || (data?.rideId && String(prev._id || prev.id) !== String(data.rideId))) return prev;
+          const myUid = user?._id || user?.userId || user?.id;
+          const isDriverTrip = Boolean(myUid && String(prev.providerId?._id || prev.providerId) === String(myUid));
           const nextPax = Array.isArray(prev.passengersList)
             ? prev.passengersList.map(p => {
                 const matchBooking = data?.bookingId && String(p.bookingId) === String(data.bookingId);
@@ -689,9 +691,16 @@ export default function DashboardScreen({ navigation }) {
                 return (matchBooking || matchSeeker) ? { ...p, checklistCompleted: true } : p;
               })
             : prev.passengersList;
+          const allPaxDone = Array.isArray(nextPax) && nextPax.length > 0 && nextPax.every(p => Boolean(p.checklistCompleted));
+          const isMyChecklistEvent = Boolean(
+            (prev.myBookingId && data?.bookingId && String(prev.myBookingId) === String(data.bookingId)) ||
+            (myUid && data?.seekerId && String(myUid) === String(data.seekerId))
+          );
           return {
             ...prev,
-            seekerChecklistCompleted: Boolean(data?.seekerChecklistCompleted ?? prev.seekerChecklistCompleted ?? true),
+            seekerChecklistCompleted: isDriverTrip
+              ? Boolean(data?.seekerChecklistCompleted ?? allPaxDone ?? prev.seekerChecklistCompleted)
+              : (isMyChecklistEvent ? true : prev.seekerChecklistCompleted),
             passengersList: nextPax,
           };
         });

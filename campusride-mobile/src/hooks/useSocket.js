@@ -249,11 +249,26 @@ export const getSharedSocket = (userId, userType) => {
       });
     });
 
-    // ── Booking Accepted / Declined ──
+    // ── Booking Accepted / Declined / Cancelled ──
     globalSocket.on('booking-response', (data) => {
       if (!isForMe(data)) return;
       notifyAll('booking-response', data);
+      notifyAll('active-trip-changed', data);
       const status = data?.status || data?.booking?.status;
+      if (status === 'cancelled') {
+        notifyAll('rideCancelled', data);
+        showPushNotification({
+          title: '⚠️ Ride Cancelled',
+          body: data?.reason ? `Ride was cancelled: ${data.reason}` : 'Your booked ride was cancelled by the provider.',
+          data: {
+            ...data,
+            type: 'RIDE_CANCELLED',
+            screen: 'MyBookings',
+            status: 'cancelled',
+          },
+        });
+        return;
+      }
       const isAccepted = status === 'accepted';
       showPushNotification({
         title: isAccepted ? '✅ Booking Accepted!' : '❌ Ride Request Declined',

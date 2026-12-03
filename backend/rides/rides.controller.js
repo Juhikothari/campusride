@@ -42,15 +42,35 @@ exports.calculateFare = calculateFare;
 // ================= 3-HOUR AUTO-CANCEL HELPER =================
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 
+const getScheduledDateTimeMs = (ride) => {
+  if (!ride?.date) return 0;
+  const d = new Date(ride.date);
+  if (Number.isNaN(d.getTime())) return 0;
+  if (typeof ride.time === 'string') {
+    const m = ride.time.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+    if (m) {
+      let hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      const ampm = m[3] ? m[3].toUpperCase() : null;
+      if (ampm === 'PM' && hh < 12) hh += 12;
+      if (ampm === 'AM' && hh === 12) hh = 0;
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        const combined = new Date(d);
+        combined.setHours(hh, mm, 0, 0);
+        return combined.getTime();
+      }
+    }
+  }
+  return d.getTime();
+};
+
 const getRideExpiryReferenceMs = (ride) => {
   if (!ride) return Date.now();
   if (ride.status === 'in-progress') {
-    return ride.startedAt
-      ? new Date(ride.startedAt).getTime()
-      : new Date(ride.createdAt || ride.date || Date.now()).getTime();
+    return new Date(ride.startedAt || ride.passengerPickedUpAt || ride.updatedAt || ride.createdAt || ride.date || Date.now()).getTime();
   }
   const createdMs = ride.createdAt ? new Date(ride.createdAt).getTime() : 0;
-  const scheduledMs = ride.date ? new Date(ride.date).getTime() : 0;
+  const scheduledMs = getScheduledDateTimeMs(ride);
   return Math.max(createdMs, scheduledMs) || Date.now();
 };
 
@@ -92,13 +112,28 @@ const autoCancelStaleRides = async () => {
         });
         for (const b of affectedBookings) {
           if (b.seekerId) {
-            global.io.to(`user-${b.seekerId}`).to(`seeker-${b.seekerId}`).emit('booking-response', {
+            const sId = String(b.seekerId);
+            global.io.to(`user-${sId}`).to(`seeker-${sId}`).emit('rideCancelled', {
+              rideId: sr._id,
+              bookingId: b._id,
               status: 'cancelled',
-              booking: { _id: b._id, status: 'cancelled' },
+              reason: sr.cancelReason,
+              cancelledAt: now,
+              cancelledBy: 'system',
+            });
+            global.io.to(`user-${sId}`).to(`seeker-${sId}`).emit('booking-response', {
+              status: 'cancelled',
+              rideId: sr._id,
+              booking: { _id: b._id, rideId: sr._id, status: 'cancelled' },
               notification: {
                 title: '⏰ Ride Auto-Cancelled',
                 body: 'This ride exceeded the 3-hour window without completion and was automatically cancelled.',
               },
+            });
+            global.io.to(`user-${sId}`).to(`seeker-${sId}`).emit('active-trip-changed', {
+              rideId: sr._id,
+              bookingId: b._id,
+              status: 'cancelled',
             });
           }
         }
@@ -165,20 +200,18 @@ exports.createRide = async (req, res) => {
       });
     }
 
-    // ── Enforce 1 active ride per provider (can schedule future rides) ──
-    const schedMode = req.body.schedMode || 'now';
-    const isNowRide = schedMode === 'now';
+    // ── Enforce strictly 1 active/posted ride per provider ─────────
     const existingActiveRide = await Ride.findOne({
       providerId: userId,
       status: { $in: ['active', 'in-progress'] },
     });
 
     if (existingActiveRide) {
-      if (isNowRide || existingActiveRide.status === 'in-progress') {
-        return res.status(400).json({
-          message: 'You already have 1 active ride in progress. Complete or cancel your current ride before posting another immediate ride, or schedule this ride for a later time/date.'
-        });
-      }
+      return res.status(400).json({
+        code: 'ACTIVE_RIDE_EXISTS',
+        existingRideId: existingActiveRide._id,
+        message: 'You already have 1 active ride posted. Please cancel that ride to post another.',
+      });
     }
 
     // If user provided vehicle details on the fly, save them to profile
@@ -757,6 +790,7 @@ exports.searchRides = async (req, res) => {
 // ================= GET SINGLE RIDE =================
 exports.getRide = async (req, res) => {
   try {
+    await autoCancelStaleRides();
     const ride = await Ride.findById(req.params.id).populate(
       'providerId',
       'name phone usn rating gender college kycDocuments'
@@ -957,15 +991,19 @@ exports.submitChecklist = async (req, res) => {
       ride.providerChecklistDetails = req.body?.checklist || {};
       ride.preRideChecklist = { ...req.body, completedAt: new Date() };
     } else {
-      ride.seekerChecklistCompleted = true;
-      ride.seekerChecklistCompletedAt = new Date();
-      ride.seekerChecklistDetails = req.body?.checklist || {};
       if (booking) {
         booking.checklistCompleted = true;
         booking.checklistCompletedAt = new Date();
         booking.checklistDetails = req.body?.checklist || {};
         await booking.save();
       }
+      const allAccepted = await Booking.find({ rideId, status: 'accepted' }).select('checklistCompleted');
+      const allDone = allAccepted.length > 0 && allAccepted.every((b) => Boolean(b.checklistCompleted));
+      ride.seekerChecklistCompleted = allDone;
+      if (allDone) {
+        ride.seekerChecklistCompletedAt = new Date();
+      }
+      ride.seekerChecklistDetails = req.body?.checklist || {};
     }
     await ride.save();
 
@@ -1143,6 +1181,7 @@ exports.pickupPassenger = async (req, res) => {
     }
 
     ride.status = 'in-progress';
+    ride.startedAt = ride.startedAt || new Date();
     ride.passengerPickedUpAt = new Date();
     await ride.save();
 
@@ -1460,15 +1499,16 @@ exports.cancelRide = async (req, res) => {
       console.log(`Emitted rideCancelled event to ride-${rideId}`);
     }
 
-    // Deliver notification outside & inside app to each affected commuter
+    // Deliver real-time cancellation updates directly to each affected seeker BEFORE socket room eviction
     for (const b of affectedBookings) {
       try {
+        const sId = String(b.seekerId);
         const notif = new Notification({
           userId: b.seekerId,
           userType: 'seeker',
           type: 'RIDE_CANCELLED',
           title: '🚫 Ride Cancelled by Provider',
-          body: `Your scheduled ride from ${ride.pickup?.name || 'pickup'} was cancelled by the provider.${reason ? ' Reason: ' + reason : ''}`,
+          body: `Your scheduled ride from ${ride.pickup?.name || ride.pickup?.address || 'pickup'} was cancelled by the provider.${reason ? ' Reason: ' + reason : ''}`,
           data: { rideId: ride._id, bookingId: b._id }
         });
         await notif.save();
@@ -1478,7 +1518,32 @@ exports.cancelRide = async (req, res) => {
           data: { screen: 'MyBookings', rideId: String(ride._id) }
         }).catch(() => {});
         if (io) {
-          io.to(`user-${b.seekerId}`).to(`seeker-${b.seekerId}`).emit('new-notification', notif.toObject());
+          io.to(`user-${sId}`).to(`seeker-${sId}`).emit('new-notification', notif.toObject());
+          io.to(`user-${sId}`).to(`seeker-${sId}`).emit('rideCancelled', {
+            rideId: ride._id,
+            bookingId: b._id,
+            status: 'cancelled',
+            reason,
+            cancelledAt: ride.cancelledAt,
+            cancelledBy: 'provider',
+            recipientId: sId,
+          });
+          io.to(`user-${sId}`).to(`seeker-${sId}`).emit('booking-response', {
+            status: 'cancelled',
+            rideId: ride._id,
+            recipientId: sId,
+            booking: { _id: b._id, rideId: ride._id, status: 'cancelled', cancelReason: reason },
+            notification: {
+              title: notif.title,
+              body: notif.body,
+            },
+          });
+          io.to(`user-${sId}`).to(`seeker-${sId}`).emit('active-trip-changed', {
+            rideId: ride._id,
+            bookingId: b._id,
+            status: 'cancelled',
+            recipientId: sId,
+          });
         }
       } catch (e) {}
     }

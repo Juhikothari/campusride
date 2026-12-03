@@ -4,10 +4,22 @@ const Post = require('./community.model');
 const User = require('../users/users.model');
 const { sendServerError } = require('../utils/sanitize');
 
-// GET /api/community  — list posts for logged-in user's college
+const isCommunityAuthorized = (user, reqRole) => {
+  if (!user) return false;
+  if (user.role === 'admin' || reqRole === 'admin') return true;
+  return user.kycStatus === 'approved';
+};
+
+// GET /api/community  — list posts for logged-in user's college (KYC verified only)
 exports.getPosts = async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select('college');
+    const user = await User.findById(req.user.userId).select('college role kycStatus');
+    if (!isCommunityAuthorized(user, req.user.role)) {
+      return res.status(403).json({
+        code: 'KYC_REQUIRED',
+        message: 'Your KYC must be verified by campus admin before accessing Campus Community.',
+      });
+    }
     if (!user?.college) return res.status(400).json({ message: 'College not found for user' });
 
     const normalizedCollege = user.college.trim().toLowerCase();
@@ -54,7 +66,13 @@ exports.createPost = async (req, res) => {
     const { content, type, anonymous, attachments, scheduledAt } = req.body;
     if (!content?.trim()) return res.status(400).json({ message: 'Content is required' });
 
-    const user = await User.findById(req.user.userId).select('college');
+    const user = await User.findById(req.user.userId).select('college role kycStatus');
+    if (!isCommunityAuthorized(user, req.user.role)) {
+      return res.status(403).json({
+        code: 'KYC_REQUIRED',
+        message: 'Your KYC must be verified by campus admin before posting in Campus Community.',
+      });
+    }
     if (!user?.college) return res.status(400).json({ message: 'College not found for user' });
 
     let cleanType = type || 'tip';
@@ -102,6 +120,10 @@ exports.createPost = async (req, res) => {
 // POST / PATCH /api/community/:id/like - Track likes with toggle support
 exports.toggleLike = async (req, res) => {
   try {
+    const actor = await User.findById(req.user.userId).select('role kycStatus');
+    if (!isCommunityAuthorized(actor, req.user.role)) {
+      return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before interacting in Campus Community.' });
+    }
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
 
@@ -134,7 +156,10 @@ exports.addReply = async (req, res) => {
     const { content, anonymous } = req.body;
     if (!content?.trim()) return res.status(400).json({ message: 'Reply content required' });
 
-    const user = await User.findById(req.user.userId).select('name');
+    const user = await User.findById(req.user.userId).select('name role kycStatus');
+    if (!isCommunityAuthorized(user, req.user.role)) {
+      return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before replying in Campus Community.' });
+    }
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
 
@@ -241,7 +266,10 @@ exports.toggleJoinWalk = async (req, res) => {
     if (!post) return res.status(404).json({ message: 'Walk request not found' });
     if (post.type !== 'walk') return res.status(400).json({ message: 'Can only join walk requests' });
 
-    const user = await User.findById(req.user.userId).select('name usn college');
+    const user = await User.findById(req.user.userId).select('name usn college role kycStatus');
+    if (!isCommunityAuthorized(user, req.user.role)) {
+      return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before joining Walk Together.' });
+    }
     const userIdStr = req.user.userId.toString();
 
     if (!post.joinedUsers) post.joinedUsers = [];

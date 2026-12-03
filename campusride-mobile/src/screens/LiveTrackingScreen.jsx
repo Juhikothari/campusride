@@ -26,6 +26,20 @@ function fmt(s) {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
 
+function haversineDistKm(lat1, lon1, lat2, lon2) {
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export default function LiveTrackingScreen({ navigation, route }) {
   const { rideId: paramRideId } = route?.params || {};
   const { user } = useAuth();
@@ -219,6 +233,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
       } else if (event === 'checklistCompleted') {
         setRideInfo(prev => {
           if (!prev) return prev;
+          const myUid = user?._id || user?.id || user?.userId;
+          const myBookingId = prev.myBooking?._id ? String(prev.myBooking._id) : null;
+          const isMyChecklistEvent = Boolean(
+            (myBookingId && data?.bookingId && String(data.bookingId) === myBookingId) ||
+            (myUid && data?.seekerId && String(data.seekerId) === String(myUid))
+          );
           const nextPax = Array.isArray(prev.passengers)
             ? prev.passengers.map(p => {
                 const matchBooking = data?.bookingId && String(p._id || p.bookingId) === String(data.bookingId);
@@ -226,9 +246,16 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 return (matchBooking || matchSeeker) ? { ...p, checklistCompleted: true } : p;
               })
             : prev.passengers;
+          const acceptedPax = Array.isArray(nextPax) ? nextPax.filter(p => p.status === 'accepted') : [];
+          const allAcceptedDone = acceptedPax.length > 0 && acceptedPax.every(p => Boolean(p.checklistCompleted));
           return {
             ...prev,
-            seekerChecklistCompleted: Boolean(data?.seekerChecklistCompleted ?? prev.seekerChecklistCompleted ?? true),
+            myBooking: isMyChecklistEvent && prev.myBooking
+              ? { ...prev.myBooking, checklistCompleted: true }
+              : prev.myBooking,
+            seekerChecklistCompleted: typeof data?.seekerChecklistCompleted === 'boolean'
+              ? data.seekerChecklistCompleted
+              : allAcceptedDone,
             passengers: nextPax,
           };
         });
@@ -240,7 +267,13 @@ export default function LiveTrackingScreen({ navigation, route }) {
         refreshRideSnapshot();
       } else if (event === 'rideCompleted') {
         setRideInfo(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
+      } else if (event === 'rideCancelled') {
+        setRideInfo(prev => prev ? ({ ...prev, status: 'cancelled', cancelReason: data?.reason || prev.cancelReason }) : prev);
+        refreshRideSnapshot();
       } else if (event === 'booking-cancelled' || event === 'active-trip-changed' || event === 'new-booking' || event === 'booking-response') {
+        if (event === 'booking-response' && data?.status === 'cancelled') {
+          setRideInfo(prev => prev ? ({ ...prev, status: 'cancelled', cancelReason: data?.reason || prev.cancelReason }) : prev);
+        }
         refreshRideSnapshot();
       }
     });
@@ -404,6 +437,27 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const effectiveDriverCoords = isDriver
     ? (userLat && userLng ? { latitude: userLat, longitude: userLng } : (driverCoords || pickupCoords))
     : (driverCoords || pickupCoords || (userLat && userLng ? { latitude: userLat, longitude: userLng } : null));
+
+  const fallbackLeg1Stats = useMemo(() => {
+    if (!effectiveDriverCoords || !effectivePickupCoord) return { distText: '', etaText: '' };
+    const dist = haversineDistKm(
+      Number(effectiveDriverCoords.latitude),
+      Number(effectiveDriverCoords.longitude),
+      Number(effectivePickupCoord.latitude),
+      Number(effectivePickupCoord.longitude)
+    );
+    if (!Number.isFinite(dist)) return { distText: '', etaText: '' };
+    const mins = Math.max(1, Math.round((dist / 22) * 60));
+    return {
+      distText: dist < 0.2 ? 'Nearby (<200m)' : `${dist.toFixed(1)} km`,
+      etaText: `~${mins} min`,
+    };
+  }, [
+    effectiveDriverCoords?.latitude,
+    effectiveDriverCoords?.longitude,
+    effectivePickupCoord?.latitude,
+    effectivePickupCoord?.longitude,
+  ]);
 
   const requestDeviceLocationAccess = useCallback(async (fromUserAction = false) => {
     try {
@@ -1305,7 +1359,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
-      <TopHeader title="HOGO Track" subtitle="Live Route & Navigation" showBack={navigation?.canGoBack ? navigation.canGoBack() : true} />
+      <TopHeader title="HOGO Track" subtitle="Live Route & Navigation" showBack={true} />
 
       {lookingUp || loading ? (
         <View style={styles.centerContainer}>
@@ -1469,23 +1523,71 @@ export default function LiveTrackingScreen({ navigation, route }) {
               </TouchableOpacity>
             )}
 
-            {/* Interactive Native MapLibre + OSM Map */}
-            <LiveMapView
-              pickup={isDriver && mapExtraPickups.length > 0 ? null : mapPickupProp}
-              drop={mapDropProp}
-              dropBadgeLabel={isDriver ? 'DESTINATION' : 'DROP'}
-              driverLocation={mapDriverProp}
-              followDriver={followDriver}
-              onFollowChange={setFollowDriver}
-              driverStale={driverStale}
-              extraPickups={mapExtraPickups}
-              extraDrops={mapExtraDrops}
-              coordinates={routeCoordinates}
-              leg1Coordinates={leg1Coords}
-              leg2Coordinates={leg2Coords}
-              height={isMapExpanded ? 460 : 320}
-              style={{ marginBottom: 12 }}
-            />
+            {/* Interactive Native MapLibre + OSM Map (Rapido-style pickup view for seekers before pickup) */}
+            {(() => {
+              const mb = rideInfo?.myBooking || null;
+              const mbArrived = Boolean(mb ? mb.riderArrived : rideInfo?.riderReachedSeeker);
+              const mbPickedUp = Boolean(
+                isDriver ||
+                rideInfo?.status === 'completed' ||
+                (mb && (mb.stopStatus === 'picked_up' || mb.stopStatus === 'dropped'))
+              );
+              const etaDisplay = leg1Duration || fallbackLeg1Stats.etaText || '~3 min';
+              const distDisplay = leg1Distance || fallbackLeg1Stats.distText;
+              return (
+                <>
+                  {!isDriver && !mbPickedUp && (
+                    <View
+                      style={{
+                        backgroundColor: mbArrived ? 'rgba(0, 168, 150, 0.14)' : 'rgba(0, 229, 255, 0.12)',
+                        borderWidth: 1,
+                        borderColor: mbArrived ? '#007F73' : '#00E5FF',
+                        borderRadius: radius.md,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        marginBottom: 10,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: mbArrived ? '#007F73' : '#00E5FF', fontSize: 12.5, fontWeight: '800' }}>
+                          {mbArrived ? '🟢 Provider Reached Your Pickup' : `🛵 Arriving in ${etaDisplay}`}
+                        </Text>
+                        <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2 }}>
+                          {mbArrived
+                            ? 'Meet your buddy and finish safety checklist to start trip'
+                            : `Showing live route from provider to your pickup${distDisplay ? ` (${distDisplay})` : ''}`}
+                        </Text>
+                      </View>
+                      {!mbArrived && (
+                        <View style={{ backgroundColor: '#00E5FF', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
+                          <Text style={{ color: '#0B1623', fontSize: 11, fontWeight: '900' }}>{etaDisplay}</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  <LiveMapView
+                    pickup={isDriver && mapExtraPickups.length > 0 ? null : mapPickupProp}
+                    drop={mbPickedUp ? mapDropProp : null}
+                    dropBadgeLabel={isDriver ? 'DESTINATION' : 'DROP'}
+                    driverLocation={mapDriverProp}
+                    followDriver={followDriver}
+                    onFollowChange={setFollowDriver}
+                    driverStale={driverStale}
+                    extraPickups={mbPickedUp ? mapExtraPickups : []}
+                    extraDrops={mbPickedUp ? mapExtraDrops : []}
+                    coordinates={mbPickedUp ? routeCoordinates : []}
+                    leg1Coordinates={leg1Coords}
+                    leg2Coordinates={mbPickedUp ? leg2Coords : []}
+                    height={isMapExpanded ? 460 : 320}
+                    style={{ marginBottom: 12 }}
+                  />
+                </>
+              );
+            })()}
             {routeUnavailable && (
               <Text style={{ color: colors.text3, fontSize: 11, textAlign: 'center', marginBottom: 8 }}>
                 Route preview unavailable (OSRM unreachable or no road route). Showing exact location markers.
@@ -1619,7 +1721,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
               <View style={styles.telemetryItem}>
                 <Text style={styles.telemetryLabel}>TO PICKUP</Text>
                 <Text style={[styles.telemetryVal, { color: '#00E5FF' }]}>
-                  {myArrived || myPickedUp ? 'Reached 🟢' : (leg1Duration || leg1Distance || 'Approaching')}
+                  {myArrived || myPickedUp ? 'Reached 🟢' : (leg1Duration || fallbackLeg1Stats.etaText || leg1Distance || fallbackLeg1Stats.distText || 'Approaching')}
                 </Text>
               </View>
               <View style={styles.telemetryDivider} />

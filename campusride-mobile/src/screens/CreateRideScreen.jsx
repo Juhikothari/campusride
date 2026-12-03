@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, KeyboardAvoidingView, Platform, Modal,
-  ActivityIndicator, Alert as RNAlert,
+  ActivityIndicator, Alert as RNAlert, DeviceEventEmitter,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -136,6 +136,8 @@ export default function CreateRideScreen({ navigation }) {
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false);
   const [expandedHistoryIndex, setExpandedHistoryIndex] = useState(null);
   const [hasActiveRide, setHasActiveRide] = useState(false);
+  const [activeRide, setActiveRide] = useState(null);
+  const [cancellingActiveRide, setCancellingActiveRide] = useState(false);
   const [hasActiveSeekerBooking, setHasActiveSeekerBooking] = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [success,     setSuccess]     = useState(null);
@@ -239,8 +241,10 @@ export default function CreateRideScreen({ navigation }) {
       const active = list.find(r => r.status === 'active' || r.status === 'in-progress');
       if (active) {
         setHasActiveRide(true);
-        // Default to scheduling so provider can still plan ahead
-        setSchedMode('later');
+        setActiveRide(active);
+      } else {
+        setHasActiveRide(false);
+        setActiveRide(null);
       }
 
       const bList = bRes.status === 'fulfilled'
@@ -398,7 +402,7 @@ export default function CreateRideScreen({ navigation }) {
 
   if (user?.kycStatus !== 'approved') return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
-      <TopHeader title="Need a Ride" subtitle="Campus Verification" />
+      <TopHeader title="Need a Ride" subtitle="Campus Verification" showBack={true} />
       <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
         <Text style={{ fontSize: 44, marginBottom: 12 }}>🛡️</Text>
         <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 8 }}>
@@ -502,8 +506,36 @@ export default function CreateRideScreen({ navigation }) {
       return;
     }
 
-    if (hasActiveRide && schedMode === 'now') {
-      setError('You already have 1 active ride in progress. You can only offer 1 active ride at a time, but you can schedule future rides using the Schedule option.');
+    const performCancelExistingRide = async () => {
+      if (!activeRide?._id || cancellingActiveRide) return;
+      setCancellingActiveRide(true);
+      try {
+        await api.cancelRide(activeRide._id, 'Cancelled to post a new ride');
+        setHasActiveRide(false);
+        setActiveRide(null);
+        setError('');
+        DeviceEventEmitter.emit('ACTIVE_TRIP_UPDATED');
+        RNAlert.alert('Ride Cancelled', 'Your previous posted ride has been cancelled. You can now post your new ride.');
+      } catch (cancelErr) {
+        RNAlert.alert('Cancel Failed', cancelErr?.message || 'Could not cancel existing ride.');
+      } finally {
+        setCancellingActiveRide(false);
+      }
+    };
+
+    if (hasActiveRide) {
+      const msg = 'You already have 1 active ride posted. Cancel that ride to post another.';
+      setError(msg);
+      RNAlert.alert(
+        'Active Ride Already Posted',
+        msg,
+        [
+          ...(activeRide?._id
+            ? [{ text: 'Cancel Existing Ride', style: 'destructive', onPress: performCancelExistingRide }]
+            : [{ text: 'View Posted Rides', onPress: () => navigation.navigate('ProviderBookings') }]),
+          { text: 'OK', style: 'cancel' },
+        ]
+      );
       return;
     }
 
@@ -545,33 +577,48 @@ export default function CreateRideScreen({ navigation }) {
       }
       setSuccess(ride);
     } catch (e) {
-      setError(e.message || 'Failed to create ride');
+      const errMsg = e.message || 'Failed to create ride';
+      setError(errMsg);
+      if (e?.code === 'ACTIVE_RIDE_EXISTS' || /already have (1|an) active/i.test(errMsg)) {
+        setHasActiveRide(true);
+        RNAlert.alert(
+          'Active Ride Already Posted',
+          'You already have 1 active ride posted. Cancel that ride to post another.',
+          [
+            { text: 'View / Cancel Posted Ride', onPress: () => navigation.navigate('ProviderBookings') },
+            { text: 'OK', style: 'cancel' },
+          ]
+        );
+      }
     } finally {
       setLoading(false);
     }
   };
 
   if (success) return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }} edges={['top']}>
-      <Text style={{ fontSize: 60, marginBottom: 16 }}>🎉</Text>
-      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' }}>Ride Posted Successfully!</Text>
-      <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14, textAlign: 'center', marginBottom: 32, lineHeight: 20 }}>
-        Your ride is now visible to students from {user?.college || 'your campus'}.
-      </Text>
-      <Btn label="View Ride Requests" onPress={() => navigation.navigate('ProviderBookings')} style={{ width: '100%', marginBottom: 12 }} />
-      <Btn
-        label="Post Another Ride"
-        onPress={() => setSuccess(null)}
-        variant="outline"
-        style={{ width: '100%', borderColor: isDark ? colors.border : '#cbd5e1' }}
-        textStyle={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}
-      />
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
+      <TopHeader title="Ride Posted" subtitle="Offer your ride" showBack={true} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg }}>
+        <Text style={{ fontSize: 60, marginBottom: 16 }}>🎉</Text>
+        <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' }}>Ride Posted Successfully!</Text>
+        <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14, textAlign: 'center', marginBottom: 32, lineHeight: 20 }}>
+          Your ride is now visible to students from {user?.college || 'your campus'}.
+        </Text>
+        <Btn label="View Ride Requests" onPress={() => navigation.navigate('ProviderBookings')} style={{ width: '100%', marginBottom: 12 }} />
+        <Btn
+          label="Back to Home"
+          onPress={() => navigation.navigate('Home')}
+          variant="outline"
+          style={{ width: '100%', borderColor: isDark ? colors.border : '#cbd5e1' }}
+          textStyle={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}
+        />
+      </View>
     </SafeAreaView>
   );
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
-      <TopHeader title="Need a Ride" subtitle="Offer your ride and split cost" showBack={navigation.canGoBack()} />
+      <TopHeader title="Need a Ride" subtitle="Offer your ride and split cost" showBack={true} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -752,29 +799,76 @@ export default function CreateRideScreen({ navigation }) {
           {/* Active Ride In-Progress Notice */}
           {hasActiveRide && (
             <View style={{
-              backgroundColor: 'rgba(0, 168, 150, 0.1)',
+              backgroundColor: 'rgba(201, 54, 54, 0.1)',
               borderWidth: 1,
-              borderColor: colors.accent,
+              borderColor: '#C93636',
               borderRadius: radius.md,
               padding: 12,
               marginBottom: 14,
             }}>
-              <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '800' }}>
-                ⚠️ 1 Active Ride Already in Progress
+              <Text style={{ color: '#C93636', fontSize: 13, fontWeight: '800' }}>
+                ⚠️ Already 1 Active Ride Posted
               </Text>
               <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11.5, marginTop: 3, lineHeight: 16 }}>
-                You already have an active ride posted. Providers may only offer 1 active ride at a time, but you can schedule future rides using the Schedule option below.
+                You already have 1 active ride posted. Cancel that ride to post another.
               </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                {activeRide?._id && (
+                  <TouchableOpacity
+                    disabled={cancellingActiveRide}
+                    onPress={async () => {
+                      setCancellingActiveRide(true);
+                      try {
+                        await api.cancelRide(activeRide._id, 'Cancelled to post a new ride');
+                        setHasActiveRide(false);
+                        setActiveRide(null);
+                        setError('');
+                        DeviceEventEmitter.emit('ACTIVE_TRIP_UPDATED');
+                        RNAlert.alert('Ride Cancelled', 'Previous ride cancelled. You can now post another ride.');
+                      } catch (cancelErr) {
+                        RNAlert.alert('Cancel Failed', cancelErr?.message || 'Could not cancel existing ride.');
+                      } finally {
+                        setCancellingActiveRide(false);
+                      }
+                    }}
+                    style={{
+                      backgroundColor: '#C93636',
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: radius.sm,
+                    }}
+                  >
+                    <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>
+                      {cancellingActiveRide ? 'Cancelling...' : '✕ Cancel Existing Ride'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('ProviderBookings')}
+                  style={{
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: radius.sm,
+                  }}
+                >
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12, fontWeight: '700' }}>
+                    View My Rides →
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
 
           {/* ── WHEN / SCHEDULE ── */}
           <Text style={styles.fieldLabel}>WHEN?</Text>
-          <TogglePill
-            options={[{ value: 'now', label: '🚗 Depart Now' }, { value: 'later', label: '🗓 Schedule' }]}
-            value={schedMode}
-            onChange={setSchedMode}
-          />
+          <View style={{ marginBottom: spacing.md }}>
+            <TogglePill
+              options={[{ value: 'now', label: '🚗 Depart Now' }, { value: 'later', label: '🗓 Schedule' }]}
+              value={schedMode}
+              onChange={setSchedMode}
+            />
+          </View>
 
           {schedMode === 'later' && (
             <View style={{ marginTop: spacing.sm, marginBottom: spacing.md }}>
@@ -1122,7 +1216,7 @@ const styles = StyleSheet.create({
   vSelectText: { color: colors.text2, fontSize: 12 },
   vSelectTextActive: { color: colors.accent, fontWeight: '700' },
 
-  womenToggle: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface2, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: spacing.md },
+  womenToggle: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface2, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: 14, marginTop: spacing.sm, marginBottom: spacing.md },
   womenToggleActive: { borderColor: colors.pink, backgroundColor: 'rgba(233,30,140,0.08)' },
   womenToggleTitle: { color: colors.text, fontSize: 14, fontWeight: '600', marginBottom: 2 },
   toggleDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.border },

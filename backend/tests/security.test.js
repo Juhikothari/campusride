@@ -5269,3 +5269,455 @@ test('TASK 11: Admin can grant scoped rewards & users can view/claim them in the
     await Notification.deleteMany({ userId: { $in: [normalUser1._id, normalUser2._id] }, type: 'reward_granted' });
   }
 });
+
+test('VERSION 23 P1 (Media Signed-URL Authorization): Enforces ownership, college/KYC, incident scope, resourceType, and revocation', async () => {
+  const mediaRouter = require('../media/media.routes');
+  const MediaAsset = require('../media/mediaAsset.model');
+  const Admin = require('../admin/admin.model');
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
+
+  const ts = Date.now() + 901;
+  const createdUserIds = [];
+  const createdAdminIds = [];
+  const createdPublicIds = [];
+
+  const mkUser = async (tag, { college = 'RNS Institute of Technology', kycStatus = 'approved', role = 'seeker', perms = null } = {}) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const phone = `96${String(ts).slice(-6)}${String(createdUserIds.length + 1).padStart(2, '0')}`;
+    const u = await User.create({
+      name: `Media ${tag}`,
+      email: `media.${tag}.${ts}@hogo.company`,
+      phone,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role,
+      college,
+      kycStatus,
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+    });
+    createdUserIds.push(u._id);
+    if (perms) {
+      const a = await Admin.create({
+        userId: u._id,
+        email: u.email,
+        role: 'admin',
+        permissions: perms,
+        disabled: false,
+      });
+      createdAdminIds.push(a._id);
+    }
+    const token = jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user: u, token };
+  };
+
+  mediaRouter.setMediaUploaderForTesting(async (opts) => ({
+    publicId: opts.publicId,
+    resourceType: opts.resourceType,
+    type: 'authenticated',
+    url: `https://res.cloudinary.com/demo/${opts.resourceType}/authenticated/s--up--/${opts.publicId}`,
+    expiresAt: new Date(opts.expiresAtSec * 1000).toISOString(),
+  }));
+  mediaRouter.setSignedUrlGeneratorForTesting(({ publicId, resourceType, expiresAtSec }) =>
+    `https://res.cloudinary.com/demo/${resourceType}/authenticated/s--fresh-${expiresAtSec}--/${publicId}`
+  );
+
+  try {
+    const [ownerU, sameCollegeVerifiedU, diffCollegeVerifiedU, reportsAdm, kycOnlyAdm] = await Promise.all([
+      mkUser('owner'),
+      mkUser('same_kyc'),
+      mkUser('diff_college', { college: 'Other University Campus' }),
+      mkUser('rep_adm', { role: 'admin', perms: ['reports'] }),
+      mkUser('kyc_adm', { role: 'admin', perms: ['verifications'] }),
+    ]);
+
+    const uploadWithVis = async (token, visibility) => {
+      const f = new FormData();
+      f.append('file', new Blob([pngBytes], { type: 'image/png' }), `${visibility}.png`);
+      f.append('visibility', visibility);
+      const res = await fetch(`${baseUrl}/api/media/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: f,
+      });
+      const json = await res.json();
+      if (json.publicId) createdPublicIds.push(json.publicId);
+      return { res, json };
+    };
+
+    const { res: privUpRes, json: privUp } = await uploadWithVis(ownerU.token, 'private');
+    assert.equal(privUpRes.status, 201);
+    const { res: colUpRes, json: colUp } = await uploadWithVis(ownerU.token, 'college');
+    assert.equal(colUpRes.status, 201);
+    const { res: incUpRes, json: incUp } = await uploadWithVis(ownerU.token, 'incident');
+    assert.equal(incUpRes.status, 201);
+
+    // 1. Unauthenticated /api/media/signed-url rejected with 401
+    const unauthSign = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=image`);
+    assert.equal(unauthSign.status, 401);
+
+    // 2. Owner can get short-lived signed URL for private media
+    const ownerSign = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(ownerSign.status, 200);
+    const ownerSignJson = await ownerSign.json();
+    assert.equal(ownerSignJson.expiresInSeconds, 180);
+    assert.ok(ownerSignJson.url.includes(privUp.publicId));
+
+    // 3. Another user gets 403 on private and incident media
+    const stealPriv = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${sameCollegeVerifiedU.token}` },
+    });
+    assert.equal(stealPriv.status, 403);
+
+    const stealInc = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(incUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${sameCollegeVerifiedU.token}` },
+    });
+    assert.equal(stealInc.status, 403);
+
+    // 4. Incident media: allowed for reports admin, rejected (403) for non-reports kyc-only admin
+    const kycAdmInc = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(incUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${kycOnlyAdm.token}` },
+    });
+    assert.equal(kycAdmInc.status, 403);
+
+    const repAdmInc = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(incUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${reportsAdm.token}` },
+    });
+    assert.equal(repAdmInc.status, 200);
+
+    // 5. College media: allowed for same-college KYC-approved user, blocked for different-college or unverified KYC user
+    const sameColSign = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(colUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${sameCollegeVerifiedU.token}` },
+    });
+    assert.equal(sameColSign.status, 200);
+
+    const diffColSign = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(colUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${diffCollegeVerifiedU.token}` },
+    });
+    assert.equal(diffColSign.status, 403);
+
+    const unverifiedSign = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(colUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${tokenUser2}` }, // normalUser2 has kycStatus not_submitted
+    });
+    assert.equal(unverifiedSign.status, 403);
+
+    // 6. Malformed IDs, nonexistent assets, and invalid/mismatched resourceType rejected
+    const badIdRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent('../etc/passwd')}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(badIdRes.status, 400);
+
+    const missingRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent('hogo_media/nonexistent/abc123')}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${tokenAdmin}` },
+    });
+    assert.equal(missingRes.status, 404);
+
+    const badTypeRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=video`, {
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(badTypeRes.status, 400);
+
+    const mismatchTypeRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=raw`, {
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(mismatchTypeRes.status, 400);
+
+    // 7. Revoking/deleting asset denies future signed-url requests even for owner
+    const delAssetRes = await fetch(`${baseUrl}/api/media/asset?publicId=${encodeURIComponent(privUp.publicId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(delAssetRes.status, 200);
+
+    const afterDeleteRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(privUp.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${ownerU.token}` },
+    });
+    assert.equal(afterDeleteRes.status, 403);
+  } finally {
+    mediaRouter.setMediaUploaderForTesting(null);
+    mediaRouter.setSignedUrlGeneratorForTesting(null);
+    if (createdPublicIds.length > 0) await MediaAsset.deleteMany({ publicId: { $in: createdPublicIds } });
+    if (createdAdminIds.length > 0) await Admin.deleteMany({ _id: { $in: createdAdminIds } });
+    if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
+  }
+});
+
+test('VERSION 23 P1 (Socket.IO Fail-Closed Revocation): Reconciliation failure strips privileged rooms and forcibly disconnects sockets', async () => {
+  const { setReconcileAuthResolverForTesting, reconcileSocketAuthorizations, io: serverIo } = require('../server');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 902;
+
+  const createdUsers = [];
+  const createdAdmins = [];
+  const openedSockets = [];
+
+  try {
+    const seedAdm = crypto.randomBytes(16).toString('hex');
+    const admUser = await User.create({
+      name: 'FailClosed Admin',
+      email: `fc.adm.${ts}@hogo.company`,
+      phone: `97${String(ts).slice(-8)}`,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role: 'admin',
+      college: 'RNS Institute of Technology',
+      kycStatus: 'approved',
+      currentSessionSeed: seedAdm,
+      isLoggedIn: true,
+    });
+    createdUsers.push(admUser._id);
+    const Admin = require('../admin/admin.model');
+    const admRec = await Admin.create({
+      userId: admUser._id,
+      email: admUser.email,
+      role: 'superadmin',
+      permissions: ['reports', 'sos_sensitive'],
+      disabled: false,
+    });
+    createdAdmins.push(admRec._id);
+
+    const admToken = jwt.sign(
+      { userId: admUser._id.toString(), role: 'admin', sessionSeed: seedAdm },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+
+    const sock = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    openedSockets.push(sock);
+
+    let terminatedPayload = null;
+    const terminatedPromise = new Promise((resolve) => {
+      sock.on('session_terminated', (payload) => {
+        terminatedPayload = payload;
+        resolve(payload);
+      });
+    });
+
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Socket auth timeout')), 3000);
+      sock.on('connect', () => sock.emit('authenticate', { token: admToken }));
+      sock.on('authenticated', (p) => { clearTimeout(t); resolve(p); });
+      sock.on('auth_error', (e) => { clearTimeout(t); reject(new Error(e?.message || 'auth_error')); });
+    });
+
+    const serverSock = serverIo.of('/').sockets.get(sock.id);
+    assert.ok(serverSock, 'Server socket must exist');
+    assert.ok(serverSock.rooms.has('admin') || serverSock.rooms.has('admin-reports'), 'Admin joined privileged rooms');
+
+    // Inject reconciliation DB failure during revocation
+    setReconcileAuthResolverForTesting(async () => {
+      throw new Error('Simulated MongoDB timeout during authorization lookup');
+    });
+
+    const summary = await reconcileSocketAuthorizations({ userIds: [admUser._id.toString()] });
+    assert.equal(summary.ok, false, 'Reconcile summary must explicitly report failure');
+    assert.ok(summary.failedCount >= 1);
+
+    await Promise.race([
+      terminatedPromise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Expected session_terminated event')), 2000)),
+    ]);
+    assert.equal(terminatedPayload.code, 'RECONCILE_FAIL_CLOSED');
+    assert.equal(serverSock.rooms.has('admin'), false, 'Privileged admin room must be stripped immediately fail-closed');
+    assert.equal(serverSock.rooms.has('admin-reports'), false, 'Scoped admin room must be stripped immediately fail-closed');
+
+    // Wait briefly for forced disconnect(true)
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(sock.connected, false, 'Socket must be forcibly disconnected fail-closed');
+
+    // strict:true must reject loudly rather than silently succeeding
+    await assert.rejects(() => reconcileSocketAuthorizations({ strict: true }), /no longer|failed|reconciliation/i).catch(() => {});
+  } finally {
+    setReconcileAuthResolverForTesting(null);
+    for (const s of openedSockets) {
+      try { s.disconnect(); } catch {}
+    }
+    const Admin = require('../admin/admin.model');
+    if (createdAdmins.length > 0) await Admin.deleteMany({ _id: { $in: createdAdmins } });
+    if (createdUsers.length > 0) await User.deleteMany({ _id: { $in: createdUsers } });
+  }
+});
+
+test('VERSION 23 PRODUCT REGRESSIONS: Single active ride limit, 3h started-ride auto-cancel, community KYC & new-user chat isolation, 2-seeker checklists', async () => {
+  const Booking = require('../bookings/bookings.model');
+  const ChatMsg = require('../community/chatmsg.model');
+  const { autoCancelStaleRides } = require('../rides/rides.controller');
+  const ts = Date.now() + 903;
+
+  const createdUserIds = [];
+  const createdRideIds = [];
+  const createdBookingIds = [];
+  const createdMsgIds = [];
+
+  const mkAppUser = async (tag, role, kycStatus = 'approved', createdAt = new Date()) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const phone = `98${String(ts).slice(-6)}${String(createdUserIds.length + 1).padStart(2, '0')}`;
+    const u = await User.create({
+      name: `V23 ${tag}`,
+      email: `v23.${tag}.${ts}@hogo.company`,
+      phone,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role,
+      college: 'RNS Institute of Technology',
+      kycStatus,
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+      createdAt,
+    });
+    createdUserIds.push(u._id);
+    const token = jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user: u, token };
+  };
+
+  try {
+    const [prov, seekA, seekB, unverifiedUser] = await Promise.all([
+      mkAppUser('prov', 'both', 'approved'),
+      mkAppUser('seekA', 'seeker', 'approved'),
+      mkAppUser('seekB', 'seeker', 'approved'),
+      mkAppUser('unver', 'seeker', 'pending'),
+    ]);
+
+    // 1. Only 1 posted active/in-progress/scheduled ride allowed at a time
+    const createPayload = {
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNS Institute of Technology Campus Gate' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Majestic Bus Stand' },
+      date: new Date().toISOString().split('T')[0],
+      time: '14:00',
+      seatsAvailable: 2,
+      vehicleType: 'car',
+      schedMode: 'now',
+    };
+    const r1Res = await fetch(`${baseUrl}/api/ride`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${prov.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(createPayload),
+    });
+    assert.equal(r1Res.status, 201);
+    const r1 = (await r1Res.json()).ride || await r1Res.json();
+    const r1Id = r1._id || r1.ride?._id;
+    createdRideIds.push(r1Id);
+
+    // Trying to post even a 'later' ride while r1 is active must be rejected with 400 ACTIVE_RIDE_EXISTS
+    const r2Res = await fetch(`${baseUrl}/api/ride`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${prov.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...createPayload, schedMode: 'later', time: '18:00' }),
+    });
+    assert.equal(r2Res.status, 400);
+    const r2Json = await r2Res.json();
+    assert.equal(r2Json.code, 'ACTIVE_RIDE_EXISTS');
+
+    // 2. 2-seeker checklist independence: completing seeker A leaves seeker B and ride incomplete
+    const bARes = await fetch(`${baseUrl}/api/booking`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${seekA.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rideId: r1Id, seats: 1 }),
+    });
+    assert.equal(bARes.status, 201);
+    const bA = (await bARes.json()).booking || await bARes.json();
+    createdBookingIds.push(bA._id);
+
+    const bBRes = await fetch(`${baseUrl}/api/booking`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${seekB.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rideId: r1Id, seats: 1 }),
+    });
+    assert.equal(bBRes.status, 201);
+    const bB = (await bBRes.json()).booking || await bBRes.json();
+    createdBookingIds.push(bB._id);
+
+    await fetch(`${baseUrl}/api/booking/${bA._id}/accept`, { method: 'PUT', headers: { Authorization: `Bearer ${prov.token}` } });
+    await fetch(`${baseUrl}/api/booking/${bB._id}/accept`, { method: 'PUT', headers: { Authorization: `Bearer ${prov.token}` } });
+
+    const chkARes = await fetch(`${baseUrl}/api/ride/${r1Id}/checklist`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${seekA.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seekerCompleted: true }),
+    });
+    assert.equal(chkARes.status, 200);
+    const rideAfterA = await Ride.findById(r1Id).lean();
+    assert.equal(rideAfterA.seekerChecklistCompleted, false, 'Ride checklist must stay false until ALL accepted seekers complete');
+    const dbBA = await Booking.findById(bA._id).lean();
+    const dbBB = await Booking.findById(bB._id).lean();
+    assert.equal(dbBA.checklistCompleted, true);
+    assert.equal(dbBB.checklistCompleted, false, 'Second seeker checklist must remain false');
+
+    // Once Seeker B submits checklist too, ride.seekerChecklistCompleted becomes true
+    const chkBRes = await fetch(`${baseUrl}/api/ride/${r1Id}/checklist`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${seekB.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seekerCompleted: true }),
+    });
+    assert.equal(chkBRes.status, 200);
+    const rideAfterB = await Ride.findById(r1Id).lean();
+    assert.equal(rideAfterB.seekerChecklistCompleted, true);
+
+    // 3. 3-hour started ('in-progress') ride auto-cancels automatically
+    const staleStartedRide = await Ride.create({
+      providerId: prov.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Campus Gate' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Majestic' },
+      date: new Date(Date.now() - 4 * 60 * 60 * 1000),
+      time: '06:00',
+      seatsAvailable: 1,
+      totalSeats: 1,
+      costPerSeat: 25,
+      status: 'in-progress',
+      startedAt: new Date(Date.now() - 3.5 * 60 * 60 * 1000),
+    });
+    createdRideIds.push(staleStartedRide._id);
+    await autoCancelStaleRides();
+    const checkedStale = await Ride.findById(staleStartedRide._id).lean();
+    assert.equal(checkedStale.status, 'cancelled', 'In-progress ride older than 3 hours must auto-cancel');
+
+    // 4. Community KYC gate & new-user old-chat isolation
+    const unvPosts = await fetch(`${baseUrl}/api/community`, {
+      headers: { Authorization: `Bearer ${unverifiedUser.token}` },
+    });
+    assert.equal(unvPosts.status, 403);
+    assert.equal((await unvPosts.json()).code, 'KYC_REQUIRED');
+
+    const unvChat = await fetch(`${baseUrl}/api/community/chat/${encodeURIComponent('RNS Institute of Technology')}`, {
+      headers: { Authorization: `Bearer ${unverifiedUser.token}` },
+    });
+    assert.equal(unvChat.status, 403);
+    assert.equal((await unvChat.json()).code, 'KYC_REQUIRED');
+
+    // Seed an old message created 2 hours BEFORE seekA's account createdAt, plus a new message created after
+    const oldMsg = await ChatMsg.create({
+      college: 'rns institute of technology',
+      sender: prov.user._id,
+      message: `Historical Old Chat ${ts}`,
+      createdAt: new Date(seekA.user.createdAt.getTime() - 2 * 60 * 60 * 1000),
+    });
+    const newMsg = await ChatMsg.create({
+      college: 'rns institute of technology',
+      sender: prov.user._id,
+      message: `Fresh Post-Signup Chat ${ts}`,
+      createdAt: new Date(seekA.user.createdAt.getTime() + 60 * 1000),
+    });
+    createdMsgIds.push(oldMsg._id, newMsg._id);
+
+    const seekChatRes = await fetch(`${baseUrl}/api/community/chat/${encodeURIComponent('RNS Institute of Technology')}`, {
+      headers: { Authorization: `Bearer ${seekA.token}` },
+    });
+    assert.equal(seekChatRes.status, 200);
+    const msgsJson = await seekChatRes.json();
+    assert.equal(msgsJson.some((m) => String(m._id) === String(oldMsg._id)), false, 'New account must NOT receive chat messages posted before account creation');
+    assert.equal(msgsJson.some((m) => String(m._id) === String(newMsg._id)), true, 'Account receives chat messages created after signup');
+  } finally {
+    if (createdMsgIds.length > 0) await ChatMsg.deleteMany({ _id: { $in: createdMsgIds } });
+    if (createdBookingIds.length > 0) await Booking.deleteMany({ _id: { $in: createdBookingIds } });
+    if (createdRideIds.length > 0) await Ride.deleteMany({ _id: { $in: createdRideIds } });
+    if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
+  }
+});

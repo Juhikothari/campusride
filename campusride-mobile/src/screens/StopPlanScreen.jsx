@@ -29,7 +29,7 @@ export default function StopPlanScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
-      <TopHeader title="Route Plan" subtitle="Pickups & drops in the best order" showBack={navigation.canGoBack()} />
+      <TopHeader title="Route Plan" subtitle="Pickups & drops in the best order" showBack={true} />
       <ScrollView contentContainerStyle={{ padding: spacing.md, gap: 12 }}>
         <StopsMap stops={plan?.stops} geometry={plan?.geometry} height={280} />
         <StopsPanel rideId={rideId} driverLocation={driverLoc} onPlan={setPlan} />

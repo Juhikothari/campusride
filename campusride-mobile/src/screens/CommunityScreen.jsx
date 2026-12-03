@@ -259,7 +259,7 @@ function PostsTab({ user }) {
       } catch (cropErr) {
         console.log('[Crop] error:', cropErr);
       }
-      const uploadedUrl = await uploadToCloudinaryWithRetry(finalUri, { type: 'image' });
+      const uploadedUrl = await uploadToCloudinaryWithRetry(finalUri, { type: 'image', visibility: 'college' });
       if (uploadedUrl) {
         setAttachment({
           uri: finalUri,
@@ -293,7 +293,7 @@ function PostsTab({ user }) {
       if (!finalAttachment && stagedAttachment) {
         setUploadingAttachment(true);
         try {
-          const uploadedUrl = await uploadToCloudinaryWithRetry(stagedAttachment.uri, { type: 'image' });
+          const uploadedUrl = await uploadToCloudinaryWithRetry(stagedAttachment.uri, { type: 'image', visibility: 'college' });
           if (uploadedUrl) {
             finalAttachment = {
               uri: stagedAttachment.uri,
@@ -319,7 +319,7 @@ function PostsTab({ user }) {
         if (!finalUrl) {
           setUploadingAttachment(true);
           try {
-            finalUrl = await uploadToCloudinaryWithRetry(finalAttachment.uri, { type: 'image' });
+            finalUrl = await uploadToCloudinaryWithRetry(finalAttachment.uri, { type: 'image', visibility: 'college' });
           } catch (uploadErr) {
             setError('Failed to upload image attachment. Check your connection.');
             setPosting(false);
@@ -1083,7 +1083,7 @@ function CollegeChatTab({ user }) {
     if (chatFile) {
       try {
         setUploadingFile(true);
-        const uploadedUrl = await uploadToCloudinaryWithRetry(chatFile.uri, { type: 'pdf' });
+        const uploadedUrl = await uploadToCloudinaryWithRetry(chatFile.uri, { type: 'pdf', visibility: 'college' });
         fileAttachment = {
           url: uploadedUrl,
           name: chatFile.name,
@@ -1355,20 +1355,22 @@ export default function CommunityScreen({ navigation }) {
   const { user } = useAuth();
   const { isDark } = useTheme();
   const sitcomLounge = getCollegeSitcomLounge(user?.college);
+  const isVerifiedCommunityUser = user?.kycStatus === 'approved' || user?.role === 'admin';
   const [activeTab, setActiveTab] = useState(0);
   const [tabCounts, setTabCounts] = useState({ unreadPosts: 0, unreadChat: 0 });
 
   useEffect(() => {
+    if (!isVerifiedCommunityUser) return;
     resetTabUnread(activeTab === 0 ? 'posts' : 'chat');
     const unsub = subscribeToTabUnreadCounts((counts) => {
       setTabCounts(counts);
     });
     return () => unsub();
-  }, [activeTab]);
+  }, [activeTab, isVerifiedCommunityUser]);
 
   // Count unread college chat messages received while user was away
   useEffect(() => {
-    if (!user?.college || activeTab === 1) return;
+    if (!isVerifiedCommunityUser || !user?.college || activeTab === 1) return;
     const uid = String(user?._id || user?.userId || user?.id || '');
     if (!uid) return;
     resolveCollegeChatLastSeen(user)
@@ -1383,26 +1385,71 @@ export default function CommunityScreen({ navigation }) {
         syncCollegeChatUnread(unread, true);
       })
       .catch(() => {});
-  }, [user?.college, user?._id, user?.userId, user?.id, activeTab]);
+  }, [isVerifiedCommunityUser, user?.college, user?._id, user?.userId, user?.id, activeTab]);
 
   // Update last-seen timestamp when leaving College Chat tab
   useEffect(() => {
     return () => {
-      if (activeTab === 1) resetTabUnread('chat');
+      if (isVerifiedCommunityUser && activeTab === 1) resetTabUnread('chat');
     };
-  }, [activeTab]);
+  }, [activeTab, isVerifiedCommunityUser]);
 
   const handleTabPress = (idx) => {
     setActiveTab(idx);
     resetTabUnread(idx === 0 ? 'posts' : 'chat');
   };
 
+  if (!isVerifiedCommunityUser) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
+        <TopHeader title={sitcomLounge.name} subtitle={sitcomLounge.tag} showBack={true} />
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+          <Text style={{ fontSize: 48, marginBottom: 14 }}>🛡️</Text>
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 20, fontWeight: '800', textAlign: 'center', marginBottom: 8 }}>
+            KYC Verification Required
+          </Text>
+          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13.5, textAlign: 'center', lineHeight: 20, marginBottom: 22 }}>
+            Complete and verify your college KYC with your campus administrator before accessing Campus Community posts, Walk Together, or College Chat.
+          </Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('KYC')}
+            style={{
+              backgroundColor: colors.accent,
+              paddingHorizontal: 22,
+              paddingVertical: 13,
+              borderRadius: radius.lg,
+              width: '100%',
+              alignItems: 'center',
+              marginBottom: 10,
+            }}
+          >
+            <Text style={{ color: '#000', fontSize: 14, fontWeight: '800' }}>Complete KYC Verification →</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => (navigation?.canGoBack && navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+            style={{
+              borderWidth: 1,
+              borderColor: isDark ? colors.border : '#cbd5e1',
+              paddingHorizontal: 22,
+              paddingVertical: 12,
+              borderRadius: radius.lg,
+              width: '100%',
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '700' }}>← Back to Home</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
       <TopHeader 
         title={sitcomLounge.name} 
         subtitle={sitcomLounge.tag} 
-        showBack={navigation?.canGoBack ? navigation.canGoBack() : false} 
+        showBack={true} 
       />
 
       {/* Tabs with unopened count badges */}

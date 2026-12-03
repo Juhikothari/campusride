@@ -812,7 +812,8 @@ export default function SearchRidesScreen({ navigation }) {
               {
                 backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#ffffff',
                 borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
-                marginBottom: 12,
+                marginTop: spacing.xs,
+                marginBottom: spacing.md,
               },
               womenOnly && styles.womenToggleActive
             ]}
@@ -828,12 +829,14 @@ export default function SearchRidesScreen({ navigation }) {
         )}
 
         {/* Schedule */}
-        <Text style={[styles.filterLabel, { color: isDark ? colors.text2 : '#475569' }]}>When do you need a ride?</Text>
-        <TogglePill
-          options={[{ value: 'now', label: '🚗 Ride Now' }, { value: 'later', label: '🗓 Schedule' }]}
-          value={schedMode}
-          onChange={setSchedMode}
-        />
+        <View style={{ marginTop: spacing.xs, marginBottom: spacing.sm }}>
+          <Text style={[styles.filterLabel, { color: isDark ? colors.text2 : '#475569' }]}>When do you need a ride?</Text>
+          <TogglePill
+            options={[{ value: 'now', label: '🚗 Ride Now' }, { value: 'later', label: '🗓 Schedule' }]}
+            value={schedMode}
+            onChange={setSchedMode}
+          />
+        </View>
 
         {schedMode === 'later' && (
           <View style={[styles.scheduleBox, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: isDark ? '#223A54' : '#e2e8f0' }]}>

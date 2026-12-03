@@ -2,7 +2,7 @@
 
 **Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Launch Readiness Status:** Limited Beta Ready Pending Live Render Env & Live Gmail/Twilio Delivery Smoke Tests (All P0 Controls & 161/161 Automated Backend Checks Passing)  
+**Launch Readiness Status:** Hardened on Automated Backend/Static Checks Pending Live Render/Gmail/Twilio Env Smoke Tests, Device Testing & Independent Pentest (`182/182` Automated Backend Tests Passing; `0` Backend Prod Audit Vulnerabilities; Mobile Expo Build CLI Reports `20` Transitive Advisories)  
 
 ---
 
@@ -66,3 +66,6 @@
 - [x] Query-string tokens/secrets redacted across 404 responses, error handlers, and logs (`backend/utils/sanitize.js`).
 - [x] CI/CD workflows enforce failure checks (no `|| true`, `if-no-files-found: error`).
 - [x] Native MapLibre + OSM backend proxies rate-limited (`60 req/min`), coordinate-validated, and fail-honest on OSRM outages.
+- [x] Authenticated Cloudinary media assets persisted in `MediaAsset` with strict ownership/visibility/KYC/reports-admin policy in `GET /api/media/signed-url` (`180s` short-lived URLs) and `DELETE /api/media/asset` soft-revocation (`VERSION 23 P1`).
+- [x] Socket.IO authorization reconciliation fails closed on DB/resolver exceptions (`failCloseSocket` / `RECONCILE_FAIL_CLOSED`), stripping privileged & unverified `college-*` rooms and forcing disconnect (`VERSION 23 P1`).
+- [x] Community posts, Walk Together, and College Chat enforce KYC approval (`403 KYC_REQUIRED`) and isolate post-signup chat history (`createdAt >= user.createdAt`).

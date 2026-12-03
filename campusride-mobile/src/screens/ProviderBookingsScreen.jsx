@@ -190,7 +190,7 @@ export default function ProviderBookingsScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
-      <TopHeader title="Ride Requests" subtitle="Manage incoming buddy requests" showBack={navigation.canGoBack()} />
+      <TopHeader title="Ride Requests" subtitle="Manage incoming buddy requests" showBack={true} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}

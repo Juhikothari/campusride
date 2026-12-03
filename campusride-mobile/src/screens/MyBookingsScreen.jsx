@@ -15,6 +15,7 @@ import CancelReasonModal from '../components/CancelReasonModal';
 // PickupCodeBox removed
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
+import { subscribeToNotifications } from '../hooks/useSocket';
 import { getDisplayUSN } from '../utils/usn';
 import { formatDateDMY } from '../utils/date';
 
@@ -172,6 +173,41 @@ export default function MyBookingsScreen({ navigation }) {
     }
   }, [canViewBookings, cacheKey]);
 
+  useEffect(() => {
+    if (!canViewBookings) return undefined;
+    const unsubSocket = subscribeToNotifications((event, data) => {
+      if (event === 'rideCancelled' || (event === 'booking-response' && data?.status === 'cancelled')) {
+        const targetRideId = data?.rideId ? String(data.rideId) : null;
+        if (targetRideId) {
+          setBookings(prev => sortBookings(prev.map(b => {
+            const bRideId = String(b.rideId?._id || b.rideId || '');
+            if (bRideId !== targetRideId) return b;
+            return {
+              ...b,
+              status: 'cancelled',
+              cancelReason: data?.reason || 'Ride cancelled by provider',
+              rideId: typeof b.rideId === 'object' ? { ...b.rideId, status: 'cancelled' } : b.rideId,
+            };
+          })));
+        }
+        loadData(true);
+        return;
+      }
+      if (['booking-response', 'booking-cancelled', 'active-trip-changed', 'rideCompleted', 'rideStarted'].includes(event)) {
+        loadData(true);
+      }
+    });
+    const subFocus = navigation?.addListener ? navigation.addListener('focus', () => loadData(true)) : () => {};
+    const subBooking = DeviceEventEmitter.addListener('BOOKING_STATUS_CHANGED', () => loadData(true));
+    const subTrip = DeviceEventEmitter.addListener('ACTIVE_TRIP_UPDATED', () => loadData(true));
+    return () => {
+      unsubSocket();
+      subFocus();
+      subBooking.remove();
+      subTrip.remove();
+    };
+  }, [canViewBookings, cacheKey, navigation]);
+
   if (!canViewBookings) return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <EmptyState icon="🚫" title="Sign In Required" subtitle="Please sign in to view your bookings." action={() => navigation.goBack()} actionLabel="Go Back" />
@@ -212,7 +248,8 @@ export default function MyBookingsScreen({ navigation }) {
                 const provider    = ride?.providerId;
                 const vType       = ride?.vehicleType || 'car';
                 const seatCount   = b.seatsBooked || b.seats || 1;
-                const statusLabel = isCompleted ? 'completed' : b.status;
+                const effectiveStatus = isCancelled ? (b.status === 'rejected' ? 'rejected' : 'cancelled') : (isCompleted ? 'completed' : b.status);
+                const statusLabel = effectiveStatus;
 
                 return (
                   <View
@@ -238,8 +275,8 @@ export default function MyBookingsScreen({ navigation }) {
                           <Text style={[styles.verticalRideDate, { color: isSelected ? colors.accent : (isDark ? '#F8FAFC' : '#102A43') }]}>
                             {ride ? `${fmtDate(ride.date)} · ${ride.time || '—'}` : `Booking #${b._id.slice(-6).toUpperCase()}`}
                           </Text>
-                          <Text style={[styles.statusBadgeText, { color: STATUS_COLOR[b.status] || colors.text2 }]}>
-                            {STATUS_ICON[b.status] || '•'} {statusLabel}
+                          <Text style={[styles.statusBadgeText, { color: STATUS_COLOR[effectiveStatus] || colors.text2 }]}>
+                            {STATUS_ICON[effectiveStatus] || '•'} {statusLabel}
                           </Text>
                         </View>
                         <Text style={[styles.verticalRideRoute, { color: isDark ? colors.text2 : '#64748b' }]} numberOfLines={1}>

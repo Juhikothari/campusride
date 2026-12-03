@@ -1,16 +1,23 @@
 const express = require('express');
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const multer = require('multer');
 const rateLimit = require('express-rate-limit');
 const auth = require('../middleware/auth');
 const cloudinary = require('../config/cloudinary');
 const { validateMediaSignature } = require('../kyc/kyc.controller');
 const { sanitizeLogText } = require('../utils/sanitize');
+const { resolveAdminAuthorization, hasAdminPermission } = require('../admin/admin.middleware');
+const MediaAsset = require('./mediaAsset.model');
+const User = require('../users/users.model');
 
 const router = express.Router();
 
 const MAX_MEDIA_FILE_SIZE = 10 * 1024 * 1024; // 10 MB strict server-side limit
-const SIGNED_URL_TTL_SECONDS = 60 * 60; // 1 hour
+const SIGNED_URL_TTL_SECONDS = 180; // Short-lived 3-minute signed URLs
+const ALLOWED_VISIBILITIES = new Set(['private', 'college', 'incident', 'support']);
+const ALLOWED_RESOURCE_TYPES = new Set(['image', 'raw']);
+const PUBLIC_ID_REGEX = /^hogo_media\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -45,9 +52,33 @@ function handleMediaUploadSingle(req, res, next) {
 }
 
 let customMediaUploader = null;
+let customSignedUrlGenerator = null;
 
 function setMediaUploaderForTesting(fn) {
   customMediaUploader = typeof fn === 'function' ? fn : null;
+}
+
+function setSignedUrlGeneratorForTesting(fn) {
+  customSignedUrlGenerator = typeof fn === 'function' ? fn : null;
+}
+
+function buildSignedMediaUrl({ publicId, resourceType, expiresAtSec }) {
+  if (customSignedUrlGenerator) {
+    return customSignedUrlGenerator({ publicId, resourceType, expiresAtSec });
+  }
+  if (!cloudinary.isCloudinaryConfigured || !cloudinary.isCloudinaryConfigured()) {
+    const err = new Error('Media signing unavailable');
+    err.status = 503;
+    err.code = 'MEDIA_UPLOAD_NOT_CONFIGURED';
+    throw err;
+  }
+  return cloudinary.url(publicId, {
+    type: 'authenticated',
+    resource_type: resourceType,
+    sign_url: true,
+    secure: true,
+    expires_at: expiresAtSec,
+  });
 }
 
 async function uploadBufferSignedCloudinary(buffer, sig, ownerId) {
@@ -108,6 +139,59 @@ async function uploadBufferSignedCloudinary(buffer, sig, ownerId) {
   };
 }
 
+async function canAccessMediaAsset(asset, userId) {
+  const authCtx = await resolveAdminAuthorization(userId);
+  const liveUser = authCtx?.user;
+  if (!liveUser || !authCtx.isActive) {
+    return { allowed: false, status: 403, code: 'ACCOUNT_RESTRICTED', message: 'Account is suspended, blocked, or inactive' };
+  }
+
+  const isOwner = String(asset.ownerId) === String(userId);
+  if (isOwner) {
+    return { allowed: true, authCtx };
+  }
+
+  const isAdmin = Boolean(authCtx.isVerifiedAdmin);
+  const hasPermission = (perm) => authCtx.isSuperAdmin || hasAdminPermission(authCtx, perm);
+
+  switch (asset.visibility) {
+    case 'college': {
+      if (isAdmin && (hasPermission('reports') || hasPermission('users') || hasPermission('verifications'))) {
+        return { allowed: true, authCtx };
+      }
+      const userCollege = String(liveUser.college || '').trim().toLowerCase();
+      if (
+        liveUser.kycStatus === 'approved' &&
+        Boolean(asset.college) &&
+        Boolean(userCollege) &&
+        userCollege === String(asset.college).trim().toLowerCase()
+      ) {
+        return { allowed: true, authCtx };
+      }
+      return { allowed: false, status: 403, code: 'MEDIA_FORBIDDEN', message: 'Not authorized to access this campus media asset' };
+    }
+    case 'incident': {
+      if (isAdmin && hasPermission('reports')) {
+        return { allowed: true, authCtx };
+      }
+      return { allowed: false, status: 403, code: 'MEDIA_FORBIDDEN', message: 'Incident media is restricted to the reporter and authorized report admins' };
+    }
+    case 'support': {
+      if (isAdmin && (hasPermission('reports') || hasPermission('users'))) {
+        return { allowed: true, authCtx };
+      }
+      return { allowed: false, status: 403, code: 'MEDIA_FORBIDDEN', message: 'Support media is restricted to the owner and authorized admins' };
+    }
+    case 'private':
+    default: {
+      if (isAdmin && (hasPermission('users') || hasPermission('verifications'))) {
+        return { allowed: true, authCtx };
+      }
+      return { allowed: false, status: 403, code: 'MEDIA_FORBIDDEN', message: 'Private media is restricted to the owner and authorized admins' };
+    }
+  }
+}
+
 // POST /api/media/upload — Authenticated community/incident/support/profile media upload
 router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async (req, res) => {
   try {
@@ -120,12 +204,50 @@ router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async 
       return res.status(400).json({ message: sig.reason, code: 'INVALID_MEDIA_SIGNATURE' });
     }
 
+    const liveUser = await User.findById(req.user.userId).select('college kycStatus role blocked suspended');
+    if (!liveUser || liveUser.blocked || liveUser.suspended) {
+      return res.status(403).json({ message: 'Unauthorized account status', code: 'ACCOUNT_RESTRICTED' });
+    }
+
+    const rawVisibility = req.body?.visibility !== undefined ? String(req.body.visibility).trim().toLowerCase() : 'private';
+    if (!ALLOWED_VISIBILITIES.has(rawVisibility)) {
+      return res.status(400).json({ message: 'Invalid media visibility scope', code: 'INVALID_MEDIA_VISIBILITY' });
+    }
+
+    const isAdmin = liveUser.role === 'admin' || req.user.role === 'admin';
+    if (rawVisibility === 'college' && !isAdmin && liveUser.kycStatus !== 'approved') {
+      return res.status(403).json({ message: 'Approved KYC required for campus community uploads', code: 'KYC_REQUIRED' });
+    }
+
+    let incidentId = null;
+    if (req.body?.incidentId !== undefined && req.body.incidentId !== null && String(req.body.incidentId).trim() !== '') {
+      const rawIncidentId = String(req.body.incidentId).trim();
+      if (!mongoose.isValidObjectId(rawIncidentId)) {
+        return res.status(400).json({ message: 'Invalid incident reference', code: 'INVALID_INCIDENT_ID' });
+      }
+      incidentId = rawIncidentId;
+    }
+
     const result = await uploadBufferSignedCloudinary(req.file.buffer, sig, req.user.userId);
+    const normalizedCollege = String(liveUser.college || '').trim().toLowerCase();
+
+    await MediaAsset.create({
+      publicId: result.publicId,
+      ownerId: liveUser._id,
+      resourceType: result.resourceType,
+      mimeType: sig.mime,
+      size: req.file.buffer.length,
+      visibility: rawVisibility,
+      college: normalizedCollege,
+      incidentId,
+    });
+
     return res.status(201).json({
       message: 'Media uploaded securely',
       publicId: result.publicId,
       resourceType: result.resourceType,
       deliveryType: 'authenticated',
+      visibility: rawVisibility,
       mime: sig.mime,
       size: req.file.buffer.length,
       url: result.url,
@@ -145,28 +267,90 @@ router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async 
 router.get('/signed-url', auth, async (req, res) => {
   try {
     const publicId = String(req.query.publicId || '').trim();
-    const resourceType = req.query.resourceType === 'raw' ? 'raw' : 'image';
-    if (!publicId || !/^hogo_media\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(publicId)) {
+    const rawResourceType = req.query.resourceType !== undefined ? String(req.query.resourceType).trim() : '';
+
+    if (!publicId || !PUBLIC_ID_REGEX.test(publicId)) {
       return res.status(400).json({ message: 'Invalid media identifier', code: 'INVALID_MEDIA_ID' });
     }
-    if (!cloudinary.isCloudinaryConfigured || !cloudinary.isCloudinaryConfigured()) {
-      return res.status(503).json({ message: 'Media signing unavailable', code: 'MEDIA_UPLOAD_NOT_CONFIGURED' });
+    if (rawResourceType && !ALLOWED_RESOURCE_TYPES.has(rawResourceType)) {
+      return res.status(400).json({ message: 'Invalid media resourceType', code: 'INVALID_RESOURCE_TYPE' });
     }
+
+    const asset = await MediaAsset.findOne({ publicId });
+    if (!asset) {
+      return res.status(404).json({ message: 'Media asset not found', code: 'MEDIA_NOT_FOUND' });
+    }
+    if (asset.deletedAt || asset.revokedAt) {
+      return res.status(403).json({ message: 'Media asset access has been revoked or deleted', code: 'MEDIA_REVOKED' });
+    }
+    if (rawResourceType && rawResourceType !== asset.resourceType) {
+      return res.status(400).json({ message: 'Media resourceType mismatch', code: 'RESOURCE_TYPE_MISMATCH' });
+    }
+
+    const policyDecision = await canAccessMediaAsset(asset, req.user.userId);
+    if (!policyDecision.allowed) {
+      return res.status(policyDecision.status).json({
+        message: policyDecision.message,
+        code: policyDecision.code,
+      });
+    }
+
     const expiresAtSec = Math.floor(Date.now() / 1000) + SIGNED_URL_TTL_SECONDS;
-    const url = cloudinary.url(publicId, {
-      type: 'authenticated',
-      resource_type: resourceType,
-      sign_url: true,
-      secure: true,
-      expires_at: expiresAtSec,
+    const url = buildSignedMediaUrl({
+      publicId: asset.publicId,
+      resourceType: asset.resourceType,
+      expiresAtSec,
     });
-    return res.json({ url, expiresAt: new Date(expiresAtSec * 1000).toISOString() });
+
+    return res.json({
+      url,
+      expiresAt: new Date(expiresAtSec * 1000).toISOString(),
+      expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+    });
   } catch (err) {
     console.error('Media signed URL error:', sanitizeLogText(err?.message));
-    return res.status(500).json({ message: 'Unable to generate signed media URL', code: 'MEDIA_SIGN_FAILED' });
+    const status = err.status || 500;
+    return res.status(status).json({
+      message: status === 503 ? err.message : 'Unable to generate signed media URL',
+      code: err.code || 'MEDIA_SIGN_FAILED',
+    });
+  }
+});
+
+// DELETE /api/media/asset?publicId=... — Soft-delete & revoke access immediately
+router.delete('/asset', auth, async (req, res) => {
+  try {
+    const publicId = String(req.query.publicId || '').trim();
+    if (!publicId || !PUBLIC_ID_REGEX.test(publicId)) {
+      return res.status(400).json({ message: 'Invalid media identifier', code: 'INVALID_MEDIA_ID' });
+    }
+    const asset = await MediaAsset.findOne({ publicId });
+    if (!asset) {
+      return res.status(404).json({ message: 'Media asset not found', code: 'MEDIA_NOT_FOUND' });
+    }
+
+    const authCtx = await resolveAdminAuthorization(req.user.userId);
+    const isOwner = String(asset.ownerId) === String(req.user.userId);
+    const canAdminDelete = Boolean(
+      authCtx?.isActive &&
+      authCtx?.isVerifiedAdmin &&
+      (authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'reports') || hasAdminPermission(authCtx, 'users') || hasAdminPermission(authCtx, 'verifications'))
+    );
+    if (!isOwner && !canAdminDelete) {
+      return res.status(403).json({ message: 'Not authorized to revoke this media asset', code: 'MEDIA_FORBIDDEN' });
+    }
+
+    asset.deletedAt = asset.deletedAt || new Date();
+    asset.revokedAt = asset.revokedAt || new Date();
+    await asset.save();
+    return res.json({ message: 'Media asset revoked', publicId: asset.publicId });
+  } catch (err) {
+    console.error('Media asset revoke error:', sanitizeLogText(err?.message));
+    return res.status(500).json({ message: 'Unable to revoke media asset', code: 'MEDIA_REVOKE_FAILED' });
   }
 });
 
 router.setMediaUploaderForTesting = setMediaUploaderForTesting;
+router.setSignedUrlGeneratorForTesting = setSignedUrlGeneratorForTesting;
 
 module.exports = router;

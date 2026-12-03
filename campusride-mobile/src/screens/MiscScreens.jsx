@@ -80,7 +80,17 @@ export function RideDetailScreen({ navigation, route }) {
       .then(bookings => {
         const list = Array.isArray(bookings) ? bookings : bookings?.bookings || [];
         const m = list.find(b => String(b.rideId?._id || b.rideId) === String(rideId) && !['cancelled', 'rejected'].includes(b.status));
-        if (m) setBooking(prev => ({ ...prev, id: m._id, status: m.status, pickup: m.pickup || null, drop: m.drop || null }));
+        if (m) {
+          setBooking(prev => ({
+            ...prev,
+            id: m._id,
+            status: m.status,
+            checklistCompleted: Boolean(m.checklistCompleted),
+            stopStatus: m.stopStatus || 'waiting',
+            pickup: m.pickup || null,
+            drop: m.drop || null,
+          }));
+        }
         const anotherActive = list.find(b =>
           String(b.rideId?._id || b.rideId) !== String(rideId) &&
           ['pending', 'accepted'].includes(b.status) &&
@@ -410,12 +420,24 @@ export function RideDetailScreen({ navigation, route }) {
                 {booking.status === 'rejected' && (
                   <Alert message="❌ Booking was rejected." />
                 )}
-                {booking.status === 'accepted' && !ride?.seekerChecklistCompleted && !booking?.seekerChecklistCompleted && (
-                  <Alert message="✅ Your booking is confirmed! Complete safety checklist on Dashboard once driver arrives." type="success" />
-                )}
-                {booking.status === 'accepted' && (ride?.seekerChecklistCompleted || booking?.seekerChecklistCompleted) && (
-                  <Alert message="✅ Safety checklist completed. Live commute is in progress." type="success" />
-                )}
+                {(() => {
+                  const myChecklistDone = Boolean(booking?.checklistCompleted || ride?.myBooking?.checklistCompleted);
+                  const myPickedUp = ['picked_up', 'dropped'].includes(booking?.stopStatus || ride?.myBooking?.stopStatus);
+                  if (booking.status === 'accepted' && !myChecklistDone) {
+                    return <Alert message="✅ Your booking is confirmed! Complete safety checklist on Dashboard once driver arrives." type="success" />;
+                  }
+                  if (booking.status === 'accepted' && myChecklistDone) {
+                    return (
+                      <Alert
+                        message={myPickedUp
+                          ? '✅ Safety checklist completed. Live commute is in progress.'
+                          : '✅ Your safety checklist is completed. Waiting for departure.'}
+                        type="success"
+                      />
+                    );
+                  }
+                  return null;
+                })()}
 
                 {canBook && (
                   <Btn label="Book This Ride" onPress={() => startBookRide(ride)} loading={booking.loading} style={{ marginTop: 8 }} />
@@ -836,7 +858,7 @@ export function NotificationsScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
-      <TopHeader title="Notifications" subtitle="Alerts & ride updates" showBack={navigation.canGoBack()} />
+      <TopHeader title="Notifications" subtitle="Alerts & ride updates" showBack={true} />
       <ScrollView contentContainerStyle={styles.scroll}>
         {allNotifs.length > 0 && (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingHorizontal: 4 }}>
@@ -999,7 +1021,7 @@ export function WalkTogetherScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
-      <TopHeader title="Walk Together" subtitle="Find a walking companion on campus" showBack={navigation.canGoBack()} />
+      <TopHeader title="Walk Together" subtitle="Find a walking companion on campus" showBack={true} />
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* Post new walk card */}
@@ -1456,6 +1478,7 @@ export function RouteAlertsScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
+      <TopHeader title="Route Alerts" subtitle="Ride notifications on your routes" showBack={true} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginBottom: 4 }}>🔔 Route Alerts</Text>
         <Text style={{ color: colors.text2, fontSize: 13, marginBottom: spacing.md }}>Get notified when a ride is posted on your route</Text>
@@ -1623,7 +1646,7 @@ export function IncidentReportScreen({ navigation }) {
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
       setUploadingEvidence(true);
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image' });
+      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image', visibility: 'incident' });
       setEvidenceFiles(prev => [...prev.slice(0, 4), { name: asset.fileName || `evidence_${Date.now()}.jpg`, type: 'image', url }]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach image.');
@@ -1639,7 +1662,7 @@ export function IncidentReportScreen({ navigation }) {
       const asset = res.assets[0];
       setUploadingEvidence(true);
       const isImg = (asset.mimeType || '').startsWith('image/');
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf' });
+      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'incident' });
       setEvidenceFiles(prev => [...prev.slice(0, 4), { name: asset.name || `evidence_${Date.now()}`, type: isImg ? 'image' : 'file', url }]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach file.');
@@ -1752,6 +1775,7 @@ export function IncidentReportScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? '#090D16' : '#F4F7FA' }]} edges={['top']}>
+      <TopHeader title="Incident Report" subtitle="Safety & Support" showBack={true} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

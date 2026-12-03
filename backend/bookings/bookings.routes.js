@@ -23,12 +23,14 @@ router.get('/:bookingId/pickup-code', controller.getPickupCode);   // seeker onl
 router.put('/:bookingId/stop',        controller.updateStop);      // provider only
 
 router.put('/:bookingId/accept', (req, res, next) => {
+  req.body = req.body || {};
   req.body.bookingId = req.params.bookingId;
   req.body.status = 'accepted';
   controller.respondBooking(req, res, next);
 });
 
 router.put('/:bookingId/reject', (req, res, next) => {
+  req.body = req.body || {};
   req.body.bookingId = req.params.bookingId;
   req.body.status = 'rejected';
   controller.respondBooking(req, res, next);

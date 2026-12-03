@@ -1589,7 +1589,7 @@ export function PreRideChecklistScreen({ route, navigation }) {
     );
   };
 
-  const isLocked = isChecklistSaved || (rideDetails?.seekerChecklistCompleted && !isDriver) || rideDetails?.status === 'in-progress' || rideDetails?.status === 'completed';
+  const isLocked = isChecklistSaved || (!isDriver && (rideDetails?.myBooking?.checklistCompleted || rideDetails?.status === 'completed')) || (isDriver && (rideDetails?.status === 'in-progress' || rideDetails?.status === 'completed'));
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
@@ -1805,7 +1805,7 @@ export function ContactSupportScreen({ navigation }) {
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
       setUploadingAtt(true);
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image' });
+      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image', visibility: 'support' });
       setAttachments(prev => [...prev.slice(0, 4), { name: asset.fileName || `support_${Date.now()}.jpg`, type: 'image', url }]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach image.');
@@ -1821,7 +1821,7 @@ export function ContactSupportScreen({ navigation }) {
       const asset = res.assets[0];
       setUploadingAtt(true);
       const isImg = (asset.mimeType || '').startsWith('image/');
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf' });
+      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'support' });
       setAttachments(prev => [...prev.slice(0, 4), { name: asset.name || `file_${Date.now()}`, type: isImg ? 'image' : 'file', url }]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach file.');
@@ -1866,6 +1866,7 @@ export function ContactSupportScreen({ navigation }) {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
+      <TopHeader title="Contact Support" subtitle="Help & FAQ" showBack={true} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

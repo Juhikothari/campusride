@@ -71,7 +71,7 @@ async function resolveAdminAuthorization(userId) {
     return resolveAdminContextFromDocs(null, null);
   }
   const [user, adminRecord] = await Promise.all([
-    User.findById(userId).select('role blocked isBlocked suspended college name currentSessionSeed'),
+    User.findById(userId).select('role blocked isBlocked suspended college name currentSessionSeed kycStatus'),
     Admin.findOne({ userId }).select('role permissions disabled'),
   ]);
   return resolveAdminContextFromDocs(user, adminRecord);

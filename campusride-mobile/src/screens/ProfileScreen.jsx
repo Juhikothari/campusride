@@ -8,6 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Input, Btn, Alert, Card } from '../components/UI';
+import TopHeader from '../components/TopHeader';
 import FloatingChatBot from '../components/FloatingChatBot';
 import SteelDustbin from '../components/SteelDustbin';
 import ImageEditorModal from '../components/ImageEditorModal';
@@ -198,7 +199,7 @@ export default function ProfileScreen({ navigation }) {
     try {
       let finalPhoto = uri;
       if (uri && !uri.startsWith('http://') && !uri.startsWith('https://') && !uri.startsWith('private://')) {
-        const uploaded = await api.uploadAuthenticatedMedia(uri, { type: 'image' });
+        const uploaded = await api.uploadAuthenticatedMedia(uri, { type: 'image', visibility: 'private' });
         if (uploaded?.url) finalPhoto = uploaded.url;
       }
       await api.updateProfile({ profilePhoto: finalPhoto });
@@ -363,6 +364,7 @@ export default function ProfileScreen({ navigation }) {
 
   if (loading) return (
     <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.bg }]} edges={['top']}>
+      <TopHeader title="My Profile" subtitle="Account & Vehicle Details" showBack={true} />
       <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />
     </SafeAreaView>
   );
@@ -372,7 +374,8 @@ export default function ProfileScreen({ navigation }) {
   const kycColor = KYC_COLOR[p?.kycStatus] || colors.text3;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.bg }]} edges={['top']}>
+      <TopHeader title="My Profile" subtitle="Account & Vehicle Details" showBack={true} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}

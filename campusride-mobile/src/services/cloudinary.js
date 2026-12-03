@@ -5,7 +5,7 @@
 import * as api from './api';
 
 export async function uploadMediaWithRetry(uri, options = {}) {
-  const { maxRetries = 3, type = 'image', registrationDocType = null, onProgress } = options;
+  const { maxRetries = 3, type = 'image', visibility = 'private', incidentId = null, registrationDocType = null, onProgress } = options;
 
   if (!uri || typeof uri !== 'string') {
     throw new Error('Invalid file URI provided for upload');
@@ -31,7 +31,7 @@ export async function uploadMediaWithRetry(uri, options = {}) {
         return res;
       }
 
-      const data = await api.uploadAuthenticatedMedia(uri, { type, timeoutMs: 25000 });
+      const data = await api.uploadAuthenticatedMedia(uri, { type, visibility, incidentId, timeoutMs: 25000 });
       if (data?.url) {
         if (onProgress) onProgress({ attempt, maxRetries, status: 'success' });
         return data.url;

@@ -513,7 +513,7 @@ export const submitKyc         = (body) => request('/kyc/submit', { method:'POST
 export const getKycStatus      = ()     => request('/kyc/status');
 
 // ── Authenticated Backend Media Uploads (never unsigned direct Cloudinary) ──
-export const uploadAuthenticatedMedia = async (uri, { type = 'image', timeoutMs = 30000 } = {}) => {
+export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility = 'private', incidentId = null, timeoutMs = 30000 } = {}) => {
   if (!uri || typeof uri !== 'string') throw new Error('Invalid media URI provided for upload');
   if (uri.startsWith('http://') || uri.startsWith('https://')) return { url: uri };
 
@@ -534,6 +534,8 @@ export const uploadAuthenticatedMedia = async (uri, { type = 'image', timeoutMs 
 
   const formData = new FormData();
   formData.append('file', { uri, name: filename, type: mimeType });
+  if (visibility) formData.append('visibility', visibility);
+  if (incidentId) formData.append('incidentId', incidentId);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

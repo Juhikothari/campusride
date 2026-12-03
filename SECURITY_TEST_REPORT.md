@@ -4,11 +4,12 @@
 **Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/registrationOtp.test.js && node tests/sosSystem.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 168 (85 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
-**Passed:** 168  
+**Total Tests:** 182 (99 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
+**Passed:** 182  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 9,712.29 ms (`security.test.js` 4106.74ms + `registrationOtp.test.js` 961.09ms + `sosSystem.test.js` 1972.35ms + `chatbot.test.js` 2658.42ms + `olaMaps.test.js` 13.68ms)  
+**Total Execution Duration:** 21,119.47 ms (`security.test.js` 13,931.80 ms + `registrationOtp.test.js` 2,342.20 ms + `sosSystem.test.js` 2,097.68 ms + `chatbot.test.js` 2,723.53 ms + `olaMaps.test.js` 24.27 ms)  
+**Report Delta Note:** The earlier `85 / 168` snapshot predated two test additions: (+11) Tasks 1–11 hardening (`85 -> 96` in `security.test.js`, total `179`) and (+3) Version 23 suites (`96 -> 99` in `security.test.js`, total `182`).  
 
 ---
 
@@ -127,7 +128,12 @@
 | `VERSION 21 P0 (Pre-Compile Mongoose Hooks Isolated Revocation)` (`security.test.js`) | Verified `_hogoSocketReconcileHooked` pre-compile hooks on `Admin`, `User`, `Booking`, & `Ride` schemas immediately evict revoked rooms on direct DB mutations (`findByIdAndUpdate`, `updateOne`, `findByIdAndDelete`, ride completion, booking cancellation, user suspension) WITHOUT calling `notifyAdmins()` or `reconcileSocketAuthorizations()` before direct `global.io.to()` emits | PASS |
 | `3-HOUR AUTO-CANCEL` (`security.test.js`) | Verified `autoCancelStaleRides()` automatically cancels both `active` posted & `in-progress` rides older than 3 hours along with their `pending`/`accepted` bookings while keeping fresh & future-scheduled rides active | PASS |
 | `SEEKER ACTIVE RIDE GUARD + CHECKLIST PROVIDER SYNC` (`security.test.js`) | Verified seeker with prior completed booking plus active/in-progress booking cannot post a ride (`400`) and `submitChecklist()` emits `checklistCompleted` directly to `provider-{id}`/`user-{id}` rooms | PASS |
-| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`13.68 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
+| `TASKS 1–11 SECURITY HARDENING SUITE` (`security.test.js` — 11 tests) | Verified removal of self-service admin registration, Cloudinary authenticated media + staged selfie binding, HOGO AI per-user Redis/Mongo rate limits, emergency contact SMS validation, fail-closed KYC & `secrets.env` config checks, refresh-token rotation + reuse detection, HMAC-SHA256 OTP hashing, sanitized 500/error logs, strict CORS/CSRF, PII-stripped user & ride DTOs, and scoped promo rewards | PASS |
+| `VERSION 23 P1 (Media Signed-URL Authorization)` (`security.test.js`) | Verified `MediaAsset` persistence (`private`, `college`, `incident`, `support`), owner/college-KYC/reports-admin access policy, malformed/nonexistent `publicId` rejection (`400`/`404`), `resourceType` validation/mismatch rejection (`400`), short-lived `180s` URLs, and soft-delete/revocation immediate block (`403 MEDIA_REVOKED`) | PASS |
+| `VERSION 23 P1 (Socket.IO Fail-Closed Revocation)` (`security.test.js`) | Verified injected reconciliation DB failure strips privileged `admin`/`admin-*` rooms, emits `session_terminated` (`RECONCILE_FAIL_CLOSED`), forcibly disconnects sockets, reports `ok: false`, and rejects under `strict: true` | PASS |
+| `VERSION 23 PRODUCT REGRESSIONS` (`security.test.js`) | Verified 1-active-ride creation guard (`400 ACTIVE_RIDE_EXISTS`), independent 2-seeker checklists (first submission keeps second seeker & ride checklist `false` until both submit), 3-hour started (`in-progress`) ride auto-cancellation, unverified KYC community rejection (`403 KYC_REQUIRED`), and new-user post-signup community chat history isolation | PASS |
+| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`24.27 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
+| **Toolchain & Dependency Verification (Executed Locally)** | `node --check` (`95/95` backend JS), `@babel/parser` (`66/66` mobile JS/JSX), `npx expo config --json` (`exit 0`), `npx expo-doctor` (`18/18` checks), `cd backend && npm audit --omit=dev` (`0` vulns); note `cd campusride-mobile && npm audit --omit=dev` reports `20` CLI/build transitive advisories (`1 low, 7 moderate, 11 high, 1 critical`) | VERIFIED |
 
 ---
 
