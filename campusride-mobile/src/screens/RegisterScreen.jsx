@@ -366,7 +366,7 @@ export default function RegisterScreen({ navigation }) {
             <TouchableOpacity onPress={() => navigation.goBack()}>
               <Text style={{ color: colors.text2, fontSize: 14 }}>← Back to Login</Text>
             </TouchableOpacity>
-            <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#FF8A32', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+            <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: '#ffffff', borderWidth: 1.5, borderColor: '#007F73', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
               <Image source={require('../../assets/hogo-logo.png')} style={{ width: 38, height: 38 }} resizeMode="contain" />
             </View>
           </View>
@@ -894,17 +894,17 @@ function DocUploadRow({ label, icon, onUpload, uri }) {
       <Text style={{ fontSize: 20 }}>{icon}</Text>
       <View style={{ flex: 1 }}>
         <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '700' }}>{label}</Text>
-        <Text style={{ color: uri ? '#FF8A32' : '#cbd5e1', fontSize: 12, marginTop: 2, fontWeight: '600' }}>
+        <Text style={{ color: uri ? '#007F73' : '#cbd5e1', fontSize: 12, marginTop: 2, fontWeight: '600' }}>
           {uri ? '✓ Uploaded' : 'Tap to upload'}
         </Text>
       </View>
-      <Text style={{ fontSize: 18, color: uri ? '#FF8A32' : '#cbd5e1', fontWeight: '800' }}>{uri ? '✓' : '+'}</Text>
+      <Text style={{ fontSize: 18, color: uri ? '#007F73' : '#cbd5e1', fontWeight: '800' }}>{uri ? '✓' : '+'}</Text>
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  safe:   { flex: 1, backgroundColor: '#171D25' },
+  safe:   { flex: 1, backgroundColor: '#0B1623' },
   scroll: { flexGrow: 1, padding: spacing.lg, paddingBottom: 48 },
   title:    { color: '#ffffff',  fontSize: 28, fontWeight: '900', marginBottom: 4 },
   subtitle: { color: '#8b96b0', fontSize: 14, marginBottom: spacing.lg },
@@ -963,7 +963,7 @@ const styles = StyleSheet.create({
   },
   genderBoxActive: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(255, 138, 50,0.08)',
+    backgroundColor: 'rgba(0, 168, 150,0.08)',
   },
   genderSymbol: { fontSize: 16, color: colors.text2, marginBottom: 4 },
   genderSymbolActive: { color: colors.accent },
@@ -1060,14 +1060,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#2B3644',
+    backgroundColor: '#1B3047',
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: '#26344d',
     padding: 14,
     marginBottom: 10,
   },
-  docRowDone: { borderColor: 'rgba(255, 138, 50, 0.4)', backgroundColor: 'rgba(255, 138, 50, 0.08)' },
+  docRowDone: { borderColor: 'rgba(0, 168, 150, 0.4)', backgroundColor: 'rgba(0, 168, 150, 0.08)' },
   addVehicleBtn: {
     backgroundColor: colors.accentDim,
     paddingHorizontal: 12,
@@ -1101,7 +1101,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 138, 50,0.3)',
+    borderColor: 'rgba(0, 168, 150,0.3)',
     padding: 14,
     marginTop: 8,
     marginBottom: 14,
@@ -1125,7 +1125,7 @@ const styles = StyleSheet.create({
   },
   vChipActive: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(255, 138, 50,0.12)',
+    backgroundColor: 'rgba(0, 168, 150,0.12)',
   },
   vChipText: {
     color: colors.text2,
@@ -1143,7 +1143,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface2,
     borderRadius: radius.xl,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 138, 50,0.25)',
+    borderColor: 'rgba(0, 168, 150,0.25)',
     padding: 14,
     marginBottom: spacing.md,
     marginTop: 4,
@@ -1200,7 +1200,7 @@ const styles = StyleSheet.create({
   },
   selfieBtn: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255, 138, 50,0.15)',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
     borderWidth: 1,
     borderColor: colors.accent,
     borderRadius: radius.md,
@@ -1217,8 +1217,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(34,197,94,0.06)',
   },
   selfieCardPending: {
-    borderColor: 'rgba(255, 138, 50,0.4)',
-    backgroundColor: 'rgba(255, 138, 50,0.04)',
+    borderColor: 'rgba(0, 168, 150,0.4)',
+    backgroundColor: 'rgba(0, 168, 150,0.04)',
   },
   selfieAvatarWrapCaptured: {
     borderColor: colors.green,
@@ -1234,8 +1234,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(34,197,94,0.4)',
   },
   selfieStatusBadgeReq: {
-    backgroundColor: 'rgba(255, 138, 50,0.15)',
-    borderColor: 'rgba(255, 138, 50,0.4)',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: 'rgba(0, 168, 150,0.4)',
   },
   selfieStatusBadgeText: {
     fontSize: 9,

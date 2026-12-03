@@ -1,4 +1,4 @@
-import { Platform, Linking } from 'react-native';
+import { Platform, Linking, NativeModules } from 'react-native';
 import * as SMS from 'expo-sms';
 import * as api from '../services/api';
 
@@ -24,8 +24,26 @@ export async function resolveEmergencyPhone(user) {
 }
 
 /**
- * Launch ONLY the device's default native SMS app directly (`setPackage(defaultSmsPackage)` via expo-sms)
- * so Android never displays WhatsApp or other messaging apps in an "Open with" chooser.
+ * Launch ONLY the device's default native Phone Dialer directly (excludes WhatsApp/Zoom/Truecaller).
+ */
+export async function dialEmergencyDirect(phone = '112') {
+  const cleanPhone = String(phone || '112').replace(/[^\d+*#]/g, '') || '112';
+  if (Platform.OS === 'android' && NativeModules.HogoDirectIntent?.dialNumberDirect) {
+    try {
+      await NativeModules.HogoDirectIntent.dialNumberDirect(cleanPhone);
+      return true;
+    } catch {}
+  }
+  try {
+    await Linking.openURL(`tel:${cleanPhone}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Launch ONLY the device's default native SMS app directly (excludes WhatsApp/Zoom/Truecaller).
  */
 export async function openSmsOnlyComposer(phone = '', message = '') {
   const recipients = String(phone || '')
@@ -34,6 +52,13 @@ export async function openSmsOnlyComposer(phone = '', message = '') {
     .filter(Boolean);
   const cleanPhone = recipients[0] || '';
   const body = String(message || '');
+
+  if (Platform.OS === 'android' && NativeModules.HogoDirectIntent?.sendSmsDirect) {
+    try {
+      await NativeModules.HogoDirectIntent.sendSmsDirect(recipients.join(';'), body);
+      return true;
+    } catch {}
+  }
 
   try {
     const canTryExpoSms = Platform.OS === 'android' || (await SMS.isAvailableAsync());

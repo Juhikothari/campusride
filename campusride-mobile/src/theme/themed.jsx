@@ -84,34 +84,27 @@ function fromHsl({ h, s, l }, a = 1) {
 // ── light-mode mapping rules ──────────────────────────────────────────────────
 // Exact matches for the app's own dark palette -> its light palette (see theme/index.js)
 const PALETTE_MAP = {
-  '#171d25': '#f7f8fa', // bg
-  '#1c242e': '#eceff3', // bg2
-  '#242d38': '#ffffff', // surface
-  '#2b3644': '#f7f8fa', // surface2
-  '#33404f': '#eceff3', // surface3
-  '#394552': '#e5e7eb', // border
-  '#485666': '#cbd2db', // border2
-  '#0b1623': '#f7f8fa',
-  '#102033': '#eceff3',
-  '#142536': '#ffffff',
-  '#1b3047': '#f7f8fa',
-  '#233d59': '#eceff3',
-  '#223a54': '#e5e7eb',
-  '#314f70': '#cbd2db',
-  '#091b2e': '#f7f8fa',
-  '#0d243d': '#eceff3',
+  '#0b1623': '#f4f7fa', // bg
+  '#102033': '#eaeff5', // bg2
+  '#142536': '#ffffff', // surface
+  '#1b3047': '#f4f7fa', // surface2
+  '#233d59': '#e2eaf2', // surface3
+  '#223a54': '#d1dce8', // border
+  '#314f70': '#a8bacd', // border2
+  '#091b2e': '#f4f7fa',
+  '#0d243d': '#eaeff5',
   '#12345a': '#ffffff',
-  '#173f6b': '#f7f8fa',
-  '#1e4c7d': '#eceff3',
-  '#214e7a': '#e5e7eb',
-  '#2f6294': '#cbd2db',
-  '#07090d': '#f7f8fa',
-  '#0c0f17': '#eceff3',
+  '#173f6b': '#f4f7fa',
+  '#1e4c7d': '#e2eaf2',
+  '#214e7a': '#d1dce8',
+  '#2f6294': '#a8bacd',
+  '#07090d': '#f4f7fa',
+  '#0c0f17': '#eaeff5',
   '#101520': '#ffffff',
-  '#161c2a': '#f7f8fa',
-  '#1d2438': '#eceff3',
-  '#212840': '#e5e7eb',
-  '#2c3454': '#cbd2db',
+  '#161c2a': '#f4f7fa',
+  '#1d2438': '#e2eaf2',
+  '#212840': '#d1dce8',
+  '#2c3454': '#a8bacd',
 };
 
 // Backgrounds & borders: dark surfaces become light surfaces (same hue, kept subtle).
@@ -134,24 +127,21 @@ function lightSurface(value, role = 'bg') {
   return value;
 }
 
-// Text: pale text becomes dark; brand orange stays crisp; coloured text is darkened to read on white.
+// Text: pale text becomes dark; coloured text is darkened so it reads on white.
 function lightText(value, onDark) {
   const c = parse(value);
   if (!c || onDark) return value;
   const hsl = toHsl(c);
   if (c.a < 1) {
-    if (c.r > 200 && c.g > 200 && c.b > 200) return `rgba(32,43,56,${c.a})`;
+    if (c.r > 200 && c.g > 200 && c.b > 200) return `rgba(15,23,42,${c.a})`;
     return value;
-  }
-  if (c.r >= 240 && c.g >= 120 && c.g <= 155 && c.b <= 75) {
-    return '#E66E17'; // Keep Hogo brand orange vibrant & readable on light cards
   }
   if (hsl.s < 0.5) {
-    if (hsl.l >= 0.75) return '#202B38';
-    if (hsl.l >= 0.5) return '#64748B';
+    if (hsl.l >= 0.75) return '#0f172a';
+    if (hsl.l >= 0.5) return '#475569';
     return value;
   }
-  if (hsl.l > 0.46) return fromHsl({ h: hsl.h, s: hsl.s, l: 0.36 });
+  if (hsl.l > 0.46) return fromHsl({ h: hsl.h, s: hsl.s, l: 0.34 });
   return value;
 }
 
@@ -265,7 +255,7 @@ export function TextInput(props) {
     next.placeholderTextColor = lightText(props.placeholderTextColor, false);
   }
   // An input always sits on its own (mapped) background, so make sure typed text is readable.
-  if (style && typeof style.color !== 'string') next.style = { ...style, color: '#202B38' };
+  if (style && typeof style.color !== 'string') next.style = { ...style, color: '#0f172a' };
   return <RN.TextInput {...next} />;
 }
 

@@ -27,7 +27,7 @@ export function AdminAuditLogsScreen({ navigation }) {
   }, []);
 
   const getActionColor = (action) => {
-    if (action.includes('APPROVE')) return '#FF8A32';
+    if (action.includes('APPROVE')) return '#007F73';
     if (action.includes('BLOCK') || action.includes('DELETE') || action.includes('FORCE_CANCEL')) return '#ef4444';
     if (action.includes('SUSPEND') || action.includes('REJECT')) return '#f59e0b';
     return '#3b82f6';
@@ -95,10 +95,10 @@ export function AdminAuditLogsScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#171D25' },
+  safe: { flex: 1, backgroundColor: '#0B1623' },
   container: { flex: 1, padding: 16 },
   header: { marginBottom: 14, paddingTop: 4 },
-  headerBadge: { color: '#FF8A32', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
+  headerBadge: { color: '#007F73', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
   headerTitle: { color: '#ffffff', fontSize: 22, fontWeight: '900' },
   headerSub: { color: '#8b949e', fontSize: 12, marginTop: 2 },
   listContent: { paddingBottom: 24 },

@@ -397,8 +397,15 @@ export const getSharedSocket = (userId, userType) => {
       if (data?.type === 'RIDER_ARRIVED' || data?.type === 'rider-arrived') {
         return; // Suppress duplicate push (handled by rider-arrived listener)
       }
-      if (data?.type === 'BOOKING_REQUEST' || data?.type === 'BOOKING_CONFIRMED' || data?.type === 'BOOKING_CANCELLED') {
-        return; // Suppress duplicate push (handled by dedicated new-booking & booking-response listeners)
+      if (
+        data?.type === 'BOOKING_REQUEST' ||
+        data?.type === 'BOOKING_CONFIRMED' ||
+        data?.type === 'BOOKING_CANCELLED' ||
+        data?.type === 'RIDE_COMPLETED' ||
+        data?.type === 'CHECKLIST_COMPLETED' ||
+        data?.type === 'rating_received'
+      ) {
+        return; // Suppress duplicate / repeating banner pushes (handled by dedicated event or bell inbox)
       }
       showPushNotification({
         title: data?.title || 'HOGO Notification',

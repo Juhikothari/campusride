@@ -264,13 +264,13 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]}>
+      <View style={[styles.container, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]}>
         {/* Top Header */}
         <View style={[styles.topBar, { backgroundColor: isDark ? colors.surface : '#ffffff', borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
           <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: isDark ? colors.surface2 : '#f1f5f9' }]} activeOpacity={0.7}>
             <Text style={[styles.closeBtnText, { color: isDark ? colors.text2 : '#475569' }]}>✕ Close</Text>
           </TouchableOpacity>
-          <Text style={[styles.topBarTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={1}>{title}</Text>
+          <Text style={[styles.topBarTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>{title}</Text>
           <View style={{ width: 64 }} />
         </View>
 
@@ -279,7 +279,7 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
           <View style={[styles.searchBox, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
             <Text style={{ fontSize: 16, marginRight: 8 }}>🔍</Text>
             <TextInput
-              style={[styles.input, { color: isDark ? '#F5F5F5' : '#202B38' }]}
+              style={[styles.input, { color: isDark ? '#F8FAFC' : '#102A43' }]}
               value={query}
               onChangeText={handleSearch}
               placeholder="Search Christ University, landmark, street..."
@@ -307,7 +307,7 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
                 >
                   <Text style={{ fontSize: 14 }}>📍</Text>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.resultTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={1}>
+                    <Text style={[styles.resultTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={1}>
                       {item.label || item.display_name?.split(',')[0]}
                     </Text>
                     <Text style={[styles.resultSub, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>
@@ -357,7 +357,7 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
               borderRadius: 22,
               backgroundColor: 'rgba(15, 23, 42, 0.92)',
               borderWidth: 1.5,
-              borderColor: 'rgba(255, 138, 50,0.8)',
+              borderColor: 'rgba(0, 168, 150,0.8)',
               alignItems: 'center',
               justifyContent: 'center',
               elevation: 6,
@@ -367,13 +367,13 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
               <ActivityIndicator size="small" color={colors.accent} />
             ) : (
               <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-                <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 1.8, borderColor: '#FF8A32', alignItems: 'center', justifyContent: 'center' }}>
-                  <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: '#FF8A32' }} />
+                <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 1.8, borderColor: '#007F73', alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: '#007F73' }} />
                 </View>
-                <View style={{ position: 'absolute', top: 0, width: 1.8, height: 4, backgroundColor: '#FF8A32' }} />
-                <View style={{ position: 'absolute', bottom: 0, width: 1.8, height: 4, backgroundColor: '#FF8A32' }} />
-                <View style={{ position: 'absolute', left: 0, height: 1.8, width: 4, backgroundColor: '#FF8A32' }} />
-                <View style={{ position: 'absolute', right: 0, height: 1.8, width: 4, backgroundColor: '#FF8A32' }} />
+                <View style={{ position: 'absolute', top: 0, width: 1.8, height: 4, backgroundColor: '#007F73' }} />
+                <View style={{ position: 'absolute', bottom: 0, width: 1.8, height: 4, backgroundColor: '#007F73' }} />
+                <View style={{ position: 'absolute', left: 0, height: 1.8, width: 4, backgroundColor: '#007F73' }} />
+                <View style={{ position: 'absolute', right: 0, height: 1.8, width: 4, backgroundColor: '#007F73' }} />
               </View>
             )}
           </TouchableOpacity>
@@ -387,7 +387,7 @@ export default function MapPickerModal({ visible, onClose, onSelect, initialLoca
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={styles.cardHeader}>DRAG THE PIN TO CHOOSE YOUR EXACT LOCATION, OR MOVE THE MAP AND TAP TO PLACE IT.</Text>
-              <Text style={[styles.selectedAddress, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+              <Text style={[styles.selectedAddress, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                 {isDraggingPin
                   ? (coords ? `Dragging pin: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Moving pin...')
                   : resolvingAddress

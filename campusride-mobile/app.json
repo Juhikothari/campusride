@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F7F8FA"
+      "backgroundColor": "#F4F7FA"
     },
     "assetBundlePatterns": [
       "**/*"
@@ -28,7 +28,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F7F8FA"
+        "backgroundColor": "#F4F7FA"
       },
       "package": "com.campusride.app",
       "versionCode": 250,
@@ -61,7 +61,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#FF8A32"
+          "color": "#007F73"
         }
       ],
       "expo-font",

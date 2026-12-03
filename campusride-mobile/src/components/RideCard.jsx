@@ -74,7 +74,7 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={{ fontSize: 22 }}>{vehicleIcon}</Text>
           <View>
-            <Text style={[styles.vehicleName, { color: isDark ? '#F5F5F5' : '#202B38' }]}>
+            <Text style={[styles.vehicleName, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
               {ride.vehicleName || (ride.vehicleType ? ride.vehicleType.charAt(0).toUpperCase() + ride.vehicleType.slice(1) : 'Ride')}
             </Text>
             <Text style={[styles.providerName, { color: isDark ? colors.text2 : '#475569' }]}>
@@ -92,12 +92,12 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
       <View style={styles.route}>
         <View style={styles.routePoint}>
           <View style={[styles.dot, { backgroundColor: colors.green }]} />
-          <Text style={[styles.routeText, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>{pickup}</Text>
+          <Text style={[styles.routeText, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>{pickup}</Text>
         </View>
         <View style={styles.routeLine} />
         <View style={styles.routePoint}>
           <View style={[styles.dot, { backgroundColor: colors.red }]} />
-          <Text style={[styles.routeText, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>{drop}</Text>
+          <Text style={[styles.routeText, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>{drop}</Text>
         </View>
       </View>
 
@@ -134,7 +134,7 @@ export default function RideCard({ ride, seekerPickup, seekerDrop, onView, onBoo
           ]}
           onPress={() => onView?.(ride._id)}
         >
-          <Text style={[styles.viewBtnText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>View Details</Text>
+          <Text style={[styles.viewBtnText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>View Details</Text>
         </TouchableOpacity>
         {onBook && !isBooked && (
           <TouchableOpacity style={styles.bookBtn} onPress={() => onBook(ride._id)}>

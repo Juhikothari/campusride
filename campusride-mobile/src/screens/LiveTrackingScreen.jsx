@@ -18,7 +18,7 @@ import * as api from '../services/api';
 import { subscribeToNotifications, getSharedSocket } from '../hooks/useSocket';
 import { openGoogleMaps } from '../utils/maps';
 import { getDisplayUSN } from '../utils/usn';
-import { openSmsOnlyComposer, resolveEmergencyPhone } from '../utils/sms';
+import { openSmsOnlyComposer, resolveEmergencyPhone, dialEmergencyDirect } from '../utils/sms';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -75,6 +75,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const [ratingStars,      setRatingStars]      = useState(5);
   const [submittingRating, setSubmittingRating] = useState(false);
   const [hasRated,         setHasRated]         = useState(false);
+  const promptedRatingRideRef = useRef(null);
 
   const timerRef = useRef(null);
 
@@ -215,14 +216,30 @@ export default function LiveTrackingScreen({ navigation, route }) {
             [{ text: 'OK' }]
           );
         }
-      } else if (event === 'checklistCompleted' || event === 'stop-updated' || event === 'passengerPickedUp') {
+      } else if (event === 'checklistCompleted') {
+        setRideInfo(prev => {
+          if (!prev) return prev;
+          const nextPax = Array.isArray(prev.passengers)
+            ? prev.passengers.map(p => {
+                const matchBooking = data?.bookingId && String(p._id || p.bookingId) === String(data.bookingId);
+                const matchSeeker = data?.seekerId && String(p.seeker?._id || p.seeker?.id || p.seeker) === String(data.seekerId);
+                return (matchBooking || matchSeeker) ? { ...p, checklistCompleted: true } : p;
+              })
+            : prev.passengers;
+          return {
+            ...prev,
+            seekerChecklistCompleted: Boolean(data?.seekerChecklistCompleted ?? prev.seekerChecklistCompleted ?? true),
+            passengers: nextPax,
+          };
+        });
+        refreshRideSnapshot();
+      } else if (event === 'stop-updated' || event === 'passengerPickedUp') {
         refreshRideSnapshot();
       } else if (event === 'rideStarted') {
         setRideInfo(prev => prev ? ({ ...prev, status: 'in-progress' }) : prev);
         refreshRideSnapshot();
       } else if (event === 'rideCompleted') {
         setRideInfo(prev => prev ? ({ ...prev, status: 'completed' }) : prev);
-        setShowRatingModal(true);
       } else if (event === 'booking-cancelled' || event === 'active-trip-changed' || event === 'new-booking' || event === 'booking-response') {
         refreshRideSnapshot();
       }
@@ -807,7 +824,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
   }, [sosFallbackPhone, getEmergencyContactNumber, userLat, userLng, user]);
 
   const handleDialSosCall = useCallback(async () => {
-    Linking.openURL('tel:112').catch(() => {});
+    await dialEmergencyDirect('112');
   }, []);
 
   const triggerSOS = useCallback(() => {
@@ -959,31 +976,20 @@ export default function LiveTrackingScreen({ navigation, route }) {
     }
   };
 
-  // Read persisted rating state on mount
+  // Read persisted rating state on mount (check both @has_rated_ride_ and @has_rated_ keys)
   useEffect(() => {
     if (!activeRideId) return;
-    AsyncStorage.getItem(`@has_rated_ride_${activeRideId}`).then(val => {
-      if (val === 'true') {
+    Promise.all([
+      AsyncStorage.getItem(`@has_rated_ride_${activeRideId}`),
+      AsyncStorage.getItem(`@has_rated_${activeRideId}`),
+    ]).then(([v1, v2]) => {
+      if (v1 === 'true' || v2 === 'true') {
+        promptedRatingRideRef.current = activeRideId;
         setHasRated(true);
         setShowRatingModal(false);
       }
     }).catch(() => {});
   }, [activeRideId]);
-
-  // Seeker auto-trigger: when rideInfo.status becomes completed, show rating modal only if not rated before
-  useEffect(() => {
-    if (rideInfo?.status === 'completed' && !showRatingModal && !hasRated) {
-      AsyncStorage.getItem(`@has_rated_ride_${activeRideId}`).then(val => {
-        if (val === 'true') {
-          setHasRated(true);
-        } else {
-          setShowRatingModal(true);
-        }
-      }).catch(() => {
-        setShowRatingModal(true);
-      });
-    }
-  }, [rideInfo?.status, showRatingModal, hasRated, activeRideId]);
 
   const openDirectionsInGoogleMaps = () => {
     // Only provider gets external driving directions; seeker uses in-app live tracking
@@ -1112,25 +1118,38 @@ export default function LiveTrackingScreen({ navigation, route }) {
   }, [isDriver, rideInfo]);
 
   useEffect(() => {
-    if (rideInfo?.status === 'completed' && ratingQueue.length === 0 && !hasRated) {
+    if (
+      rideInfo?.status === 'completed' &&
+      ratingQueue.length === 0 &&
+      !hasRated &&
+      !showRatingModal &&
+      activeRideId &&
+      promptedRatingRideRef.current !== activeRideId
+    ) {
       const q = buildTrackingRatingQueue();
       if (q.length > 0) {
-        AsyncStorage.getItem(`@has_rated_ride_${activeRideId}`).then(val => {
-          if (val === 'true') {
+        Promise.all([
+          AsyncStorage.getItem(`@has_rated_ride_${activeRideId}`),
+          AsyncStorage.getItem(`@has_rated_${activeRideId}`),
+        ]).then(([v1, v2]) => {
+          if (v1 === 'true' || v2 === 'true') {
+            promptedRatingRideRef.current = activeRideId;
             setHasRated(true);
           } else {
+            promptedRatingRideRef.current = activeRideId;
             setRatingQueue(q);
             setRatingStars(5);
             setShowRatingModal(true);
           }
         }).catch(() => {
+          promptedRatingRideRef.current = activeRideId;
           setRatingQueue(q);
           setRatingStars(5);
           setShowRatingModal(true);
         });
       }
     }
-  }, [rideInfo?.status, hasRated, ratingQueue.length, activeRideId, buildTrackingRatingQueue]);
+  }, [rideInfo?.status, hasRated, showRatingModal, ratingQueue.length, activeRideId, buildTrackingRatingQueue]);
 
   const currentReviewee = ratingQueue[0] || null;
   const targetRevieweeId = currentReviewee?.id || (isDriver
@@ -1148,10 +1167,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
       setRatingStars(5);
       setShowRatingModal(true);
     } else {
-      if (didSubmit && activeRideId) {
+      if (activeRideId) {
+        promptedRatingRideRef.current = activeRideId;
         AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
-        setHasRated(true);
+        AsyncStorage.setItem(`@has_rated_${activeRideId}`, 'true').catch(() => {});
       }
+      setHasRated(true);
       setRatingQueue([]);
       setShowRatingModal(false);
       navigation.navigate('Home');
@@ -1204,6 +1225,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             try {
               await api.completeRide(activeRideId);
               const q = buildTrackingRatingQueue();
+              promptedRatingRideRef.current = activeRideId;
               setRideInfo(prev => ({ ...prev, status: 'completed' }));
               DeviceEventEmitter.emit('ACTIVE_TRIP_UPDATED', { rideId: activeRideId });
               if (q.length > 0) {
@@ -1211,6 +1233,9 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 setRatingStars(5);
                 setShowRatingModal(true);
               } else {
+                AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
+                AsyncStorage.setItem(`@has_rated_${activeRideId}`, 'true').catch(() => {});
+                setHasRated(true);
                 navigation.navigate('Home');
               }
             } catch (err) {
@@ -1279,7 +1304,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
   const isTripToDestination = rideInfo?.status === 'in-progress' || rideInfo?.status === 'completed';
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <TopHeader title="HOGO Track" subtitle="Live Route & Navigation" showBack={navigation?.canGoBack ? navigation.canGoBack() : true} />
 
       {lookingUp || loading ? (
@@ -1288,7 +1313,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
           <Text style={styles.loadingText}>Checking active ride & route...</Text>
         </View>
       ) : !activeRideId || !rideInfo ? (
-        <View style={[styles.emptyContainer, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]}>
+        <View style={[styles.emptyContainer, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]}>
           <EmptyState
             icon="📍"
             title="No Active Ride to Track"
@@ -1299,7 +1324,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
         </View>
       ) : (
         <ScrollView
-        style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F7F8FA' }}
+        style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -1323,11 +1348,11 @@ export default function LiveTrackingScreen({ navigation, route }) {
       >
           {/* If ride is completed or cancelled, show clean summary card (no live map, elapsed timers, or active controls) */}
           {(rideInfo.status === 'completed' || rideInfo.status === 'cancelled') ? (
-            <View style={[styles.terminalStatusCard, { backgroundColor: isDark ? '#242D38' : '#FFFFFF', borderColor: isDark ? '#394552' : '#e2e8f0' }]}>
+            <View style={[styles.terminalStatusCard, { backgroundColor: isDark ? '#142536' : '#FFFFFF', borderColor: isDark ? '#223A54' : '#e2e8f0' }]}>
               <Text style={{ fontSize: 44, marginBottom: 10, textAlign: 'center' }}>
                 {rideInfo.status === 'completed' ? '🏁' : '🔴'}
               </Text>
-              <Text style={[styles.terminalStatusTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>
+              <Text style={[styles.terminalStatusTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
                 {rideInfo.status === 'completed' ? 'Ride Completed' : 'Ride Cancelled'}
               </Text>
               <Text style={[styles.terminalStatusSub, { color: isDark ? colors.text2 : '#475569' }]}>
@@ -1336,16 +1361,16 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   : (rideInfo.cancelReason ? `Ride was cancelled: ${rideInfo.cancelReason}` : 'This ride was cancelled.')}
               </Text>
 
-              <View style={[styles.terminalRouteBox, { backgroundColor: isDark ? '#2B3644' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}>
+              <View style={[styles.terminalRouteBox, { backgroundColor: isDark ? '#1B3047' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                   <Text style={{ fontSize: 13 }}>🟢</Text>
-                  <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>
                     {rideInfo.pickup?.name || rideInfo.pickup?.address || 'Pickup'}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Text style={{ fontSize: 13 }}>🔴</Text>
-                  <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>
+                  <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>
                     {rideInfo.drop?.name || rideInfo.drop?.address || 'Drop Destination'}
                   </Text>
                 </View>
@@ -1390,7 +1415,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   ? '🛰️ LIVE GPS TRACKING ACTIVE'
                   : (rideInfo?.riderReachedSeeker ? '🟢 AT BUDDY PICKUP' : '🗺️ EN ROUTE TO SEEKER PICKUP')}
               </Text>
-              <View style={[styles.timerBadge, !isTripToDestination && { backgroundColor: 'rgba(255, 138, 50,0.15)', borderColor: colors.accent }]}>
+              <View style={[styles.timerBadge, !isTripToDestination && { backgroundColor: 'rgba(0, 168, 150,0.15)', borderColor: colors.accent }]}>
                 <Text style={[styles.timerText, !isTripToDestination && { color: colors.accent }]}>
                   {isTripToDestination ? fmt(elapsed) : (rideInfo?.riderReachedSeeker ? 'CHECKLIST' : 'LEG 1')}
                 </Text>
@@ -1419,7 +1444,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 onPress={() => requestDeviceLocationAccess(true)}
                 activeOpacity={0.85}
                 style={{
-                  backgroundColor: isDark ? 'rgba(255, 138, 50,0.14)' : '#fffbeb',
+                  backgroundColor: isDark ? 'rgba(0, 168, 150,0.14)' : '#fffbeb',
                   borderWidth: 1,
                   borderColor: colors.accent,
                   borderRadius: radius.md,
@@ -1489,7 +1514,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.nodeLabel, { color: '#00E5FF' }]}>1. START / PROVIDER LOCATION</Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+                  <Text style={[styles.nodeAddress, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                     {isDriver
                       ? (userLat && userLng ? 'Your Live GPS Location' : (rideInfo?.pickup?.address || 'Tap Enable Location above'))
                       : `🪪 USN: ${getDisplayUSN(rideInfo?.providerId || rideInfo?.providerUsn, 'Buddy')} (${seekerLegLive ? 'Trip in Progress' : 'En Route to Pickup'})`}
@@ -1530,18 +1555,18 @@ export default function LiveTrackingScreen({ navigation, route }) {
                           <View
                             key={p.bookingId || idx}
                             style={{
-                              backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F7F8FA',
+                              backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F4F7FA',
                               borderWidth: 1,
-                              borderColor: isDark ? colors.border : '#E5E7EB',
+                              borderColor: isDark ? colors.border : '#D1DCE8',
                               borderRadius: radius.sm,
                               paddingHorizontal: 8,
                               paddingVertical: 6,
                             }}
                           >
-                            <Text style={{ color: '#FF8A32', fontSize: 11, fontWeight: '800' }}>
+                            <Text style={{ color: '#007F73', fontSize: 11, fontWeight: '800' }}>
                               {idx + 1}. USN: {pUsn}
                             </Text>
-                            <Text style={[styles.nodeAddress, { color: isDark ? '#F5F5F5' : '#202B38', marginTop: 2 }]} numberOfLines={2}>
+                            <Text style={[styles.nodeAddress, { color: isDark ? '#F8FAFC' : '#102A43', marginTop: 2 }]} numberOfLines={2}>
                               📍 {pAddr}
                             </Text>
                           </View>
@@ -1549,7 +1574,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                       })}
                     </View>
                   ) : (
-                    <Text style={[styles.nodeAddress, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+                    <Text style={[styles.nodeAddress, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                       {isDriver
                         ? driverSeekerPickupAddress
                         : (myBooking?.pickup?.address || rideInfo?.pickup?.address || 'Your Pickup Location')}
@@ -1580,7 +1605,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   <Text style={[styles.nodeLabel, { color: isDark ? colors.text2 : '#475569' }]}>
                     {isDriver ? '3. FINAL DESTINATION' : '3. YOUR DROP-OFF POINT'}
                   </Text>
-                  <Text style={[styles.nodeAddress, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+                  <Text style={[styles.nodeAddress, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                     {isDriver
                       ? (rideInfo?.drop?.address || 'Destination')
                       : (myBooking?.drop?.address || rideInfo?.drop?.address || 'Your Drop Destination')}
@@ -1590,7 +1615,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             </View>
 
             {/* GPS Telemetry Bar */}
-            <View style={[styles.telemetryBar, { backgroundColor: isDark ? '#2B3644' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}>
+            <View style={[styles.telemetryBar, { backgroundColor: isDark ? '#1B3047' : '#f1f5f9', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}>
               <View style={styles.telemetryItem}>
                 <Text style={styles.telemetryLabel}>TO PICKUP</Text>
                 <Text style={[styles.telemetryVal, { color: '#00E5FF' }]}>
@@ -1652,7 +1677,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          backgroundColor: isDark ? '#2B3644' : '#F7F8FA',
+                          backgroundColor: isDark ? '#1B3047' : '#F4F7FA',
                           borderRadius: radius.md,
                           paddingHorizontal: 10,
                           paddingVertical: 8,
@@ -1660,7 +1685,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                           borderColor: picked ? colors.green + '55' : (isDark ? '#26344d' : '#cbd5e1'),
                         }}
                       >
-                        <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 12.5, fontWeight: '700' }}>
+                        <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '700' }}>
                           {idx + 1}. USN: {usn}
                         </Text>
                         <Text style={{ color: picked ? colors.green : (p.checklistCompleted ? colors.accent : '#38bdf8'), fontSize: 11.5, fontWeight: '800' }}>
@@ -1689,7 +1714,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                     }
                     if (!nextWaitingDriver.checklistCompleted) {
                       return (
-                        <View style={{ backgroundColor: 'rgba(255, 138, 50,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 11, alignItems: 'center' }}>
+                        <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: colors.accent, borderRadius: radius.md, padding: 11, alignItems: 'center' }}>
                           <Text style={{ color: colors.accent, fontSize: 12.5, fontWeight: '800' }}>
                             ⏳ Waiting for Seeker {nextIdx} Safety Checklist
                           </Text>
@@ -1740,7 +1765,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
               <Text style={{ fontSize: 24, textAlign: 'center', marginBottom: 6 }}>
                 {myArrived ? '📍' : '🚗'}
               </Text>
-              <Text style={[styles.preDepartureTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>
+              <Text style={[styles.preDepartureTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>
                 {myArrived ? 'Rider at Your Pickup Location' : 'Rider En Route to Your Pickup'}
               </Text>
               <Text style={[styles.preDepartureSub, { color: isDark ? colors.text2 : '#475569' }]}>
@@ -1758,14 +1783,14 @@ export default function LiveTrackingScreen({ navigation, route }) {
 
           {/* ── DETAILS CARD: SHOW BUDDY DETAILS TO DRIVER, DRIVER DETAILS TO SEEKER (HIDDEN ONCE COMPLETED/CANCELLED) ── */}
           {rideInfo && rideInfo.status !== 'completed' && rideInfo.status !== 'cancelled' && (
-            <View style={[styles.driverCard, { backgroundColor: isDark ? 'rgba(255, 138, 50,0.07)' : '#ffffff', borderColor: isDark ? 'rgba(255, 138, 50,0.25)' : '#e2e8f0' }]}>
+            <View style={[styles.driverCard, { backgroundColor: isDark ? 'rgba(0, 168, 150,0.07)' : '#ffffff', borderColor: isDark ? 'rgba(0, 168, 150,0.25)' : '#e2e8f0' }]}>
               {isDriver ? (
                 <>
                   <Text style={styles.driverSectionTitle}>👥 ASSIGNED BUDDY DETAILS ({rideInfo.passengers?.length || 0})</Text>
                   {rideInfo.passengers && rideInfo.passengers.length > 0 ? (
                     <View style={{ gap: 10, paddingVertical: 4 }}>
                       {rideInfo.passengers.map((p, pIdx) => (
-                        <View key={p.bookingId || pIdx} style={[rideInfo.passengers.length > 1 ? { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F7F8FA', borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: isDark ? colors.border : '#E5E7EB' } : { marginBottom: 0 }]}>
+                        <View key={p.bookingId || pIdx} style={[rideInfo.passengers.length > 1 ? { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F4F7FA', borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: isDark ? colors.border : '#D1DCE8' } : { marginBottom: 0 }]}>
                           <View style={styles.driverRow}>
                             <View style={[styles.driverAvatar, { borderColor: colors.green }]}>
                               <Text style={[styles.driverAvatarText, { color: colors.green }]}>
@@ -1773,7 +1798,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                               </Text>
                             </View>
                             <View style={{ flex: 1 }}>
-                              <Text style={[styles.driverName, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🪪 USN: {p.seeker?.usn && p.seeker.usn.toUpperCase() !== 'STUDENT' ? (p.seeker.usn.length > 3 ? p.seeker.usn.slice(-3).toUpperCase() : p.seeker.usn.toUpperCase()) : 'Buddy'}</Text>
+                              <Text style={[styles.driverName, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🪪 USN: {p.seeker?.usn && p.seeker.usn.toUpperCase() !== 'STUDENT' ? (p.seeker.usn.length > 3 ? p.seeker.usn.slice(-3).toUpperCase() : p.seeker.usn.toUpperCase()) : 'Buddy'}</Text>
                               <Text style={styles.driverVehicleName}>
                                 💺 {p.seats || 1} Seat(s) Booked • {p.status?.toUpperCase() || 'CONFIRMED'}
                               </Text>
@@ -1796,13 +1821,13 @@ export default function LiveTrackingScreen({ navigation, route }) {
                             {p.seeker?.college && (
                               <View style={styles.driverGridItem}>
                                 <Text style={styles.driverGridLabel}>CAMPUS</Text>
-                                <Text style={[styles.driverGridVal, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{p.seeker.college}</Text>
+                                <Text style={[styles.driverGridVal, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{p.seeker.college}</Text>
                               </View>
                             )}
                             {(p.pickupLocation?.address || p.seeker?.pickupLocation?.address || p.pickupAddress || rideInfo?.pickup?.address) ? (
                               <View style={[styles.driverGridItem, { width: '100%', marginTop: 4 }]}>
                                 <Text style={styles.driverGridLabel}>SEEKER PICKUP SPOT</Text>
-                                <Text style={[styles.driverGridVal, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+                                <Text style={[styles.driverGridVal, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                                   📍 {p.pickupLocation?.address || p.seeker?.pickupLocation?.address || p.pickupAddress || rideInfo?.pickup?.address}
                                 </Text>
                               </View>
@@ -1810,7 +1835,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                             {(p.dropLocation?.address || p.seeker?.dropLocation?.address || p.dropAddress || rideInfo?.drop?.address) ? (
                               <View style={[styles.driverGridItem, { width: '100%', marginTop: 4 }]}>
                                 <Text style={styles.driverGridLabel}>SEEKER DROP SPOT</Text>
-                                <Text style={[styles.driverGridVal, { color: isDark ? '#F5F5F5' : '#202B38' }]} numberOfLines={2}>
+                                <Text style={[styles.driverGridVal, { color: isDark ? '#F8FAFC' : '#102A43' }]} numberOfLines={2}>
                                   🏁 {p.dropLocation?.address || p.seeker?.dropLocation?.address || p.dropAddress || rideInfo?.drop?.address}
                                 </Text>
                               </View>
@@ -1835,7 +1860,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                       <Text style={styles.driverAvatarText}>🪪</Text>
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.driverName, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🪪 USN: {getDisplayUSN(rideInfo?.providerId || rideInfo?.providerUsn, 'Buddy')}</Text>
+                      <Text style={[styles.driverName, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🪪 USN: {getDisplayUSN(rideInfo?.providerId || rideInfo?.providerUsn, 'Buddy')}</Text>
                       <Text style={styles.driverVehicleName}>
                         🚘 {rideInfo?.vehicleName || rideInfo?.providerId?.kycDocuments?.vehicleName || 'Vehicle'} • {(rideInfo?.vehicleType || 'Car').toUpperCase()}
                       </Text>
@@ -1853,7 +1878,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                     {rideInfo?.providerId?.usn && rideInfo.providerId.usn.toUpperCase() !== 'STUDENT' && (
                       <View style={styles.driverGridItem}>
                         <Text style={styles.driverGridLabel}>USN</Text>
-                        <Text style={[styles.driverGridVal, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{rideInfo.providerId.usn}</Text>
+                        <Text style={[styles.driverGridVal, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{rideInfo.providerId.usn}</Text>
                       </View>
                     )}
                     {rideInfo?.providerId?.phone && (
@@ -1871,7 +1896,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                     {rideInfo?.college && (
                       <View style={styles.driverGridItem}>
                         <Text style={[styles.driverGridLabel, { color: isDark ? colors.text3 : '#64748b' }]}>CAMPUS</Text>
-                        <Text style={[styles.driverGridVal, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{rideInfo.college}</Text>
+                        <Text style={[styles.driverGridVal, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{rideInfo.college}</Text>
                       </View>
                     )}
                   </View>
@@ -1886,7 +1911,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
           {!isDriver && (rideInfo?.status === 'active' || rideInfo?.status === 'in-progress') && (
             <View style={{ gap: 10, marginBottom: 12 }}>
               {/* Seeker Fare To Pay Card */}
-              <View style={[styles.seekerFareCard, { backgroundColor: isDark ? 'rgba(255, 138, 50, 0.12)' : '#ffffff', borderColor: '#FF8A32' }]}>
+              <View style={[styles.seekerFareCard, { backgroundColor: isDark ? 'rgba(0, 168, 150, 0.12)' : '#ffffff', borderColor: '#007F73' }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <View>
                     <Text style={styles.seekerFareTag}>💰 FARE TO PAY PROVIDER</Text>
@@ -1906,10 +1931,10 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 const myPicked = myB?.stopStatus === 'picked_up' || myB?.stopStatus === 'dropped';
                 if (myPicked) {
                   return (
-                    <View style={{ backgroundColor: 'rgba(255, 138, 50,0.12)', borderWidth: 1, borderColor: '#FF8A32', borderRadius: radius.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: '#007F73', borderRadius: radius.md, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                       <Text style={{ fontSize: 20 }}>🚗</Text>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ color: '#FF8A32', fontSize: 13, fontWeight: '800' }}>🚀 Trip In Progress</Text>
+                        <Text style={{ color: '#007F73', fontSize: 13, fontWeight: '800' }}>🚀 Trip In Progress</Text>
                         <Text style={{ color: colors.text2, fontSize: 11, marginTop: 2, lineHeight: 15 }}>
                           Live route to your drop-off destination is active above.
                         </Text>
@@ -1931,32 +1956,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                   );
                 }
                 if (!myChk) {
-                  return (
-                    <>
-                      <View style={{
-                        backgroundColor: isDark ? 'rgba(255, 138, 50,0.12)' : '#fffbeb',
-                        borderWidth: 1,
-                        borderColor: colors.accent,
-                        borderRadius: radius.md,
-                        padding: 12,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10
-                      }}>
-                        <Text style={{ fontSize: 20 }}>📍</Text>
-                        <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '700', flex: 1 }}>
-                          Your rider has arrived! Please complete your safety checklist now.
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        style={[styles.completeRideBtn, { backgroundColor: colors.accent }]}
-                        onPress={() => navigation.navigate('PreRideChecklist', { rideId: activeRideId })}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={[styles.completeRideBtnText, { color: colors.btnText }]}>🛡️ Complete Safety Checklist Now →</Text>
-                      </TouchableOpacity>
-                    </>
-                  );
+                  return null;
                 }
                 return null;
               })()}
@@ -2025,7 +2025,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                     paddingHorizontal: 10,
                     paddingVertical: 6,
                     borderRadius: radius.md,
-                    backgroundColor: star === ratingStars ? 'rgba(255, 138, 50,0.15)' : 'transparent',
+                    backgroundColor: star === ratingStars ? 'rgba(0, 168, 150,0.15)' : 'transparent',
                     borderWidth: 1,
                     borderColor: star === ratingStars ? colors.accent : 'transparent',
                   }}
@@ -2091,7 +2091,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
             <View style={styles.sheetHandle} />
 
             <View style={styles.openWithHeader}>
-              <Text style={[styles.openWithTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>Open with</Text>
+              <Text style={[styles.openWithTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>Open with</Text>
               <TouchableOpacity
                 onPress={() => setShowSosModal(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -2109,10 +2109,10 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.openWithIconCircle, { backgroundColor: '#16A36A' }]}>
+                <View style={[styles.openWithIconCircle, { backgroundColor: '#16865D' }]}>
                   <Text style={{ fontSize: 28 }}>📞</Text>
                 </View>
-                <Text style={[styles.openWithItemLabel, { color: isDark ? '#F5F5F5' : '#202B38' }]}>Call</Text>
+                <Text style={[styles.openWithItemLabel, { color: isDark ? '#F8FAFC' : '#102A43' }]}>Call</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -2126,7 +2126,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
                 <View style={[styles.openWithIconCircle, { backgroundColor: '#2563eb' }]}>
                   <Text style={{ fontSize: 28 }}>💬</Text>
                 </View>
-                <Text style={[styles.openWithItemLabel, { color: isDark ? '#F5F5F5' : '#202B38' }]}>SMS</Text>
+                <Text style={[styles.openWithItemLabel, { color: isDark ? '#F8FAFC' : '#102A43' }]}>SMS</Text>
               </TouchableOpacity>
             </View>
           </TouchableOpacity>
@@ -2194,9 +2194,9 @@ const styles = StyleSheet.create({
   },
   ratingScorePill: {
     alignSelf: 'center',
-    backgroundColor: 'rgba(255, 138, 50, 0.15)',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 138, 50, 0.4)',
+    borderColor: 'rgba(0, 168, 150, 0.4)',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: radius.full,
@@ -2431,7 +2431,7 @@ const styles = StyleSheet.create({
   },
   sosBtn: {
     flex: 1,
-    backgroundColor: '#DC4545',
+    backgroundColor: colors.red,
     borderRadius: radius.lg,
     paddingVertical: 14,
     alignItems: 'center',
@@ -2543,10 +2543,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   driverCard: {
-    backgroundColor: 'rgba(255, 138, 50,0.07)',
+    backgroundColor: 'rgba(0, 168, 150,0.07)',
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: 'rgba(255, 138, 50,0.25)',
+    borderColor: 'rgba(0, 168, 150,0.25)',
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -2666,14 +2666,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   seekerFareCard: {
-    backgroundColor: 'rgba(255, 138, 50, 0.12)',
+    backgroundColor: 'rgba(0, 168, 150, 0.12)',
     borderWidth: 1.5,
-    borderColor: '#FF8A32',
+    borderColor: '#007F73',
     borderRadius: radius.md,
     padding: 12,
   },
   seekerFareTag: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
@@ -2684,7 +2684,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   seekerFareAmount: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 20,
     fontWeight: '900',
   },

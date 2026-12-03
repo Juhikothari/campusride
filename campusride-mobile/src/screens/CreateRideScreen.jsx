@@ -136,6 +136,7 @@ export default function CreateRideScreen({ navigation }) {
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false);
   const [expandedHistoryIndex, setExpandedHistoryIndex] = useState(null);
   const [hasActiveRide, setHasActiveRide] = useState(false);
+  const [hasActiveSeekerBooking, setHasActiveSeekerBooking] = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [success,     setSuccess]     = useState(null);
   const [error,       setError]       = useState('');
@@ -226,19 +227,30 @@ export default function CreateRideScreen({ navigation }) {
     return () => { mounted = false; };
   }, [isProvider, user]);
 
-  // Check if provider already has 1 active ride in progress
+  // Check if provider already has 1 active ride OR an active seeker booking in progress
   useEffect(() => {
     if (!isProvider) return;
     let mounted = true;
-    api.getMyRides().then(data => {
+    Promise.allSettled([api.getMyRides(), api.getMyBookings()]).then(([rRes, bRes]) => {
       if (!mounted) return;
-      const list = Array.isArray(data) ? data : data?.rides || [];
+      const list = rRes.status === 'fulfilled'
+        ? (Array.isArray(rRes.value) ? rRes.value : rRes.value?.rides || [])
+        : [];
       const active = list.find(r => r.status === 'active' || r.status === 'in-progress');
       if (active) {
         setHasActiveRide(true);
         // Default to scheduling so provider can still plan ahead
         setSchedMode('later');
       }
+
+      const bList = bRes.status === 'fulfilled'
+        ? (Array.isArray(bRes.value) ? bRes.value : bRes.value?.bookings || [])
+        : [];
+      const activeSeeker = bList.some(
+        (b) => (b.status === 'pending' || b.status === 'accepted') &&
+               (b.rideId?.status === 'active' || b.rideId?.status === 'in-progress')
+      );
+      setHasActiveSeekerBooking(activeSeeker);
     }).catch(() => {});
     return () => { mounted = false; };
   }, [isProvider]);
@@ -485,6 +497,11 @@ export default function CreateRideScreen({ navigation }) {
       return;
     }
 
+    if (hasActiveSeekerBooking) {
+      setError('You currently have an active ride as a seeker. Complete or cancel it before offering a ride.');
+      return;
+    }
+
     if (hasActiveRide && schedMode === 'now') {
       setError('You already have 1 active ride in progress. You can only offer 1 active ride at a time, but you can schedule future rides using the Schedule option.');
       return;
@@ -535,9 +552,9 @@ export default function CreateRideScreen({ navigation }) {
   };
 
   if (success) return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F7F8FA', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }} edges={['top']}>
       <Text style={{ fontSize: 60, marginBottom: 16 }}>🎉</Text>
-      <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' }}>Ride Posted Successfully!</Text>
+      <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '800', marginBottom: 8, textAlign: 'center' }}>Ride Posted Successfully!</Text>
       <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 14, textAlign: 'center', marginBottom: 32, lineHeight: 20 }}>
         Your ride is now visible to students from {user?.college || 'your campus'}.
       </Text>
@@ -547,13 +564,13 @@ export default function CreateRideScreen({ navigation }) {
         onPress={() => setSuccess(null)}
         variant="outline"
         style={{ width: '100%', borderColor: isDark ? colors.border : '#cbd5e1' }}
-        textStyle={{ color: isDark ? '#F5F5F5' : '#202B38', fontWeight: '700' }}
+        textStyle={{ color: isDark ? '#F8FAFC' : '#102A43', fontWeight: '700' }}
       />
     </SafeAreaView>
   );
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <TopHeader title="Need a Ride" subtitle="Offer your ride and split cost" showBack={navigation.canGoBack()} />
 
       <KeyboardAvoidingView
@@ -603,27 +620,27 @@ export default function CreateRideScreen({ navigation }) {
                 style={[
                 styles.campusChip,
                 {
-                  backgroundColor: isDark ? '#2B3644' : '#ffffff',
+                  backgroundColor: isDark ? '#1B3047' : '#ffffff',
                   borderColor: isDark ? '#26344d' : '#cbd5e1',
                 }
               ]}
                 onPress={handleSelectPickupCollege}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.campusChipText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
+                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
                 styles.campusChip,
                 {
-                  backgroundColor: isDark ? '#2B3644' : '#ffffff',
+                  backgroundColor: isDark ? '#1B3047' : '#ffffff',
                   borderColor: isDark ? '#26344d' : '#cbd5e1',
                 }
               ]}
                 onPress={handleSelectDropCollege}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.campusChipText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
+                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -640,7 +657,7 @@ export default function CreateRideScreen({ navigation }) {
                   🕒 RECENT COMMUTE ROUTES ({searchHistory.length})
                 </Text>
                 <View style={{
-                  backgroundColor: isDark ? 'rgba(255, 138, 50,0.15)' : '#E0F7F4',
+                  backgroundColor: isDark ? 'rgba(0, 168, 150,0.15)' : '#E0F7F4',
                   paddingHorizontal: 8,
                   paddingVertical: 2,
                   borderRadius: radius.full,
@@ -663,7 +680,7 @@ export default function CreateRideScreen({ navigation }) {
                       <View
                         key={i}
                         style={{
-                          backgroundColor: isDark ? '#2B3644' : '#ffffff',
+                          backgroundColor: isDark ? '#1B3047' : '#ffffff',
                           borderColor: isDark ? '#26344d' : '#cbd5e1',
                           borderWidth: 1,
                           borderRadius: radius.md,
@@ -680,13 +697,13 @@ export default function CreateRideScreen({ navigation }) {
                         >
                           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
                             <Text style={{ color: colors.green, fontSize: 13, fontWeight: '900', marginTop: 1 }}>📍</Text>
-                            <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
+                            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
                               {pName}
                             </Text>
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 4 }}>
                             <Text style={{ color: '#ff6b6b', fontSize: 13, fontWeight: '900', marginTop: 1 }}>🏁</Text>
-                            <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
+                            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 12.5, fontWeight: '600', flex: 1 }} numberOfLines={isExpanded ? undefined : 1}>
                               {dName}
                             </Text>
                           </View>
@@ -713,10 +730,29 @@ export default function CreateRideScreen({ navigation }) {
             </View>
           )}
 
+          {/* Active Seeker Booking Block Notice */}
+          {hasActiveSeekerBooking && (
+            <View style={{
+              backgroundColor: 'rgba(201, 54, 54, 0.12)',
+              borderWidth: 1,
+              borderColor: '#C93636',
+              borderRadius: radius.md,
+              padding: 12,
+              marginBottom: 14,
+            }}>
+              <Text style={{ color: '#C93636', fontSize: 13, fontWeight: '800' }}>
+                🚫 Active Seeker Ride in Progress
+              </Text>
+              <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11.5, marginTop: 3, lineHeight: 16 }}>
+                You currently have an active ride or booking request as a seeker. Complete or cancel your current ride before posting a ride.
+              </Text>
+            </View>
+          )}
+
           {/* Active Ride In-Progress Notice */}
           {hasActiveRide && (
             <View style={{
-              backgroundColor: 'rgba(255, 138, 50, 0.1)',
+              backgroundColor: 'rgba(0, 168, 150, 0.1)',
               borderWidth: 1,
               borderColor: colors.accent,
               borderRadius: radius.md,
@@ -748,7 +784,7 @@ export default function CreateRideScreen({ navigation }) {
                   style={[
                     styles.timeChip,
                     {
-                      backgroundColor: isDark ? '#2B3644' : '#f1f5f9',
+                      backgroundColor: isDark ? '#1B3047' : '#f1f5f9',
                       borderColor: isDark ? '#26344d' : '#cbd5e1',
                     },
                     date === getFormattedDMY(new Date()) && styles.timeChipActive
@@ -765,7 +801,7 @@ export default function CreateRideScreen({ navigation }) {
                   style={[
                     styles.timeChip,
                     {
-                      backgroundColor: isDark ? '#2B3644' : '#f1f5f9',
+                      backgroundColor: isDark ? '#1B3047' : '#f1f5f9',
                       borderColor: isDark ? '#26344d' : '#cbd5e1',
                     },
                     date === getFormattedDMY(new Date(Date.now() + 86400000)) && styles.timeChipActive
@@ -796,14 +832,14 @@ export default function CreateRideScreen({ navigation }) {
                     style={[
                     styles.timeSelectBtn,
                     {
-                      backgroundColor: isDark ? '#2B3644' : '#ffffff',
+                      backgroundColor: isDark ? '#1B3047' : '#ffffff',
                       borderColor: isDark ? '#26344d' : '#cbd5e1',
                     }
                   ]}
                     onPress={() => setShowTimePicker(true)}
                     activeOpacity={0.8}
                   >
-                    <Text style={[styles.timeSelectBtnText, { color: isDark ? '#F5F5F5' : '#202B38' }]}>{formatDisplayTime(time)}</Text>
+                    <Text style={[styles.timeSelectBtnText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{formatDisplayTime(time)}</Text>
                     <Text style={{ fontSize: 14 }}>🕒 ▼</Text>
                   </TouchableOpacity>
                 </View>
@@ -822,12 +858,12 @@ export default function CreateRideScreen({ navigation }) {
             <View style={[
               styles.promptProfileCard,
               {
-                backgroundColor: isDark ? '#242D38' : '#FFFFFF',
-                borderColor: isDark ? '#394552' : '#cbd5e1',
+                backgroundColor: isDark ? '#142536' : '#FFFFFF',
+                borderColor: isDark ? '#223A54' : '#cbd5e1',
               }
             ]}>
               <Text style={{ fontSize: 32, textAlign: 'center', marginBottom: 6 }}>🚗</Text>
-              <Text style={[styles.promptProfileTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>Vehicle & License Required</Text>
+              <Text style={[styles.promptProfileTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>Vehicle & License Required</Text>
               <Text style={[styles.promptProfileSub, { color: isDark ? '#8b96b0' : '#475569' }]}>
                 You have not registered your vehicle and driving license yet. Please go to your Profile to add your vehicle details and license before offering rides.
               </Text>
@@ -867,7 +903,7 @@ export default function CreateRideScreen({ navigation }) {
                       style={[
                         styles.vehicleSelectChip,
                         {
-                          backgroundColor: isDark ? '#2B3644' : '#ffffff',
+                          backgroundColor: isDark ? '#1B3047' : '#ffffff',
                           borderColor: isDark ? '#26344d' : '#cbd5e1',
                         },
                         isSel && styles.vehicleSelectChipActive
@@ -877,7 +913,7 @@ export default function CreateRideScreen({ navigation }) {
                     >
                       <Text style={{ fontSize: 16 }}>{v.vehicleType === 'motorcycle' ? '🏍️' : '🚗'}</Text>
                       <View>
-                        <Text style={[styles.vehicleSelectName, { color: isDark ? '#F5F5F5' : '#202B38' }, isSel && { color: colors.accent, fontWeight: '800' }]}>
+                        <Text style={[styles.vehicleSelectName, { color: isDark ? '#F8FAFC' : '#102A43' }, isSel && { color: colors.accent, fontWeight: '800' }]}>
                           {v.vehicleName || 'Vehicle'}
                         </Text>
                         <Text style={[styles.vehicleSelectNum, { color: isDark ? colors.text3 : '#64748b' }]}>{v.vehicleNumber}</Text>
@@ -908,7 +944,7 @@ export default function CreateRideScreen({ navigation }) {
             >
               <Text style={{ fontSize: 18, color: womenOnly ? colors.pink : (isDark ? colors.text2 : '#64748b') }}>♀</Text>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.womenToggleTitle, { color: isDark ? '#F5F5F5' : '#202B38' }, womenOnly && { color: colors.pink }]}>
+                <Text style={[styles.womenToggleTitle, { color: isDark ? '#F8FAFC' : '#102A43' }, womenOnly && { color: colors.pink }]}>
                   Women-only ride
                 </Text>
                 <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12 }}>
@@ -1188,7 +1224,7 @@ const styles = StyleSheet.create({
   promptProfileCard: {
     backgroundColor: '#16130b',
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 138, 50,0.4)',
+    borderColor: 'rgba(0, 168, 150,0.4)',
     borderRadius: radius.xl,
     padding: spacing.lg,
     marginBottom: spacing.md,
@@ -1209,7 +1245,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   pendingReviewBanner: {
-    backgroundColor: 'rgba(255, 138, 50,0.1)',
+    backgroundColor: 'rgba(0, 168, 150,0.1)',
     borderWidth: 1.5,
     borderColor: colors.accent,
     borderRadius: radius.xl,
@@ -1380,7 +1416,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   fareBadge: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1,
@@ -1395,21 +1431,21 @@ const styles = StyleSheet.create({
   farePriceBadge: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    backgroundColor: 'rgba(255, 138, 50, 0.15)',
+    backgroundColor: 'rgba(0, 168, 150, 0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 138, 50, 0.35)',
+    borderColor: 'rgba(0, 168, 150, 0.35)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radius.md,
   },
   farePriceCurrency: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 14,
     fontWeight: '800',
     marginRight: 2,
   },
   farePriceAmount: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 20,
     fontWeight: '900',
   },

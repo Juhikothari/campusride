@@ -4,11 +4,11 @@
 **Test Framework:** Node.js Native Test Runner (`npm test` -> `node tests/security.test.js && node tests/registrationOtp.test.js && node tests/sosSystem.test.js && node tests/chatbot.test.js && node tests/olaMaps.test.js`)  
 **Environment:** Local MongoDB Integration Test Environment (`NODE_ENV=test`)  
 **Database:** Local MongoDB (`campusride-test`)  
-**Total Tests:** 167 (84 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
-**Passed:** 167  
+**Total Tests:** 168 (85 Security + 10 Registration/Gmail OTP + 5 SOS Privacy/System + 60 HOGO AI Chatbot + 8 Ola Maps Provider)  
+**Passed:** 168  
 **Failed:** 0  
 **Cancelled / Skipped:** 0  
-**Total Execution Duration:** 11,470.56 ms (`security.test.js` 5772.96ms + `registrationOtp.test.js` 999.84ms + `sosSystem.test.js` 2011.06ms + `chatbot.test.js` 2671.82ms + `olaMaps.test.js` 14.89ms)  
+**Total Execution Duration:** 9,712.29 ms (`security.test.js` 4106.74ms + `registrationOtp.test.js` 961.09ms + `sosSystem.test.js` 1972.35ms + `chatbot.test.js` 2658.42ms + `olaMaps.test.js` 13.68ms)  
 
 ---
 
@@ -126,7 +126,8 @@
 | `VERSION 20 P0+P1 (Real-Time Room Revocation, Migration & Pending Ratings)` (`security.test.js`) | Connected-socket live eviction across `admin-reports`, `admin-sos-sensitive`, `admin-verifications`, demoted `superadmin`, deleted/disabled `Admin` record, demoted `provider-*`, cancelled-booking `ride-*`, & account suspension; controlled `migrateLegacyAdmins` dry-run & non-superadmin apply; `GET /api/ratings/pending` persistence until submitted | PASS |
 | `VERSION 21 P0 (Pre-Compile Mongoose Hooks Isolated Revocation)` (`security.test.js`) | Verified `_hogoSocketReconcileHooked` pre-compile hooks on `Admin`, `User`, `Booking`, & `Ride` schemas immediately evict revoked rooms on direct DB mutations (`findByIdAndUpdate`, `updateOne`, `findByIdAndDelete`, ride completion, booking cancellation, user suspension) WITHOUT calling `notifyAdmins()` or `reconcileSocketAuthorizations()` before direct `global.io.to()` emits | PASS |
 | `3-HOUR AUTO-CANCEL` (`security.test.js`) | Verified `autoCancelStaleRides()` automatically cancels both `active` posted & `in-progress` rides older than 3 hours along with their `pending`/`accepted` bookings while keeping fresh & future-scheduled rides active | PASS |
-| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`14.89 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
+| `SEEKER ACTIVE RIDE GUARD + CHECKLIST PROVIDER SYNC` (`security.test.js`) | Verified seeker with prior completed booking plus active/in-progress booking cannot post a ride (`400`) and `submitChecklist()` emits `checklistCompleted` directly to `provider-{id}`/`user-{id}` rooms | PASS |
+| `Ola Maps Provider Suite (backend/tests/olaMaps.test.js — 8 tests)` (`13.68 ms`) | Verified Ola Maps OAuth2, geocoding, reverse geocoding, autocomplete, directions, matrix limits & resilience | PASS |
 
 ---
 

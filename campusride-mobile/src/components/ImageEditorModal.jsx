@@ -78,7 +78,7 @@ export default function ImageEditorModal({
       statusBarTranslucent
       onRequestClose={() => { if (!busy) onCancel?.(); }}
     >
-      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#F7F8FA' }}>
+      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#F4F7FA' }}>
         <View style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -93,15 +93,15 @@ export default function ImageEditorModal({
             style={{ padding: 6, marginRight: 12 }}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 24, fontWeight: '700' }}>←</Text>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 24, fontWeight: '700' }}>←</Text>
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: isDark ? '#F5F5F5' : '#202B38', fontSize: 16, fontWeight: '800' }}>{title}</Text>
+            <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 16, fontWeight: '800' }}>{title}</Text>
             <Text style={{ color: isDark ? '#8b96b0' : '#475569', fontSize: 11 }}>{subtitle}</Text>
           </View>
         </View>
 
-        <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#202B38' }}>
+        <View style={{ flex: 1, backgroundColor: isDark ? '#000000' : '#102A43' }}>
           {(currentUri || uri) ? (
             <CropView ref={cropRef} uri={currentUri || uri} accent={colors.accent} />
           ) : null}
@@ -151,7 +151,7 @@ export default function ImageEditorModal({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              backgroundColor: '#FF8A32',
+              backgroundColor: '#007F73',
               borderRadius: radius.md,
               paddingVertical: 12,
               paddingHorizontal: 8,

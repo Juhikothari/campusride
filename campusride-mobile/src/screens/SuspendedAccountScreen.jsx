@@ -68,7 +68,7 @@ export default function SuspendedAccountScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F7F8FA' }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: isDark ? colors.bg : '#F4F7FA' }]} edges={['top']}>
       <View style={styles.center}>
         <View style={[styles.card, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? 'rgba(239,68,68,0.4)' : '#fca5a5' }]}>
           <View style={styles.iconWrap}>
@@ -111,7 +111,7 @@ export default function SuspendedAccountScreen() {
         >
           <View style={[styles.modalCard, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#cbd5e1' }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={[styles.modalTitle, { color: isDark ? '#F5F5F5' : '#202B38' }]}>📞 Contact Support</Text>
+              <Text style={[styles.modalTitle, { color: isDark ? '#F8FAFC' : '#102A43' }]}>📞 Contact Support</Text>
               <TouchableOpacity onPress={() => setSupportModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <Text style={{ color: isDark ? colors.text3 : '#64748b', fontSize: 18, fontWeight: '800' }}>✕</Text>
               </TouchableOpacity>
@@ -119,7 +119,7 @@ export default function SuspendedAccountScreen() {
 
             {sentOk ? (
               <View style={{ paddingVertical: 14 }}>
-                <Text style={{ color: '#FF8A32', fontSize: 14, fontWeight: '700', marginBottom: 8 }}>
+                <Text style={{ color: '#007F73', fontSize: 14, fontWeight: '700', marginBottom: 8 }}>
                   ✓ Your message has been sent to HOGO Support.
                 </Text>
                 <Btn label="Close" onPress={() => setSupportModalVisible(false)} />
@@ -127,14 +127,14 @@ export default function SuspendedAccountScreen() {
             ) : (
               <>
                 <TextInput
-                  style={[styles.input, { backgroundColor: isDark ? colors.surface2 : '#F7F8FA', borderColor: isDark ? colors.border : '#cbd5e1', color: isDark ? '#F5F5F5' : '#202B38' }]}
+                  style={[styles.input, { backgroundColor: isDark ? colors.surface2 : '#F4F7FA', borderColor: isDark ? colors.border : '#cbd5e1', color: isDark ? '#F8FAFC' : '#102A43' }]}
                   value={subject}
                   onChangeText={setSubject}
                   placeholder="Subject"
                   placeholderTextColor={colors.text3}
                 />
                 <TextInput
-                  style={[styles.input, { height: 110, textAlignVertical: 'top', backgroundColor: isDark ? colors.surface2 : '#F7F8FA', borderColor: isDark ? colors.border : '#cbd5e1', color: isDark ? '#F5F5F5' : '#202B38' }]}
+                  style={[styles.input, { height: 110, textAlignVertical: 'top', backgroundColor: isDark ? colors.surface2 : '#F4F7FA', borderColor: isDark ? colors.border : '#cbd5e1', color: isDark ? '#F8FAFC' : '#102A43' }]}
                   value={message}
                   onChangeText={setMessage}
                   placeholder="Explain your concern or request an account review..."

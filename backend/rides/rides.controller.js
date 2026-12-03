@@ -149,14 +149,18 @@ exports.createRide = async (req, res) => {
     }
 
     // ── Prevent simultaneous offering & seeking ──────────────────────
-    const activeSeekerBooking = await Booking.findOne({
+    const seekerBookings = await Booking.find({
       seekerId: userId,
       status: { $in: ['pending', 'accepted'] }
-    }).populate('rideId');
+    }).populate('rideId', 'status');
 
-    if (activeSeekerBooking && activeSeekerBooking.rideId && activeSeekerBooking.rideId.status === 'active') {
+    const hasActiveSeekerRide = seekerBookings.some(
+      (b) => b.rideId && ['active', 'in-progress'].includes(b.rideId.status)
+    );
+    if (hasActiveSeekerRide) {
       return res.status(400).json({
-        message: 'You currently have an active ride request as a seeker. Complete or cancel it before offering a ride.'
+        code: 'ACTIVE_SEEKER_BOOKING_EXISTS',
+        message: 'You currently have an active ride as a seeker. Complete or cancel it before offering a ride.'
       });
     }
 
@@ -964,16 +968,53 @@ exports.submitChecklist = async (req, res) => {
     }
     await ride.save();
 
+    const checklistPayload = {
+      rideId,
+      bookingId: booking?._id ? String(booking._id) : null,
+      seekerId: !isProvider ? String(currentUserId) : null,
+      checklistCompleted: Boolean(booking?.checklistCompleted),
+      seekerChecklistCompleted: ride.seekerChecklistCompleted,
+      providerChecklistCompleted: ride.providerChecklistCompleted
+    };
+
     const io = req.app.get('io');
     if (io) {
-      io.to(`ride-${rideId}`).emit('checklistCompleted', {
-        rideId,
-        bookingId: booking?._id ? String(booking._id) : null,
-        seekerId: !isProvider ? String(currentUserId) : null,
-        checklistCompleted: Boolean(booking?.checklistCompleted),
-        seekerChecklistCompleted: ride.seekerChecklistCompleted,
-        providerChecklistCompleted: ride.providerChecklistCompleted
-      });
+      io.to(`ride-${rideId}`).emit('checklistCompleted', checklistPayload);
+      if (!isProvider && ride.providerId) {
+        const provId = String(ride.providerId);
+        io.to(`user-${provId}`).to(`provider-${provId}`).emit('checklistCompleted', {
+          ...checklistPayload,
+          recipientId: provId,
+        });
+        io.to(`user-${provId}`).to(`provider-${provId}`).emit('active-trip-changed', {
+          rideId,
+          bookingId: checklistPayload.bookingId,
+        });
+      }
+    }
+
+    if (!isProvider && ride.providerId) {
+      try {
+        const chkNotif = await Notification.create({
+          userId: ride.providerId,
+          userType: 'provider',
+          type: 'CHECKLIST_COMPLETED',
+          title: '🛡️ Safety Checklist Completed!',
+          body: 'Your seeker completed the pre-ride safety checklist. You can now mark them picked up.',
+          data: {
+            rideId: ride._id,
+            bookingId: booking?._id || null,
+            seekerId: currentUserId,
+          },
+          priority: 'high',
+          channels: ['in_app', 'socket'],
+        });
+        sendPushToUser(ride.providerId, {
+          title: chkNotif.title,
+          body: chkNotif.body,
+          data: { type: 'CHECKLIST_COMPLETED', screen: 'LiveTracking', rideId: String(ride._id) },
+        }).catch(() => {});
+      } catch {}
     }
 
     res.json({

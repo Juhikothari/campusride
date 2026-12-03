@@ -115,7 +115,7 @@ export function AdminRidesScreen() {
                   {r.providerPhone ? ` · 📞 ${r.providerPhone}` : ''}
                 </Text>
                 <Text style={styles.rideSub}>
-                  Seats Booked: <Text style={{ color: '#FF8A32', fontWeight: '700' }}>{r.bookedSeats}/{r.totalSeats}</Text>
+                  Seats Booked: <Text style={{ color: '#007F73', fontWeight: '700' }}>{r.bookedSeats}/{r.totalSeats}</Text>
                   {r.fare ? ` · Fare: ₹${r.fare}` : ''}
                 </Text>
                 <Text style={styles.rideTime}>
@@ -145,7 +145,7 @@ export function AdminRidesScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#171D25',
+    backgroundColor: '#0B1623',
   },
   container: {
     flex: 1,
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   headerBadge: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -181,8 +181,8 @@ const styles = StyleSheet.create({
     borderColor: '#30363d',
   },
   chipActive: {
-    backgroundColor: 'rgba(255, 138, 50,0.15)',
-    borderColor: '#FF8A32',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#007F73',
   },
   chipText: {
     color: '#8b949e',
@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontWeight: '800',
   },
   listContent: {
@@ -232,11 +232,11 @@ const styles = StyleSheet.create({
     color: '#3b82f6',
   },
   status_completed: {
-    backgroundColor: 'rgba(255, 138, 50,0.15)',
-    borderColor: '#FF8A32',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#007F73',
   },
   statusText_completed: {
-    color: '#FF8A32',
+    color: '#007F73',
   },
   status_cancelled: {
     backgroundColor: 'rgba(239,68,68,0.15)',

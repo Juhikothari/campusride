@@ -134,7 +134,7 @@ export function AdminBroadcastScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#171D25',
+    backgroundColor: '#0B1623',
   },
   container: {
     flex: 1,
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   headerBadge: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -187,8 +187,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chipActive: {
-    backgroundColor: 'rgba(255, 138, 50,0.15)',
-    borderColor: '#FF8A32',
+    backgroundColor: 'rgba(0, 168, 150,0.15)',
+    borderColor: '#007F73',
   },
   chipText: {
     color: '#8b949e',
@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#FF8A32',
+    color: '#007F73',
     fontWeight: '800',
   },
   fieldBlock: {
@@ -223,14 +223,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   sendBtn: {
-    backgroundColor: '#FF8A32',
+    backgroundColor: '#007F73',
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
     marginTop: 10,
   },
   sendBtnText: {
-    color: '#171D25',
+    color: '#0B1623',
     fontSize: 14,
     fontWeight: '900',
     letterSpacing: 0.3,

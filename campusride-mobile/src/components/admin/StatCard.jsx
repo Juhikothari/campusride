@@ -2,7 +2,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
-export function StatCard({ label, value, color = '#FF8A32' }) {
+export function StatCard({ label, value, color = '#007F73' }) {
   const displayVal = (value !== undefined && value !== null) ? value : '0';
 
   return (

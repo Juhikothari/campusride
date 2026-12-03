@@ -4035,3 +4035,128 @@ test('3-HOUR AUTO-CANCEL: Active posted & in-progress rides older than 3h auto-c
     await Ride.deleteMany({ _id: { $in: [staleActive?._id, staleInProgress?._id, freshActive?._id, futureActive?._id].filter(Boolean) } });
   }
 });
+
+test('SEEKER ACTIVE RIDE GUARD + CHECKLIST PROVIDER SYNC: Seeker with completed+active/in-progress booking cannot post ride & checklist emits directly to provider', async () => {
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 331;
+
+  const provSeed = crypto.randomBytes(16).toString('hex');
+  const seekSeed = crypto.randomBytes(16).toString('hex');
+
+  const provUser = await User.create({
+    name: 'Sync Provider',
+    email: `sync.prov.${ts}@rnsit.ac.in`,
+    phone: '9410000001',
+    password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+    role: 'provider',
+    college: 'RNS Institute of Technology',
+    kycStatus: 'approved',
+    currentSessionSeed: provSeed,
+    isLoggedIn: true,
+    vehicles: [{ vehicleNumber: `KA05SY${String(ts).slice(-4)}`, vehicleName: 'Swift', vehicleType: 'car', status: 'approved', isDefault: true }],
+  });
+
+  const bothSeeker = await User.create({
+    name: 'Sync Both Seeker',
+    email: `sync.both.${ts}@rnsit.ac.in`,
+    phone: '9410000002',
+    password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+    role: 'both',
+    college: 'RNS Institute of Technology',
+    kycStatus: 'approved',
+    currentSessionSeed: seekSeed,
+    isLoggedIn: true,
+    vehicles: [{ vehicleNumber: `KA05BK${String(ts).slice(-4)}`, vehicleName: 'Activa', vehicleType: 'motorcycle', status: 'approved', isDefault: true }],
+  });
+
+  const provTok = jwt.sign({ userId: provUser._id.toString(), role: 'provider', sessionSeed: provSeed }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+  const seekTok = jwt.sign({ userId: bothSeeker._id.toString(), role: 'both', sessionSeed: seekSeed }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+
+  let oldRide = null;
+  let curRide = null;
+  let oldB = null;
+  let curB = null;
+  let provSock = null;
+
+  try {
+    oldRide = await Ride.create({
+      providerId: provUser._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNSIT Campus Gate' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Majestic' },
+      date: new Date(Date.now() - 86400000),
+      time: '09:00',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'completed',
+    });
+    oldB = await Booking.create({ rideId: oldRide._id, seekerId: bothSeeker._id, providerId: provUser._id, seats: 1, status: 'accepted' });
+
+    curRide = await Ride.create({
+      providerId: provUser._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'RNSIT Campus Gate' },
+      drop: { type: 'Point', coordinates: [77.56, 12.95], address: 'Metro' },
+      date: new Date(),
+      time: '12:00',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'in-progress',
+    });
+    curB = await Booking.create({ rideId: curRide._id, seekerId: bothSeeker._id, providerId: provUser._id, seats: 1, status: 'accepted' });
+
+    // 1. Seeker with prior completed booking + active/in-progress booking MUST be blocked from posting a ride
+    const createRes = await fetch(`${baseUrl}/api/ride/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekTok}` },
+      body: JSON.stringify({
+        pickup: { coordinates: [77.5186, 12.9004], address: 'RNSIT Campus' },
+        drop: { coordinates: [77.56, 12.95], address: 'Jayanagar' },
+        date: new Date().toISOString().split('T')[0],
+        time: '13:00',
+        seatsAvailable: 1,
+        costPerSeat: 25,
+        vehicleType: 'motorcycle',
+      }),
+    });
+    assert.equal(createRes.status, 400);
+
+    // 2. Provider on Dashboard (joined ONLY to user-{id} / provider-{id}, NOT ride-{id}) must receive checklistCompleted immediately
+    provSock = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Provider socket timeout')), 3000);
+      provSock.on('connect', () => provSock.emit('authenticate', { token: provTok }));
+      provSock.on('authenticated', () => {
+        provSock.emit('join-room', `provider-${provUser._id}`);
+        clearTimeout(t);
+        resolve();
+      });
+    });
+    await new Promise((r) => setTimeout(r, 50));
+
+    let checklistEvent = null;
+    provSock.on('checklistCompleted', (payload) => { checklistEvent = payload; });
+
+    const chkRes = await fetch(`${baseUrl}/api/ride/${curRide._id}/checklist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekTok}` },
+      body: JSON.stringify({ seekerCompleted: true, checklist: { matchDriver: true } }),
+    });
+    assert.equal(chkRes.status, 200);
+    await new Promise((r) => setTimeout(r, 120));
+
+    assert.ok(checklistEvent, 'Provider Dashboard socket must receive checklistCompleted directly');
+    assert.equal(String(checklistEvent.rideId), String(curRide._id));
+    assert.equal(checklistEvent.checklistCompleted, true);
+  } finally {
+    if (provSock) try { provSock.disconnect(); } catch {}
+    await Notification.deleteMany({ userId: { $in: [provUser._id, bothSeeker._id] } });
+    await Booking.deleteMany({ _id: { $in: [oldB?._id, curB?._id].filter(Boolean) } });
+    await Ride.deleteMany({ _id: { $in: [oldRide?._id, curRide?._id].filter(Boolean) } });
+    await User.deleteMany({ _id: { $in: [provUser._id, bothSeeker._id] } });
+  }
+});

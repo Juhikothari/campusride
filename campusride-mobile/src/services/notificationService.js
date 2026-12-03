@@ -26,7 +26,7 @@ export async function initNotificationService() {
         name: 'HOGO Campus Notifications',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#FF8A32',
+        lightColor: '#007F73',
         sound: 'default',
         enableVibrate: true,
         showBadge: true,
