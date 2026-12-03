@@ -10,8 +10,23 @@ export const API_BASE = 'https://campusride-backend-gwgr.onrender.com';
 const BASE = `${API_BASE}/api`;
 
 const SECURE_TOKEN_KEY = 'cr_token_sec';
+const SECURE_REFRESH_TOKEN_KEY = 'cr_refresh_token_sec';
 let webMemoryToken = '';
+let webMemoryRefreshToken = '';
 const restrictionListeners = new Set();
+const sessionExpiredListeners = new Set();
+let refreshInFlightPromise = null;
+
+export const subscribeSessionExpired = (cb) => {
+  sessionExpiredListeners.add(cb);
+  return () => sessionExpiredListeners.delete(cb);
+};
+
+export const emitSessionExpired = () => {
+  sessionExpiredListeners.forEach((cb) => {
+    try { cb(); } catch (_) {}
+  });
+};
 
 export const subscribeAccountRestriction = (cb) => {
   restrictionListeners.add(cb);
@@ -96,6 +111,103 @@ export const removeToken = async () => {
   } catch (_) {}
 };
 
+export const getRefreshToken = async () => {
+  if (Platform.OS === 'web') {
+    return webMemoryRefreshToken || (typeof window !== 'undefined' ? sessionStorage.getItem(SECURE_REFRESH_TOKEN_KEY) : '') || '';
+  }
+  const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+  if (!isAvailable) return '';
+  return (await SecureStore.getItemAsync(SECURE_REFRESH_TOKEN_KEY)) || '';
+};
+
+export const setRefreshToken = async (rt) => {
+  if (!rt) return;
+  if (Platform.OS === 'web') {
+    webMemoryRefreshToken = rt;
+    if (typeof window !== 'undefined') sessionStorage.setItem(SECURE_REFRESH_TOKEN_KEY, rt);
+    return;
+  }
+  const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+  if (!isAvailable) {
+    throw new Error('[Security] Secure hardware storage is required for refresh tokens.');
+  }
+  await SecureStore.setItemAsync(SECURE_REFRESH_TOKEN_KEY, rt, {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+  });
+};
+
+export const removeRefreshToken = async () => {
+  if (Platform.OS === 'web') {
+    webMemoryRefreshToken = '';
+    if (typeof window !== 'undefined') sessionStorage.removeItem(SECURE_REFRESH_TOKEN_KEY);
+    return;
+  }
+  try {
+    const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+    if (isAvailable) {
+      await SecureStore.deleteItemAsync(SECURE_REFRESH_TOKEN_KEY);
+    }
+  } catch (_) {}
+};
+
+export const isTokenExpiringSoon = (token, leewaySeconds = 60) => {
+  if (!token || typeof token !== 'string') return true;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const json = typeof atob === 'function'
+      ? atob(b64 + pad)
+      : Buffer.from(b64 + pad, 'base64').toString('utf8');
+    const payload = JSON.parse(json);
+    if (!payload?.exp) return false;
+    return payload.exp * 1000 <= Date.now() + leewaySeconds * 1000;
+  } catch {
+    return false;
+  }
+};
+
+export const refreshSessionOnce = async () => {
+  if (refreshInFlightPromise) {
+    return refreshInFlightPromise;
+  }
+  refreshInFlightPromise = (async () => {
+    try {
+      const rt = await getRefreshToken();
+      if (!rt) return null;
+      const deviceId = await AsyncStorage.getItem('@cr_device_id').catch(() => null);
+      const res = await fetch(`${BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: rt, ...(deviceId ? { deviceId } : {}) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.token) {
+        if (res.status === 401 || res.status === 403) {
+          await removeToken().catch(() => {});
+          await removeRefreshToken().catch(() => {});
+          emitSessionExpired();
+        }
+        return null;
+      }
+      await setToken(data.token);
+      if (data.refreshToken) {
+        await setRefreshToken(data.refreshToken);
+      }
+      if (data.user) {
+        await setUser(data.user).catch(() => {});
+      }
+      return data.token;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlightPromise = null;
+    }
+  })();
+  return refreshInFlightPromise;
+};
+
 export const getUser     = async () => {
   const raw = await AsyncStorage.getItem('cr_user');
   return raw ? JSON.parse(raw) : null;
@@ -103,9 +215,16 @@ export const getUser     = async () => {
 export const setUser     = (u)  => AsyncStorage.setItem('cr_user', JSON.stringify(u));
 export const removeUser  = ()   => AsyncStorage.removeItem('cr_user');
 
-// ── Base fetch wrapper with 30-second timeout ─────────
+const AUTH_SKIP_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/reset-password-otp', '/auth/reset-password'];
+
+// ── Base fetch wrapper with 30-second timeout & silent 401 refresh ─
 export const request = async (path, options = {}) => {
-  const token = await getToken();
+  const skipProactiveRefresh = AUTH_SKIP_REFRESH_PATHS.some((p) => path.startsWith(p));
+  let token = await getToken();
+  if (!skipProactiveRefresh && token && isTokenExpiringSoon(token, 45)) {
+    const refreshed = await refreshSessionOnce();
+    if (refreshed) token = refreshed;
+  }
   const headers = { 'Content-Type': 'application/json', ...options.headers };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -163,6 +282,18 @@ export const request = async (path, options = {}) => {
   }
 
   const data = await res.json().catch(() => ({}));
+
+  if (
+    res.status === 401 &&
+    !options._didRefresh &&
+    !options._noRefresh &&
+    !AUTH_SKIP_REFRESH_PATHS.some((p) => path.startsWith(p))
+  ) {
+    const newAccessToken = await refreshSessionOnce();
+    if (newAccessToken) {
+      return await request(path, { ...options, _didRefresh: true });
+    }
+  }
 
   if (!res.ok) {
     const err = new Error(data.message || data.error || `HTTP ${res.status}`);
@@ -349,7 +480,11 @@ export const uploadKycDocument = async (uri, docType) => {
   if (!uri || typeof uri !== 'string') throw new Error('Invalid file URI');
   if (uri.startsWith('private://kyc_private/')) return uri;
 
-  const token = await getToken();
+  let token = await getToken();
+  if (!token || isTokenExpiringSoon(token, 45)) {
+    const refreshed = await refreshSessionOnce();
+    if (refreshed) token = refreshed;
+  }
   const filename = uri.split('/').pop() || `${docType}_${Date.now()}.jpg`;
   const ext = filename.split('.').pop()?.toLowerCase() || 'jpg';
   const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -382,7 +517,11 @@ export const uploadAuthenticatedMedia = async (uri, { type = 'image', timeoutMs 
   if (!uri || typeof uri !== 'string') throw new Error('Invalid media URI provided for upload');
   if (uri.startsWith('http://') || uri.startsWith('https://')) return { url: uri };
 
-  const token = await getToken();
+  let token = await getToken();
+  if (!token || isTokenExpiringSoon(token, 45)) {
+    const refreshed = await refreshSessionOnce();
+    if (refreshed) token = refreshed;
+  }
   if (!token) throw new Error('Authentication required for media upload');
 
   const filename = uri.split('/').pop() || `upload_${Date.now()}.${type === 'pdf' ? 'pdf' : 'jpg'}`;

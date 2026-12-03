@@ -6,6 +6,7 @@ const Booking = require('../bookings/bookings.model');
 const Incident = require('../incidents/incidents.model');
 const AuditLog = require('./auditLog.model');
 const Notification = require('../notifications/notifications.model');
+const { revokeAllUserRefreshTokens } = require('../auth/refreshToken.service');
 
 // Helper to send in-app notification & real-time socket event
 async function notifyUser(userId, title, message, type = 'admin_alert', data = {}) {
@@ -430,6 +431,7 @@ exports.suspendUser = async (req, res) => {
     user.isLoggedIn = false;
     user.activeDeviceId = null;
     await user.save();
+    await revokeAllUserRefreshTokens(user._id, 'admin_suspended');
 
     if (typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'suspended');
@@ -486,6 +488,9 @@ exports.warnUser = async (req, res) => {
       autoSuspended = true;
     }
     await user.save();
+    if (autoSuspended) {
+      await revokeAllUserRefreshTokens(user._id, 'admin_auto_suspended');
+    }
 
     if (autoSuspended && typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'suspended');
@@ -609,6 +614,7 @@ exports.blockUser = async (req, res) => {
     user.isLoggedIn = false;
     user.activeDeviceId = null;
     await user.save();
+    await revokeAllUserRefreshTokens(user._id, 'admin_blocked');
 
     if (typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'blocked');

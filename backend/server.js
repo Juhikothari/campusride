@@ -150,6 +150,7 @@ const passwordResetLimiter = createAuthLimiter(25);
 const supportLimiter = createAuthLimiter(25);
 const otpAuthLimiter = createAuthLimiter(30, 'Too many OTP requests, please try again after 15 minutes.');
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth/refresh', createAuthLimiter(40));
 app.use('/api/auth/register', (req, res, next) => (
   req.path === '/' ? registerLimiter(req, res, next) : next()
 ));

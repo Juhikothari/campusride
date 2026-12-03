@@ -7,6 +7,7 @@ router.post('/register', controller.register);
 router.post('/register/send-email-otp',   controller.sendRegistrationEmailOtp);
 router.post('/register/verify-email-otp', controller.verifyRegistrationEmailOtp);
 router.post('/login', controller.login);
+router.post('/refresh', controller.refresh);
 router.post('/logout', auth, controller.logout);
 router.get('/me', auth, controller.getMe);
 

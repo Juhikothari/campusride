@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE, getToken, emitAccountRestriction } from '../services/api';
+import { API_BASE, getToken, refreshSessionOnce, isTokenExpiringSoon, emitAccountRestriction } from '../services/api';
 import { showPushNotification } from '../services/notificationService';
 
 let globalSocket = null;
@@ -157,13 +157,33 @@ export const getSharedSocket = (userId, userType) => {
       reconnectionDelay: 2000,
     });
 
+    let socketRefreshAttempted = false;
+
     globalSocket.on('connect', async () => {
+      socketRefreshAttempted = false;
       try {
-        const token = await getToken();
+        let token = await getToken();
+        if (!token || isTokenExpiringSoon(token, 45)) {
+          const fresh = await refreshSessionOnce();
+          if (fresh) token = fresh;
+        }
         if (token) {
           globalSocket.emit('authenticate', { token });
         }
       } catch (_) {}
+    });
+
+    globalSocket.on('authenticated', async (authRes) => {
+      if (authRes?.success === false && !socketRefreshAttempted) {
+        const msg = String(authRes?.error || '').toLowerCase();
+        if (msg.includes('expired') || msg.includes('invalid')) {
+          socketRefreshAttempted = true;
+          const fresh = await refreshSessionOnce();
+          if (fresh && globalSocket?.connected) {
+            globalSocket.emit('authenticate', { token: fresh });
+          }
+        }
+      }
     });
 
     globalSocket.on('session_terminated', (data) => {

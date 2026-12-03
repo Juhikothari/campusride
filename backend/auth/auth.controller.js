@@ -14,6 +14,7 @@ const {
 } = require('../services/email/gmail.service');
 const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
 const { hashSecret, verifySecretHash } = require('../utils/otpCrypto');
+const { issueSessionTokens, revokeAllUserRefreshTokens, rotateRefreshToken } = require('./refreshToken.service');
 const { sendServerError } = require('../utils/sanitize');
 
 // Pre-computed dummy bcrypt hash for constant-time comparison when user email does not exist
@@ -442,14 +443,16 @@ const register = async (req, res) => {
         }
       }
 
-      const token = jwt.sign(
-        { userId: user._id, sessionSeed, deviceId: user.activeDeviceId },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-      );
+      const { token, refreshToken, expiresIn } = await issueSessionTokens({
+        user,
+        sessionSeed,
+        deviceId: user.activeDeviceId,
+      });
 
       res.status(201).json({
         token,
+        refreshToken,
+        expiresIn,
         user: {
           id: user._id, name: user.name, email: user.email,
           role: user.role, college: user.college, phone: user.phone,
@@ -599,15 +602,18 @@ const login = async (req, res) => {
       user.activeDeviceId = deviceId;
     }
     await user.save();
+    await revokeAllUserRefreshTokens(user._id, 'new_login');
 
-    const token = jwt.sign(
-      { userId: user._id, sessionSeed, deviceId: user.activeDeviceId },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const { token, refreshToken, expiresIn } = await issueSessionTokens({
+      user,
+      sessionSeed,
+      deviceId: user.activeDeviceId,
+    });
 
     res.json({
       token,
+      refreshToken,
+      expiresIn,
       user: {
         id: user._id, name: user.name, email: user.email,
         role: user.role, college: user.college, phone: user.phone,
@@ -633,6 +639,7 @@ const logout = async (req, res) => {
       user.pushToken = null;
       user.pushPlatform = null;
       await user.save();
+      await revokeAllUserRefreshTokens(user._id, 'logout');
       if (typeof global.disconnectUserSockets === 'function') {
         global.disconnectUserSockets(user._id, 'logout');
       }
@@ -826,6 +833,7 @@ const resetPasswordWithToken = async (req, res) => {
     user.lockUntil = null;
     user.lockoutCount = 0;
     await user.save();
+    await revokeAllUserRefreshTokens(user._id, 'password_reset');
     if (typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'password_reset');
     }
@@ -1023,10 +1031,36 @@ const verifyRegistrationEmailOtp = async (req, res) => {
   }
 };
 
+// ── Refresh Access Token (Single-Use Rotation + Reuse Detection) ───
+const refresh = async (req, res) => {
+  try {
+    const { refreshToken, deviceId } = req.body || {};
+    const result = await rotateRefreshToken({ rawRefreshToken: refreshToken, deviceId });
+    if (!result.ok) {
+      return res.status(result.status).json({
+        message: result.message,
+        code: result.code,
+        ...(result.blocked ? { blocked: true, blockReason: result.blockReason } : {}),
+        ...(result.suspended ? { suspended: true, suspensionReason: result.suspensionReason, suspendedUntil: result.suspendedUntil } : {}),
+      });
+    }
+
+    return res.json({
+      token: result.token,
+      refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
+      user: result.user,
+    });
+  } catch (error) {
+    sendServerError(res, error);
+  }
+};
+
 module.exports = {
   register,
   login,
   logout,
+  refresh,
   getMe,
   sendOtp,
   verifyOtp,

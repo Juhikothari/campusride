@@ -47,8 +47,9 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(false);
   const [initDone, setInitDone] = useState(false);
 
-  const saveAuth = async ({ token, user: nextUser }) => {
+  const saveAuth = async ({ token, refreshToken, user: nextUser }) => {
     if (token) await api.setToken(token);
+    if (refreshToken) await api.setRefreshToken(refreshToken);
     if (nextUser) await api.setUser(nextUser);
     setAccountRestriction(extractRestrictionFromUser(nextUser));
     setUserState(nextUser);
@@ -65,6 +66,7 @@ export function AuthProvider({ children }) {
       try {
         await Promise.all([
           api.removeToken().catch(() => {}),
+          api.removeRefreshToken().catch(() => {}),
           api.removeUser().catch(() => {}),
           AsyncStorage.removeItem('@cr_account_restriction').catch(() => {}),
           AsyncStorage.removeItem('@last_handled_notif_response_id').catch(() => {}),
@@ -172,6 +174,13 @@ export function AuthProvider({ children }) {
       }
     });
   }, []);
+
+  // Listen to silent-refresh session expiry events
+  useEffect(() => {
+    return api.subscribeSessionExpired(() => {
+      logout();
+    });
+  }, [logout]);
 
   // Hydrate persisted session immediately on mount and verify asynchronously without spurious logouts
   useEffect(() => {

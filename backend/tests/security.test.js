@@ -5010,3 +5010,138 @@ test('TASK 9: CORS prod lockdown, query parser simple, $/. key rejection, JWT_SE
     }
   }
 });
+
+test('TASK 10: 15m access JWT + 30d rotating hashed refresh token, reuse detection, device binding, & revocation', async () => {
+  const RefreshToken = require('../auth/refreshToken.model');
+  const { hashSecret } = require('../utils/otpCrypto');
+
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082',
+    'hex'
+  );
+  const ts = Date.now() + 1010;
+  const email = `refresh.phase2.${ts}@rnsit.ac.in`;
+  const password = 'RefreshPhase2!Strong2026';
+  const deviceId = `device-test-${ts}`;
+
+  // 1. Register returns 15m access JWT + 256-bit refreshToken, stored HMAC-hashed in RefreshToken
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Refresh Flow Student',
+      email,
+      password,
+      phone: `96010${String(ts).slice(-5)}`,
+      role: 'seeker',
+      college: 'RNS Institute of Technology (RNSIT)',
+      deviceId,
+      profilePhoto: `data:image/png;base64,${pngBytes.toString('base64')}`,
+      collegeIdCard: `data:image/png;base64,${pngBytes.toString('base64')}`,
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const regJson = await regRes.json();
+  const uid = regJson.user.id;
+
+  try {
+    assert.ok(regJson.token);
+    assert.ok(regJson.refreshToken);
+    assert.match(regJson.refreshToken, /^[0-9a-f]{64}$/);
+    const decodedReg = jwt.verify(regJson.token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    assert.equal(decodedReg.exp - decodedReg.iat, 15 * 60, 'Access JWT must expire in 15 minutes');
+
+    const storedRegRt = await RefreshToken.findOne({ userId: uid }).lean();
+    assert.ok(storedRegRt);
+    assert.notEqual(storedRegRt.tokenHash, regJson.refreshToken, 'Refresh token must NOT be stored plaintext');
+    assert.equal(storedRegRt.tokenHash, hashSecret(regJson.refreshToken));
+    assert.equal(storedRegRt.deviceId, deviceId);
+
+    // 2. Login revokes old refresh token & issues fresh 15m JWT + 30d refresh token
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, deviceId }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = await loginRes.json();
+    assert.ok(loginJson.token && loginJson.refreshToken);
+    assert.notEqual(loginJson.refreshToken, regJson.refreshToken);
+    const decodedLogin = jwt.verify(loginJson.token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    assert.equal(decodedLogin.exp - decodedLogin.iat, 15 * 60);
+
+    // 3. Single-use rotation via POST /api/auth/refresh
+    const rotRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: loginJson.refreshToken, deviceId }),
+    });
+    assert.equal(rotRes.status, 200);
+    const rotJson = await rotRes.json();
+    assert.ok(rotJson.token && rotJson.refreshToken);
+    assert.notEqual(rotJson.refreshToken, loginJson.refreshToken);
+
+    // New access JWT works on protected API endpoints
+    const meWithNewJwt = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${rotJson.token}` },
+    });
+    assert.equal(meWithNewJwt.status, 200);
+
+    // 4. Reuse detection: replaying the already-used refresh token revokes the ENTIRE session family
+    const replayRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: loginJson.refreshToken, deviceId }),
+    });
+    assert.equal(replayRes.status, 401);
+    assert.equal((await replayRes.json()).code, 'REFRESH_TOKEN_REUSED');
+
+    // The descendant refresh token AND active access JWT from that compromised family must now be rejected!
+    const descendantAttempt = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: rotJson.refreshToken, deviceId }),
+    });
+    assert.equal(descendantAttempt.status, 401);
+
+    const revokedJwtRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${rotJson.token}` },
+    });
+    assert.equal(revokedJwtRes.status, 401);
+
+    // 5. Device binding check: mismatched deviceId rejects refresh & invalidates session
+    const login2 = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, deviceId }),
+    }).then((r) => r.json());
+    const mismatchRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: login2.refreshToken, deviceId: 'attacker-device-999' }),
+    });
+    assert.equal(mismatchRes.status, 401);
+    assert.equal((await mismatchRes.json()).code, 'SESSION_DEVICE_MISMATCH');
+
+    // 6. Logout revokes refresh token immediately
+    const login3 = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, deviceId }),
+    }).then((r) => r.json());
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${login3.token}` },
+    });
+    assert.equal(logoutRes.status, 200);
+    const afterLogoutRefresh = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: login3.refreshToken, deviceId }),
+    });
+    assert.equal(afterLogoutRefresh.status, 401);
+  } finally {
+    await RefreshToken.deleteMany({ userId: uid });
+    await User.deleteOne({ _id: uid });
+  }
+});
