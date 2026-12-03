@@ -1,24 +1,86 @@
 const { sendPushToUser } = require('./push.helper');
-// backend/notifications/notifications.helper.js - Centralized Admin & Push Notification Helper
+// backend/notifications/notifications.helper.js - Centralized Scoped Admin & Push Notification Helper
 const User = require('../users/users.model');
+const Admin = require('../admin/admin.model');
 const Notification = require('./notifications.model');
+const { resolveAdminContextFromDocs, hasAdminPermission } = require('../admin/admin.middleware');
+
+function resolveAdminNotificationRouting(type) {
+  if (type === 'emergency_sos' || type === 'sos_alert') {
+    return {
+      requiredPermission: 'sos_sensitive',
+      rooms: ['admin-sos-sensitive'],
+      socketEvent: 'adminSOSAlert',
+      alsoEmitGenericAdminNotif: false, // Restrict sensitive SOS alerts strictly to sos_sensitive/superadmin
+    };
+  }
+  if (type === 'kyc_submission') {
+    return {
+      requiredPermission: 'verifications',
+      rooms: ['admin-verifications'],
+      socketEvent: 'newKYCSubmission',
+      alsoEmitGenericAdminNotif: true,
+    };
+  }
+  if (type === 'vehicle_submission') {
+    return {
+      requiredPermission: 'verifications',
+      rooms: ['admin-verifications'],
+      socketEvent: 'newVehicleSubmission',
+      alsoEmitGenericAdminNotif: true,
+    };
+  }
+  if (type === 'incident_report') {
+    return {
+      requiredPermission: 'reports',
+      rooms: ['admin-reports'],
+      socketEvent: 'newIncidentReport',
+      alsoEmitGenericAdminNotif: true,
+    };
+  }
+  return {
+    requiredPermission: 'reports',
+    rooms: ['admin-reports', 'admin-superadmin'],
+    socketEvent: null,
+    alsoEmitGenericAdminNotif: true,
+  };
+}
 
 /**
- * Dispatch administrative notification to all active campus administrators:
- * 1. Creates persistent Notification records in MongoDB for every admin
- * 2. Emits real-time socket events to 'admin', 'admins', and individual admin user rooms
- * 3. Supports critical alerts like Emergency SOS, KYC Submissions, Incidents, and Vehicle Submissions
+ * Dispatch administrative notification strictly to verified active administrators
+ * whose server-side role/permissions authorize the target notification category:
+ * 1. Persists Notification records in MongoDB only for authorized admins
+ * 2. Emits Socket.IO events strictly to scoped administrative rooms (never broad 'admin'/'admins')
+ * 3. Emits personal user-${admin._id} + push notifications only to authorized admins
  */
 async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, priority = 'high' }) {
   try {
-    // 1. Locate all admin users in MongoDB
-    const admins = await User.find({ role: 'admin' }).select('_id name email phone');
-    if (!admins || admins.length === 0) {
-      console.log('[notifyAdmins] Note: No admin users registered in database yet.');
+    const routing = resolveAdminNotificationRouting(type);
+
+    // 1. Locate active admin users and join with Admin records
+    const candidateAdmins = await User.find({
+      role: 'admin',
+      blocked: { $ne: true },
+      isBlocked: { $ne: true },
+      suspended: { $ne: true },
+    }).select('_id name email phone role blocked isBlocked suspended');
+
+    const adminRecords = candidateAdmins.length > 0
+      ? await Admin.find({ userId: { $in: candidateAdmins.map((u) => u._id) } }).select('userId role permissions')
+      : [];
+    const adminByUserId = new Map(adminRecords.map((r) => [String(r.userId), r]));
+
+    const authorizedAdmins = candidateAdmins.filter((userDoc) => {
+      const ctx = resolveAdminContextFromDocs(userDoc, adminByUserId.get(String(userDoc._id)) || null);
+      return hasAdminPermission(ctx, routing.requiredPermission);
+    });
+
+    if (authorizedAdmins.length === 0) {
+      console.log(`[notifyAdmins] Note: No authorized admins (${routing.requiredPermission}) available for [${type}].`);
     }
 
-    // 2. Persist notification in database for all admin accounts
-    const notifDocs = (admins || []).map(admin => ({
+    // 2. Persist notification in database only for authorized admin accounts
+    const notifDocs = authorizedAdmins.map(admin => ({
       userId: admin._id,
       userType: 'admin',
       type,
@@ -34,7 +96,7 @@ async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, p
       await Notification.insertMany(notifDocs);
     }
 
-    // 3. Emit real-time WebSocket events if Socket.IO is initialized
+    // 3. Emit real-time WebSocket events strictly to authorized scoped rooms & users
     if (global.io) {
       const payload = {
         title,
@@ -46,34 +108,27 @@ async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, p
         timestamp: new Date().toISOString(),
       };
 
-      // Broadcast to global admin rooms
-      global.io.to('admin').emit('admin-notification', payload);
-      global.io.to('admins').emit('admin-notification', payload);
-
-      // Dedicated event triggers for specialized screen listeners
-      if (type === 'kyc_submission') {
-        global.io.to('admin').emit('newKYCSubmission', payload);
-        global.io.to('admins').emit('newKYCSubmission', payload);
-      } else if (type === 'incident_report') {
-        global.io.to('admin').emit('newIncidentReport', payload);
-        global.io.to('admins').emit('newIncidentReport', payload);
-      } else if (type === 'vehicle_submission') {
-        global.io.to('admin').emit('newVehicleSubmission', payload);
-        global.io.to('admins').emit('newVehicleSubmission', payload);
-      } else if (type === 'emergency_sos' || type === 'sos_alert') {
-        global.io.to('admin').emit('adminSOSAlert', payload);
-        global.io.to('admins').emit('adminSOSAlert', payload);
+      for (const roomName of routing.rooms) {
+        if (routing.alsoEmitGenericAdminNotif) {
+          global.io.to(roomName).emit('admin-notification', payload);
+        }
+        if (routing.socketEvent) {
+          global.io.to(roomName).emit(routing.socketEvent, payload);
+        }
       }
 
-      // Also deliver directly to each individual admin's personal channel
-      for (const admin of admins) {
-        global.io.to(`user-${admin._id}`).emit('admin-notification', payload);
+      // Deliver in-app inbox sync directly ONLY to authorized admins' personal channels & push tokens
+      // (Dedicated category socket events are emitted once to the scoped admin-* rooms above to prevent duplicate alerts)
+      for (const admin of authorizedAdmins) {
+        if (routing.alsoEmitGenericAdminNotif) {
+          global.io.to(`user-${admin._id}`).emit('admin-notification', payload);
+        }
         global.io.to(`user-${admin._id}`).emit('new-notification', payload);
         sendPushToUser(admin._id, { title, body: message, data }).catch(() => {});
       }
     }
 
-    console.log(`[notifyAdmins] Successfully notified ${admins.length} admin(s): [${type}] ${title}`);
+    console.log(`[notifyAdmins] Successfully notified ${authorizedAdmins.length} admin(s): [${type}] ${title}`);
     return true;
   } catch (err) {
     console.error('[notifyAdmins] Error broadcasting admin notification:', err?.message);
@@ -81,4 +136,4 @@ async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, p
   }
 }
 
-module.exports = { notifyAdmins };
+module.exports = { notifyAdmins, resolveAdminNotificationRouting };

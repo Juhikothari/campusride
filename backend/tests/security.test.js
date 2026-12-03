@@ -3042,3 +3042,352 @@ test('ADMIN AUTHORIZATION: Enforces route permissions, separates admin vs supera
     await User.deleteMany({ _id: { $in: [limitedAdminUser._id, superAdminUser._id] } });
   }
 });
+
+// =========================================================================
+// SECTION 18: VERSION 18 — SOCKET.IO ADMIN & ROOM AUTHORIZATION HARDENING
+// =========================================================================
+test('SOCKET.IO V18 (1-8): Enforces strict DB Admin permissions, room isolation, and blocks inconsistent Admin records', async () => {
+  const Admin = require('../admin/admin.model');
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+  const { notifyAdmins } = require('../notifications/notifications.helper');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 90;
+
+  const createdUsers = [];
+  const createdAdmins = [];
+  const openedSockets = [];
+  let v18Ride = null;
+  let v18Booking = null;
+
+  const mkAcc = async ({ name, prefix, role = 'admin', adminDoc = null }) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const user = await User.create({
+      name,
+      email: `${prefix}.${ts}@hogo.company`,
+      phone: `97${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role,
+      college: 'RNS Institute of Technology',
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+    });
+    createdUsers.push(user._id);
+    if (adminDoc) {
+      const rec = await Admin.create({
+        userId: user._id,
+        email: user.email,
+        role: adminDoc.role || 'admin',
+        permissions: adminDoc.permissions || [],
+      });
+      createdAdmins.push(rec._id);
+    }
+    const token = jwt.sign(
+      { userId: user._id.toString(), role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user, seed, token };
+  };
+
+  const connectAndAuth = async (token, extraPayload = {}) => {
+    const sock = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    openedSockets.push(sock);
+    const authRes = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Socket connect/auth timed out')), 4000);
+      sock.on('connect', () => sock.emit('authenticate', { token, ...extraPayload }));
+      sock.on('authenticated', (payload) => { clearTimeout(t); resolve(payload); });
+    });
+    return { sock, authRes };
+  };
+
+  const emitExpect = (sock, emitEvent, payload, successEvent, errorEvent = 'error') => new Promise((resolve, reject) => {
+    const t = setTimeout(() => { cleanup(); reject(new Error(`Timeout waiting for ${successEvent}/${errorEvent} on ${emitEvent}`)); }, 3000);
+    const onOk = (d) => { cleanup(); resolve({ ok: true, data: d }); };
+    const onErr = (d) => { cleanup(); resolve({ ok: false, data: d }); };
+    const cleanup = () => {
+      clearTimeout(t);
+      sock.off(successEvent, onOk);
+      sock.off(errorEvent, onErr);
+    };
+    sock.on(successEvent, onOk);
+    sock.on(errorEvent, onErr);
+    sock.emit(emitEvent, payload);
+  });
+
+  try {
+    const [
+      regSeekerAcc,
+      acceptedSeekerAcc,
+      providerAcc,
+      inconsistentUserAcc,
+      reportsOnlyAdminAcc,
+      sosSensitiveAdminAcc,
+      superAdminAcc,
+    ] = await Promise.all([
+      mkAcc({ name: 'Outside Seeker', prefix: 'v18.seek', role: 'seeker' }),
+      mkAcc({ name: 'Accepted Seeker', prefix: 'v18.accseek', role: 'seeker' }),
+      mkAcc({ name: 'Ride Provider', prefix: 'v18.prov', role: 'provider' }),
+      // #8 Non-admin User ('seeker') with an inconsistent Admin('superadmin') DB record
+      mkAcc({
+        name: 'Inconsistent NonAdmin',
+        prefix: 'v18.incons',
+        role: 'seeker',
+        adminDoc: { role: 'superadmin', permissions: ['sos_sensitive', 'reports', 'users', 'rides', 'bookings', 'verifications'] },
+      }),
+      mkAcc({ name: 'Reports Admin', prefix: 'v18.rep', role: 'admin', adminDoc: { role: 'admin', permissions: ['reports'] } }),
+      mkAcc({ name: 'SOS Sensitive Admin', prefix: 'v18.sossens', role: 'admin', adminDoc: { role: 'admin', permissions: ['sos_sensitive'] } }),
+      mkAcc({ name: 'Super Admin', prefix: 'v18.super', role: 'admin', adminDoc: { role: 'superadmin', permissions: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings', 'sos_sensitive', 'sos_view', 'sos_manage'] } }),
+    ]);
+
+    v18Ride = await Ride.create({
+      providerId: providerAcc.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate 1' },
+      drop: { type: 'Point', coordinates: [77.57, 12.95], address: 'Metro' },
+      date: new Date(Date.now() + 3600000),
+      time: '15:00',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+    });
+    v18Booking = await Booking.create({
+      rideId: v18Ride._id,
+      seekerId: acceptedSeekerAcc.user._id,
+      providerId: providerAcc.user._id,
+      seats: 1,
+      status: 'accepted',
+    });
+
+    const [
+      regConn,
+      accSeekConn,
+      provConn,
+      inconsConn,
+      repConn,
+      sosSensConn,
+      superConn,
+    ] = await Promise.all([
+      connectAndAuth(regSeekerAcc.token, { userType: 'admin', permissions: ['sos_sensitive', 'superadmin'] }), // attempt client spoof
+      connectAndAuth(acceptedSeekerAcc.token),
+      connectAndAuth(providerAcc.token),
+      connectAndAuth(inconsistentUserAcc.token),
+      connectAndAuth(reportsOnlyAdminAcc.token),
+      connectAndAuth(sosSensitiveAdminAcc.token),
+      connectAndAuth(superAdminAcc.token),
+    ]);
+
+    // Attach real event listeners on all sockets to verify broadcast isolation
+    const received = {
+      regSos: [], regKyc: [], regInc: [],
+      inconsSos: [], inconsKyc: [], inconsInc: [],
+      repSos: [], repKyc: [], repInc: [],
+      sosSensSos: [], sosSensKyc: [], sosSensInc: [],
+      superSos: [], superKyc: [], superInc: [],
+    };
+    regConn.sock.on('adminSOSAlert', (d) => received.regSos.push(d));
+    regConn.sock.on('newKYCSubmission', (d) => received.regKyc.push(d));
+    regConn.sock.on('newIncidentReport', (d) => received.regInc.push(d));
+    inconsConn.sock.on('adminSOSAlert', (d) => received.inconsSos.push(d));
+    inconsConn.sock.on('newKYCSubmission', (d) => received.inconsKyc.push(d));
+    inconsConn.sock.on('newIncidentReport', (d) => received.inconsInc.push(d));
+    repConn.sock.on('adminSOSAlert', (d) => received.repSos.push(d));
+    repConn.sock.on('newKYCSubmission', (d) => received.repKyc.push(d));
+    repConn.sock.on('newIncidentReport', (d) => received.repInc.push(d));
+    sosSensConn.sock.on('adminSOSAlert', (d) => received.sosSensSos.push(d));
+    sosSensConn.sock.on('newKYCSubmission', (d) => received.sosSensKyc.push(d));
+    sosSensConn.sock.on('newIncidentReport', (d) => received.sosSensInc.push(d));
+    superConn.sock.on('adminSOSAlert', (d) => received.superSos.push(d));
+    superConn.sock.on('newKYCSubmission', (d) => received.superKyc.push(d));
+    superConn.sock.on('newIncidentReport', (d) => received.superInc.push(d));
+
+    // (#1 & #8) Regular user & inconsistent non-admin user have zero admin rooms and cannot join any admin room
+    assert.equal(regConn.authRes.success, true);
+    assert.equal(regConn.authRes.userType, 'seeker');
+    assert.deepEqual(regConn.authRes.authorizedRooms, []);
+    assert.equal(inconsConn.authRes.success, true);
+    assert.equal(inconsConn.authRes.userType, 'seeker');
+    assert.equal(inconsConn.authRes.isSuperAdmin, false);
+    assert.deepEqual(inconsConn.authRes.authorizedRooms, []);
+
+    for (const sock of [regConn.sock, inconsConn.sock]) {
+      for (const room of ['admin', 'admins', 'admin-superadmin', 'admin-sos-sensitive', 'admin-reports', 'admin-verifications']) {
+        const res = await emitExpect(sock, 'join-admin', { room }, 'joined-admin', 'error');
+        assert.equal(res.ok, false, `Non-admin must be denied join-admin(${room})`);
+        assert.equal(res.data.code, 'ADMIN_SOCKET_FORBIDDEN');
+      }
+    }
+
+    // (#2) Regular user cannot join another provider's room; self provider CAN join own room
+    const joinOtherProv = await emitExpect(regConn.sock, 'join-provider', String(providerAcc.user._id), 'joined-provider', 'error');
+    assert.equal(joinOtherProv.ok, false);
+    assert.equal(joinOtherProv.data.code, 'PROVIDER_SOCKET_FORBIDDEN');
+    const joinSelfProv = await emitExpect(provConn.sock, 'join-provider', String(providerAcc.user._id), 'joined-provider', 'error');
+    assert.equal(joinSelfProv.ok, true);
+
+    // (#3) Regular user & inconsistent Admin-doc user cannot join unrelated ride room; accepted seeker & provider CAN join
+    for (const sock of [regConn.sock, inconsConn.sock]) {
+      const rJoin = await emitExpect(sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error');
+      assert.equal(rJoin.ok, false);
+      assert.equal(rJoin.data.code, 'RIDE_SOCKET_FORBIDDEN');
+    }
+    assert.equal((await emitExpect(accSeekConn.sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error')).ok, true);
+    assert.equal((await emitExpect(provConn.sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error')).ok, true);
+
+    // (#4 & #5) Scoped reports-only admin gets ONLY 'admin-reports', cannot join admin-sos-sensitive/admin-verifications/admin/ride/provider
+    assert.deepEqual(repConn.authRes.authorizedRooms, ['admin-reports']);
+    for (const deniedRoom of ['admin', 'admins', 'admin-sos-sensitive', 'admin-verifications', 'admin-superadmin']) {
+      const res = await emitExpect(repConn.sock, 'join-admin', deniedRoom, 'joined-admin', 'error');
+      assert.equal(res.ok, false, `Reports admin must not join ${deniedRoom}`);
+    }
+    assert.equal((await emitExpect(repConn.sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error')).ok, false);
+    assert.equal((await emitExpect(repConn.sock, 'join-provider', String(providerAcc.user._id), 'joined-provider', 'error')).ok, false);
+
+    // (#6) Scoped sos_sensitive admin joins admin-sos-sensitive, denied admin/admin-verifications/ride/provider
+    assert.deepEqual(sosSensConn.authRes.authorizedRooms, ['admin-sos-sensitive']);
+    assert.equal((await emitExpect(sosSensConn.sock, 'join-admin', 'admin-sos-sensitive', 'joined-admin', 'error')).ok, true);
+    assert.equal((await emitExpect(sosSensConn.sock, 'join-admin', 'admin-verifications', 'joined-admin', 'error')).ok, false);
+    assert.equal((await emitExpect(sosSensConn.sock, 'join-admin', 'admin', 'joined-admin', 'error')).ok, false);
+    assert.equal((await emitExpect(sosSensConn.sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error')).ok, false);
+
+    // (#7) Superadmin holds explicit authorized access across admin channels, ride & provider rooms
+    assert.equal(superConn.authRes.isSuperAdmin, true);
+    assert.ok(superConn.authRes.authorizedRooms.includes('admin-sos-sensitive'));
+    assert.ok(superConn.authRes.authorizedRooms.includes('admin-reports'));
+    assert.ok(superConn.authRes.authorizedRooms.includes('admin-verifications'));
+    assert.equal((await emitExpect(superConn.sock, 'join-admin', 'admin-sos-sensitive', 'joined-admin', 'error')).ok, true);
+    assert.equal((await emitExpect(superConn.sock, 'join-ride', String(v18Ride._id), 'joined-ride', 'chat-error')).ok, true);
+    assert.equal((await emitExpect(superConn.sock, 'join-provider', String(providerAcc.user._id), 'joined-provider', 'error')).ok, true);
+
+    // Emit scoped admin broadcasts via notifyAdmins and confirm exact delivery isolation
+    await Promise.all([
+      notifyAdmins({ title: 'V18 Emergency SOS', message: 'SOS on ride', type: 'emergency_sos', data: { rideId: String(v18Ride._id) } }),
+      notifyAdmins({ title: 'V18 KYC Pending', message: 'Student KYC', type: 'kyc_submission', data: { userId: String(regSeekerAcc.user._id) } }),
+      notifyAdmins({ title: 'V18 Incident', message: 'Incident report', type: 'incident_report', data: { severity: 'High' } }),
+    ]);
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Regular & inconsistent users received ZERO admin events
+    assert.equal(received.regSos.length + received.regKyc.length + received.regInc.length, 0);
+    assert.equal(received.inconsSos.length + received.inconsKyc.length + received.inconsInc.length, 0);
+
+    // Reports-only admin received Incident Report ONLY (ZERO KYC or SOS alerts)
+    assert.equal(received.repInc.length, 1);
+    assert.equal(received.repKyc.length, 0);
+    assert.equal(received.repSos.length, 0);
+
+    // SOS-sensitive admin received SOS Alert ONLY (ZERO KYC or Incident Reports)
+    assert.equal(received.sosSensSos.length, 1);
+    assert.equal(received.sosSensKyc.length, 0);
+    assert.equal(received.sosSensInc.length, 0);
+
+    // Superadmin received all three authorized alert streams
+    assert.equal(received.superSos.length, 1);
+    assert.equal(received.superKyc.length, 1);
+    assert.equal(received.superInc.length, 1);
+  } finally {
+    for (const s of openedSockets) {
+      try { s.disconnect(); } catch {}
+    }
+    if (v18Booking) await Booking.deleteOne({ _id: v18Booking._id });
+    if (v18Ride) await Ride.deleteOne({ _id: v18Ride._id });
+    if (createdUsers.length) await Notification.deleteMany({ userId: { $in: createdUsers } });
+    if (createdAdmins.length) await Admin.deleteMany({ _id: { $in: createdAdmins } });
+    if (createdUsers.length) await User.deleteMany({ _id: { $in: createdUsers } });
+  }
+});
+
+test('SOCKET.IO V18 (9-12): Stale/missing sessionSeed rejected & live logout/password-reset revoke active sockets', async () => {
+  const bcrypt = require('bcryptjs');
+  const OtpChallenge = require('../auth/otp.model');
+  const authCtrl = require('../auth/auth.controller');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 95;
+  const email = `v18.session.${ts}@rnsit.ac.in`;
+  const initialSeed = crypto.randomBytes(16).toString('hex');
+
+  const user = await User.create({
+    name: 'V18 Session User',
+    email,
+    phone: '9765412345',
+    password: await bcrypt.hash('OldPass123!', 10),
+    role: 'seeker',
+    college: 'RNS Institute of Technology',
+    currentSessionSeed: initialSeed,
+    isLoggedIn: true,
+  });
+
+  const authOnce = (tok) => new Promise((resolve, reject) => {
+    const s = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    const t = setTimeout(() => { s.disconnect(); reject(new Error('Socket auth timeout')); }, 3000);
+    s.on('connect', () => s.emit('authenticate', { token: tok }));
+    s.on('authenticated', (d) => { clearTimeout(t); s.disconnect(); resolve(d); });
+  });
+
+  try {
+    // (#9 & #10) Missing & stale sessionSeed cannot authenticate
+    const missingToken = jwt.sign({ userId: user._id.toString(), role: 'seeker' }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    const staleToken = jwt.sign({ userId: user._id.toString(), role: 'seeker', sessionSeed: 'stale_wrong_seed_000' }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    assert.equal((await authOnce(missingToken)).code, 'SESSION_REVOKED');
+    assert.equal((await authOnce(staleToken)).code, 'SESSION_REVOKED');
+
+    // (#11) Logout forcibly disconnects live socket and rejects reconnect with previous token
+    const tok1 = jwt.sign({ userId: user._id.toString(), role: 'seeker', sessionSeed: initialSeed }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+    let logoutTerminated = false;
+    await new Promise((resolve, reject) => {
+      const s = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+      const t = setTimeout(() => { s.disconnect(); reject(new Error('Logout revoke timeout')); }, 4000);
+      s.on('connect', () => s.emit('authenticate', { token: tok1 }));
+      s.on('authenticated', async (res) => {
+        assert.equal(res.success, true);
+        await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${tok1}` } });
+      });
+      s.on('session_terminated', (p) => { if (p?.reason === 'logout') logoutTerminated = true; });
+      s.on('disconnect', () => { clearTimeout(t); resolve(); });
+    });
+    assert.equal(logoutTerminated, true);
+    assert.equal((await authOnce(tok1)).code, 'SESSION_REVOKED');
+
+    // (#12) Password reset forcibly terminates active authenticated socket and rejects old token
+    const seed2 = crypto.randomBytes(16).toString('hex');
+    await User.findByIdAndUpdate(user._id, { currentSessionSeed: seed2, isLoggedIn: true });
+    const tok2 = jwt.sign({ userId: user._id.toString(), role: 'seeker', sessionSeed: seed2 }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h' });
+
+    let capturedOtp = null;
+    authCtrl.setEmailSenderForTesting(async ({ html }) => {
+      const m = String(html).match(/>(\d{6})</);
+      capturedOtp = m ? m[1] : null;
+      return { accepted: true, messageId: 'v18-reset-otp' };
+    });
+
+    let resetTerminated = false;
+    await new Promise((resolve, reject) => {
+      const s = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+      const t = setTimeout(() => { s.disconnect(); reject(new Error('Reset revoke timeout')); }, 5000);
+      s.on('connect', () => s.emit('authenticate', { token: tok2 }));
+      s.on('authenticated', async (res) => {
+        assert.equal(res.success, true);
+        await fetch(`${baseUrl}/api/auth/send-otp`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+        });
+        const vRes = await fetch(`${baseUrl}/api/auth/verify-otp`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, otp: capturedOtp }),
+        });
+        const { resetToken } = await vRes.json();
+        const rRes = await fetch(`${baseUrl}/api/auth/reset-password-otp`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resetToken, newPassword: 'NewStrongPassword!99' }),
+        });
+        assert.equal(rRes.status, 200);
+      });
+      s.on('session_terminated', (p) => { if (p?.reason === 'password_reset') resetTerminated = true; });
+      s.on('disconnect', () => { clearTimeout(t); resolve(); });
+    });
+    assert.equal(resetTerminated, true);
+    assert.equal((await authOnce(tok2)).code, 'SESSION_REVOKED');
+  } finally {
+    authCtrl.setEmailSenderForTesting(null);
+    await OtpChallenge.deleteMany({ target: email });
+    await User.deleteOne({ _id: user._id });
+  }
+});

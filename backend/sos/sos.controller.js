@@ -433,7 +433,7 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
           timestamp: sos.createdAt,
         });
       }
-      io.to('admin').to('admins').emit('adminSOSAlert', {
+      io.to('admin-sos-sensitive').emit('adminSOSAlert', {
         sosId: sos._id,
         rideId: rideId || null,
         userId,
@@ -941,7 +941,7 @@ exports.updateSOSLocation = async (req, res) => {
       if (sos.rideId) {
         io.to(`ride-${sos.rideId}`).emit('sosLocationUpdated', { sosId: sos._id, location: sos.location, updatedAt: now });
       }
-      io.to('admin').to('admins').emit('sosLocationUpdated', { sosId: sos._id, location: sos.location, updatedAt: now });
+      io.to('admin-sos-sensitive').emit('sosLocationUpdated', { sosId: sos._id, location: sos.location, updatedAt: now });
     }
 
     res.json({

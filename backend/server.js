@@ -202,6 +202,47 @@ io.on("connection", (socket) => {
     next();
   });
 
+  const {
+    resolveAdminAuthorization,
+    hasAdminPermission,
+    getAuthorizedAdminRooms,
+    canJoinAdminRoom,
+  } = require('./admin/admin.middleware');
+
+  // Re-verify active user status, live currentSessionSeed, and Admin permissions from MongoDB
+  // before every privileged socket room join or mutation.
+  const verifyActiveSocketSession = async () => {
+    if (!socket.userId || !socket.sessionSeed) {
+      socket.emit('error', { message: 'Authentication required', code: 'AUTH_REQUIRED' });
+      return null;
+    }
+
+    const authCtx = await resolveAdminAuthorization(socket.userId);
+    const liveUser = authCtx.user;
+
+    if (!liveUser || !authCtx.isActive) {
+      socket.emit('session_terminated', { reason: 'account_restricted' });
+      setTimeout(() => { try { socket.disconnect(true); } catch {} }, 25);
+      return null;
+    }
+
+    if (!liveUser.currentSessionSeed || liveUser.currentSessionSeed !== socket.sessionSeed) {
+      socket.emit('session_terminated', { reason: 'session_revoked', code: 'SESSION_REVOKED' });
+      setTimeout(() => { try { socket.disconnect(true); } catch {} }, 25);
+      return null;
+    }
+
+    // Refresh verified context from live DB records (never trust socket-cached or client-supplied role/perms)
+    socket.userRole = authCtx.isVerifiedAdmin ? 'admin' : liveUser.role;
+    socket.adminRole = authCtx.adminRole;
+    socket.adminPermissions = [...authCtx.permissions];
+    socket.isVerifiedAdmin = authCtx.isVerifiedAdmin;
+    socket.isLegacyAdmin = authCtx.isLegacyAdmin;
+    socket.isSuperAdmin = authCtx.isSuperAdmin;
+    socket.userCollege = liveUser.college || '';
+    return authCtx;
+  };
+
   // Cryptographically verify identity on authenticate
   socket.on('authenticate', async (data) => {
     try {
@@ -221,15 +262,14 @@ io.on("connection", (socket) => {
         return socket.emit('authenticated', { success: false, error: 'Token missing user identity' });
       }
 
-      const User = require('./users/users.model');
-      const Admin = require('./admin/admin.model');
-      const user = await User.findById(verifiedUserId).select('role blocked isBlocked suspended college name currentSessionSeed');
+      const authCtx = await resolveAdminAuthorization(verifiedUserId);
+      const user = authCtx.user;
 
       if (!user) {
         return socket.emit('authenticated', { success: false, error: 'User account not found' });
       }
 
-      if (user.blocked || user.isBlocked || user.suspended) {
+      if (!authCtx.isActive) {
         return socket.emit('authenticated', { success: false, error: 'Account is restricted or suspended' });
       }
 
@@ -260,16 +300,23 @@ io.on("connection", (socket) => {
         if (room !== socket.id) socket.leave(room);
       }
 
-      // Check admin status strictly server-side
-      const adminRecord = await Admin.findOne({ userId: user._id });
-      const isVerifiedAdmin = user.role === 'admin' || !!adminRecord;
-
-      socket.userId   = user._id.toString();
-      socket.userRole = isVerifiedAdmin ? 'admin' : user.role;
+      // Derive role & scoped permissions strictly server-side from User + Admin documents
+      socket.userId = user._id.toString();
+      socket.userRole = authCtx.isVerifiedAdmin ? 'admin' : user.role;
+      socket.adminRole = authCtx.adminRole;
+      socket.adminPermissions = [...authCtx.permissions];
+      socket.isVerifiedAdmin = authCtx.isVerifiedAdmin;
+      socket.isLegacyAdmin = authCtx.isLegacyAdmin;
+      socket.isSuperAdmin = authCtx.isSuperAdmin;
       socket.userCollege = user.college || '';
       socket.sessionSeed = decoded.sessionSeed;
 
-      connectedUsers.set(socket.userId, { socketId: socket.id, userType: socket.userRole, joinedAt: new Date() });
+      connectedUsers.set(socket.userId, {
+        socketId: socket.id,
+        userType: socket.userRole,
+        adminRole: socket.adminRole,
+        joinedAt: new Date()
+      });
 
       // Join personal user rooms
       socket.join(`user-${socket.userId}`);
@@ -279,11 +326,13 @@ io.on("connection", (socket) => {
         socket.join(`provider-${socket.userId}`);
       }
 
-      // STRICT AUTHORIZATION: Only join admin rooms if server-side verified admin!
-      if (isVerifiedAdmin) {
-        socket.join('admin');
-        socket.join('admins');
-        console.log(`🛡️  Verified Admin ${socket.userId} joined administrative rooms`);
+      // STRICT SCOPED AUTHORIZATION: Join only the administrative rooms explicitly permitted by DB role & permissions
+      const authorizedAdminRooms = getAuthorizedAdminRooms(authCtx);
+      for (const adminRoom of authorizedAdminRooms) {
+        socket.join(adminRoom);
+      }
+      if (authorizedAdminRooms.length > 0) {
+        console.log(`🛡️  Verified Admin ${socket.userId} (${socket.adminRole}) joined scoped admin rooms: ${authorizedAdminRooms.join(', ')}`);
       }
 
       // Auto-join user to verified college room
@@ -297,6 +346,11 @@ io.on("connection", (socket) => {
         success: true,
         userId: socket.userId,
         userType: socket.userRole,
+        adminRole: socket.adminRole,
+        permissions: socket.adminPermissions,
+        isLegacyAdmin: socket.isLegacyAdmin,
+        isSuperAdmin: socket.isSuperAdmin,
+        authorizedRooms: authorizedAdminRooms,
         college: socket.userCollege
       });
       console.log(`✅ User ${socket.userId} authenticated with role ${socket.userRole}`);
@@ -305,44 +359,98 @@ io.on("connection", (socket) => {
     }
   });
 
-  // Authorized provider room join: only self or verified admin
-  socket.on("join-provider", (providerId) => {
-    if (!socket.userId) {
-      return socket.emit('error', { message: 'Authentication required' });
-    }
-    if (socket.userId === String(providerId) || socket.userRole === 'admin') {
-      socket.join(`provider-${providerId}`);
-    } else {
-      socket.emit('error', { message: 'Access denied: You cannot join another provider\'s private channel' });
+  // Explicit administrative room join handler: enforces live DB Admin record & permission check per room
+  socket.on("join-admin", async (payload) => {
+    try {
+      const targetRoom = typeof payload === 'string'
+        ? payload.trim()
+        : String(payload?.room || '').trim();
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) return;
+
+      if (!canJoinAdminRoom(authCtx, targetRoom)) {
+        return socket.emit('error', {
+          message: 'Access denied: Insufficient administrative socket permissions',
+          code: 'ADMIN_SOCKET_FORBIDDEN',
+          room: targetRoom,
+        });
+      }
+
+      socket.join(targetRoom);
+      socket.emit('joined-admin', { room: targetRoom });
+    } catch (err) {
+      socket.emit('error', { message: err.message });
     }
   });
 
-  // Authorized ride room join: only ride provider, accepted passenger, or admin
+  // Authorized provider room join: only active self-provider, superadmin, or verified bookings-permission admin
+  socket.on("join-provider", async (providerId) => {
+    try {
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) return;
+
+      const cleanProviderId = String(providerId || '').trim();
+      if (!cleanProviderId || !mongoose.isValidObjectId(cleanProviderId)) {
+        return socket.emit('error', { message: 'Valid providerId is required', code: 'INVALID_PROVIDER_ID' });
+      }
+
+      const isSelfProvider = cleanProviderId === socket.userId && ['provider', 'both'].includes(authCtx.user.role);
+      const isAuthorizedAdmin = authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'bookings');
+
+      if (!isSelfProvider && !isAuthorizedAdmin) {
+        return socket.emit('error', {
+          message: "Access denied: You cannot join another provider's private channel",
+          code: 'PROVIDER_SOCKET_FORBIDDEN',
+        });
+      }
+
+      if (!isSelfProvider) {
+        const User = require('./users/users.model');
+        const targetProvider = await User.findById(cleanProviderId).select('_id');
+        if (!targetProvider) {
+          return socket.emit('error', { message: 'Provider not found', code: 'PROVIDER_NOT_FOUND' });
+        }
+      }
+
+      socket.join(`provider-${cleanProviderId}`);
+      socket.emit('joined-provider', { providerId: cleanProviderId });
+    } catch (err) {
+      socket.emit('error', { message: err.message });
+    }
+  });
+
+  // Authorized ride room join: only active ride provider, accepted/completed seeker, superadmin, or verified 'rides' admin
   socket.on("join-ride", async (rideId) => {
     try {
-      if (!socket.userId) {
-        return socket.emit('error', { message: 'Authentication required' });
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) return;
+
+      const cleanRideId = String(rideId || '').trim();
+      if (!cleanRideId || !mongoose.isValidObjectId(cleanRideId)) {
+        return socket.emit('error', { message: 'Valid rideId is required', code: 'INVALID_RIDE_ID' });
       }
-      if (!rideId) return;
 
       const Ride = require('./rides/rides.model');
       const Booking = require('./bookings/bookings.model');
-      const ride = await Ride.findById(rideId).select('providerId');
+      const ride = await Ride.findById(cleanRideId).select('providerId');
       if (!ride) return socket.emit('error', { message: 'Ride not found' });
 
       const isProvider = ride.providerId.toString() === socket.userId;
       const isSeeker = await Booking.exists({
-        rideId,
+        rideId: cleanRideId,
         seekerId: socket.userId,
         status: { $in: ['accepted', 'completed'] }
       });
-      const isAdmin = socket.userRole === 'admin';
+      const isAuthorizedAdmin = authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'rides');
 
-      if (isProvider || isSeeker || isAdmin) {
-        socket.join(`ride-${rideId}`);
-        socket.emit('joined-ride', { rideId });
+      if (isProvider || isSeeker || isAuthorizedAdmin) {
+        socket.join(`ride-${cleanRideId}`);
+        socket.emit('joined-ride', { rideId: cleanRideId });
       } else {
-        socket.emit('chat-error', { message: 'Unauthorized: You are not an accepted participant in this ride' });
+        socket.emit('chat-error', {
+          message: 'Unauthorized: You are not an accepted participant in this ride',
+          code: 'RIDE_SOCKET_FORBIDDEN',
+        });
       }
     } catch (err) {
       socket.emit('error', { message: err.message });
@@ -352,12 +460,12 @@ io.on("connection", (socket) => {
   // ── Community chat: join college room ─────────────────────────
   socket.on("join-college-chat", async () => {
     try {
-      if (!socket.userId) {
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) {
         return socket.emit('college-chat-error', { message: 'Authentication required' });
       }
 
-      const User = require('./users/users.model');
-      const user = await User.findById(socket.userId).select('college');
+      const user = authCtx.user;
       if (!user?.college) {
         return socket.emit('college-chat-error', { message: 'College not registered for user' });
       }
@@ -375,7 +483,8 @@ io.on("connection", (socket) => {
   // ── Community chat: send message (with server-verified sender) ────
   socket.on("send-community-message", async (data, ack) => {
     try {
-      if (!socket.userId) {
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) {
         socket.emit('college-chat-error', { message: 'Authentication required' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Authentication required' });
         return;
@@ -389,9 +498,9 @@ io.on("connection", (socket) => {
 
       const User    = require('./users/users.model');
       const ChatMsg = require('./community/chatmsg.model');
-      const user = await User.findById(socket.userId).select('college name usn blocked suspended');
+      const user = await User.findById(socket.userId).select('college name usn blocked isBlocked suspended');
 
-      if (!user || user.blocked || user.suspended || !user.college) {
+      if (!user || user.blocked || user.isBlocked || user.suspended || !user.college) {
         socket.emit('college-chat-error', { message: 'Unauthorized or account restricted' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Unauthorized or account restricted' });
         return;
@@ -440,47 +549,52 @@ io.on("connection", (socket) => {
     }
   });
 
-  // ── Community chat: delete own message ───────────────────────
+  // ── Community chat: delete own message (or authorized moderator for own college / superadmin) ──
   socket.on("delete-community-message", async (data) => {
     try {
-      if (!socket.userId) return;
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) return;
+
       const { messageId } = data || {};
+      if (!messageId || !mongoose.isValidObjectId(String(messageId))) return;
+
       const ChatMsg = require('./community/chatmsg.model');
-      const User    = require('./users/users.model');
       const msg = await ChatMsg.findById(messageId);
       if (!msg) return;
 
       const isSender = msg.sender.toString() === socket.userId;
-      const isAdmin = socket.userRole === 'admin';
-      if (!isSender && !isAdmin) return;
+      const userCollegeLower = String(authCtx.user?.college || '').trim().toLowerCase();
+      const canModerateCollege = hasAdminPermission(authCtx, 'users', 'reports') &&
+        (authCtx.isSuperAdmin || (userCollegeLower && userCollegeLower === msg.college));
 
-      const user = await User.findById(socket.userId).select('college');
-      const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
+      if (!isSender && !canModerateCollege) {
+        return socket.emit('college-chat-error', { message: 'Unauthorized to delete this community message' });
+      }
+
+      const targetCollegeRoom = `college-${msg.college}`;
       await msg.deleteOne();
-      io.to(collegeRoom).emit("community-message-deleted", { messageId });
+      io.to(targetCollegeRoom).emit("community-message-deleted", { messageId });
     } catch (err) {
       console.error("delete-community-message error:", err.message);
     }
   });
 
-  // ── Ride chat (Authorized participants only) ──────────────────
+  // ── Ride chat (Authorized participants or verified superadmin only) ──
   socket.on("send-message", async (data) => {
     try {
-      if (!socket.userId) return;
+      const authCtx = await verifyActiveSocketSession();
+      if (!authCtx) return;
+
       const Chat = require('./chat/chat.model');
-      const User = require('./users/users.model');
       const Ride = require('./rides/rides.model');
       const Booking = require('./bookings/bookings.model');
       const { rideId, message } = data || {};
 
-      if (!rideId || !message?.trim()) return;
+      if (!rideId || !mongoose.isValidObjectId(String(rideId)) || !message?.trim()) return;
 
-      const [user, ride] = await Promise.all([
-        User.findById(socket.userId).select('college blocked suspended name'),
-        Ride.findById(rideId).select('college providerId')
-      ]);
-
-      if (!user || user.blocked || user.suspended || !ride) return;
+      const user = authCtx.user;
+      const ride = await Ride.findById(rideId).select('college providerId');
+      if (!ride) return;
 
       const isProvider = ride.providerId.toString() === socket.userId;
       const isSeeker = await Booking.exists({
@@ -488,9 +602,8 @@ io.on("connection", (socket) => {
         seekerId: socket.userId,
         status: { $in: ['accepted', 'completed'] }
       });
-      const isAdmin = socket.userRole === 'admin';
 
-      if (!isProvider && !isSeeker && !isAdmin) {
+      if (!isProvider && !isSeeker && !authCtx.isSuperAdmin) {
         socket.emit('chat-error', { message: 'You are not an authorized participant in this ride.' });
         return;
       }

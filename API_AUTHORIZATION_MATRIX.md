@@ -1,6 +1,6 @@
 # HOGO (CampusRide) — Production API Authorization Matrix
 
-**Last Updated:** November 25, 2026  
+**Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
 **Validation Standard:** Principle of Least Privilege & Zero Trust Verification  
 
@@ -99,11 +99,25 @@
 
 | Method | Endpoint | Authentication | Function | Database Dependency |
 |---|---|---|---|---|
-| `GET` | `/api/health/live` | None | Liveness Probe | Returns 200 alive without database dependency |
-| `GET` | `/api/health/ready` | None | Readiness Probe | Returns 200 when `mongoose.connection.readyState === 1`, else 503 |
+| `GET` | `/api/health/live` | None | Liveness Probe | Returns 200 alive without MongoDB or Gmail dependency |
+| `GET` | `/api/health/ready` | None | Readiness Probe | Returns 200 when `mongoose.connection.readyState === 1` AND (in `production`) cached Gmail OAuth2 refresh succeeds, else 503 |
 | `GET` | `/api/health` | None | Backward Compatible Health | Returns 200 if connected, 503 if disconnected |
 | `GET` | `/health` | None | Backward Compatible Health | Returns 200 if connected, 503 if disconnected |
 | `GET` | `/api/ping` | None | Network Ping | Returns plain text `pong` |
+
+---
+
+## 9. Real-Time Socket.IO Room & Event Authorization
+
+| Event / Room | Authentication & Live Session Check | Server-Side Authorization Rule | Scoped Notification Routing |
+|---|---|---|---|
+| `authenticate` | HS256 JWT + live `currentSessionSeed` + active `!blocked && !suspended` | Joins `user-{id}`, `seeker-{id}`, `provider-{id}` (only if `provider`/`both`), verified `college-{college}`, and ONLY explicitly authorized `admin-*` rooms via `resolveAdminAuthorization(userId)`. Non-admin `User.role` never grants admin access even if an inconsistent `Admin` record exists. | Ignores client-supplied `userType` or `permissions` |
+| `join-admin` | Verified active session + live `resolveAdminAuthorization()` | `admin` / `admins` / `admin-superadmin` require `Admin.role === 'superadmin'`; `admin-sos-sensitive` requires `sos_sensitive` or `superadmin`; `admin-reports` -> `reports`; `admin-verifications` -> `verifications`; `admin-users` -> `users`; `admin-rides` -> `rides`; `admin-bookings` -> `bookings`. | Legacy admins (`DEFAULT_LEGACY_ADMIN_PERMISSIONS`) exclude `sos_sensitive`, `sos_view`, `sos_manage`, and `settings` |
+| `join-provider` | Verified active session + ObjectId validation | Self (`provider` / `both` user joining own `provider-{id}`) OR `superadmin` / verified `bookings` permission | Private booking & rider alerts stay isolated per provider |
+| `join-ride` | Verified active session + ObjectId validation | Ride provider, accepted/completed seeker (`Booking`), `superadmin`, or verified `rides` permission | Rejects unauthorized users with `chat-error` (`RIDE_SOCKET_FORBIDDEN`) |
+| `send-message` | Verified active session | Ride provider, accepted/completed seeker, or verified `superadmin` | Scoped admins cannot inject messages into private rides |
+| `delete-community-message` | Verified active session | Message author, `superadmin`, or same-college verified `users`/`reports` moderator | Rejects cross-college & unprivileged deletions |
+| Admin Alert Broadcasts (`notifyAdmins` / `sos.controller.js`) | N/A (server-originated) | `adminSOSAlert` & `sosLocationUpdated` -> `admin-sos-sensitive` (`sos_sensitive` / `superadmin`); `newKYCSubmission` & `newVehicleSubmission` -> `admin-verifications` (`verifications` / `superadmin`); `newIncidentReport` -> `admin-reports` (`reports` / `superadmin`) | Persists inbox DB notifications & `user-{adminId}` pushes only to admins authorized for that category |
 
 ---
 

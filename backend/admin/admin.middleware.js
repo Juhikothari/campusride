@@ -1,12 +1,137 @@
 const User  = require('../users/users.model');
 const Admin = require('./admin.model');
 
-const DEFAULT_LEGACY_ADMIN_PERMISSIONS = ['users', 'rides', 'bookings', 'verifications', 'reports'];
+const DEFAULT_LEGACY_ADMIN_PERMISSIONS = Object.freeze(['users', 'rides', 'bookings', 'verifications', 'reports']);
+
+const ADMIN_SOCKET_ROOM_PERMISSIONS = Object.freeze({
+  'admin-users':         ['users'],
+  'admin-rides':         ['rides'],
+  'admin-bookings':      ['bookings'],
+  'admin-verifications': ['verifications'],
+  'admin-reports':       ['reports'],
+  'admin-sos-sensitive': ['sos_sensitive'],
+});
+
+/**
+ * Pure resolver computing server-side administrator identity & permissions
+ * from persisted User and Admin documents.
+ * Never grants admin privileges when User.role !== 'admin' (even if a stale/inconsistent Admin doc exists).
+ * Never promotes an ordinary or legacy admin to superadmin.
+ */
+function resolveAdminContextFromDocs(user, adminRecord) {
+  const isActive = Boolean(user && !user.blocked && !user.isBlocked && !user.suspended);
+  const hasUserAdminRole = Boolean(isActive && user.role === 'admin');
+
+  if (!hasUserAdminRole) {
+    return {
+      user: user || null,
+      adminRecord: null,
+      isActive,
+      isVerifiedAdmin: false,
+      isLegacyAdmin: false,
+      isSuperAdmin: false,
+      adminRole: null,
+      permissions: [],
+    };
+  }
+
+  if (adminRecord) {
+    const validRecordRole = ['admin', 'superadmin'].includes(adminRecord.role);
+    if (!validRecordRole) {
+      return {
+        user,
+        adminRecord: null,
+        isActive,
+        isVerifiedAdmin: false,
+        isLegacyAdmin: false,
+        isSuperAdmin: false,
+        adminRole: null,
+        permissions: [],
+      };
+    }
+
+    const adminRole = adminRecord.role === 'superadmin' ? 'superadmin' : 'admin';
+    return {
+      user,
+      adminRecord,
+      isActive,
+      isVerifiedAdmin: true,
+      isLegacyAdmin: false,
+      isSuperAdmin: adminRole === 'superadmin',
+      adminRole,
+      permissions: Array.isArray(adminRecord.permissions) ? [...adminRecord.permissions] : [],
+    };
+  }
+
+  // Intentional legacy compatibility ONLY for User accounts with role='admin' lacking an Admin record
+  return {
+    user,
+    adminRecord: null,
+    isActive,
+    isVerifiedAdmin: true,
+    isLegacyAdmin: true,
+    isSuperAdmin: false,
+    adminRole: 'admin',
+    permissions: [...DEFAULT_LEGACY_ADMIN_PERMISSIONS],
+  };
+}
+
+async function resolveAdminAuthorization(userId) {
+  if (!userId) {
+    return resolveAdminContextFromDocs(null, null);
+  }
+  const [user, adminRecord] = await Promise.all([
+    User.findById(userId).select('role blocked isBlocked suspended college name currentSessionSeed'),
+    Admin.findOne({ userId }).select('role permissions'),
+  ]);
+  return resolveAdminContextFromDocs(user, adminRecord);
+}
+
+function hasAdminPermission(adminCtx, ...requiredPermissions) {
+  if (!adminCtx || !adminCtx.isVerifiedAdmin) return false;
+  if (adminCtx.isSuperAdmin) return true;
+  if (!Array.isArray(requiredPermissions) || requiredPermissions.length === 0) return false;
+  return requiredPermissions.some((p) => adminCtx.permissions.includes(p));
+}
+
+function getAuthorizedAdminRooms(adminCtx) {
+  if (!adminCtx || !adminCtx.isVerifiedAdmin) return [];
+  const rooms = new Set();
+
+  if (adminCtx.isSuperAdmin) {
+    rooms.add('admin');
+    rooms.add('admins');
+    rooms.add('admin-superadmin');
+    for (const roomName of Object.keys(ADMIN_SOCKET_ROOM_PERMISSIONS)) {
+      rooms.add(roomName);
+    }
+    return Array.from(rooms);
+  }
+
+  for (const [roomName, reqPerms] of Object.entries(ADMIN_SOCKET_ROOM_PERMISSIONS)) {
+    if (reqPerms.some((p) => adminCtx.permissions.includes(p))) {
+      rooms.add(roomName);
+    }
+  }
+  return Array.from(rooms);
+}
+
+function canJoinAdminRoom(adminCtx, roomName) {
+  if (!adminCtx || !adminCtx.isVerifiedAdmin || typeof roomName !== 'string') return false;
+  const cleanRoom = roomName.trim();
+  if (!cleanRoom) return false;
+  if (['admin', 'admins', 'admin-superadmin'].includes(cleanRoom)) {
+    return Boolean(adminCtx.isSuperAdmin);
+  }
+  const reqPerms = ADMIN_SOCKET_ROOM_PERMISSIONS[cleanRoom];
+  if (!reqPerms) return false;
+  return hasAdminPermission(adminCtx, ...reqPerms);
+}
 
 /**
  * Server-side verified administrator check.
  * Strictly verifies database records and respects explicit Admin role/permissions.
- * Never assumes an Admin database record is a superadmin.
+ * Never assumes an Admin database record is a superadmin and rejects non-admin Users.
  */
 const isAdmin = async (req, res, next) => {
   try {
@@ -14,7 +139,8 @@ const isAdmin = async (req, res, next) => {
       return res.status(401).json({ message: 'Authentication required' });
     }
 
-    const user = await User.findById(req.user.userId);
+    const authCtx = await resolveAdminAuthorization(req.user.userId);
+    const user = authCtx.user;
     if (!user) return res.status(401).json({ message: 'Account not found' });
 
     if (user.blocked || user.isBlocked) {
@@ -24,22 +150,12 @@ const isAdmin = async (req, res, next) => {
       return res.status(403).json({ message: 'Account is currently suspended. Administrative access revoked.' });
     }
 
-    const adminRecord = await Admin.findOne({ userId: req.user.userId });
-    if (adminRecord) {
+    if (authCtx.isVerifiedAdmin) {
       req.adminUser = user;
-      req.admin = adminRecord;
-      req.adminRole = adminRecord.role === 'superadmin' ? 'superadmin' : 'admin';
-      req.adminPermissions = Array.isArray(adminRecord.permissions) ? adminRecord.permissions : [];
-      req.user.role = 'admin';
-      return next();
-    }
-
-    if (user.role === 'admin') {
-      req.adminUser = user;
-      // Users with role='admin' but without an explicit superadmin Admin document remain non-superadmin
-      req.admin = { role: 'admin', permissions: DEFAULT_LEGACY_ADMIN_PERMISSIONS };
-      req.adminRole = 'admin';
-      req.adminPermissions = DEFAULT_LEGACY_ADMIN_PERMISSIONS;
+      req.admin = authCtx.adminRecord || { role: 'admin', permissions: authCtx.permissions };
+      req.adminRole = authCtx.adminRole;
+      req.adminPermissions = authCtx.permissions;
+      req.isSuperAdmin = authCtx.isSuperAdmin;
       req.user.role = 'admin';
       return next();
     }
@@ -87,19 +203,32 @@ const isSuperAdmin = async (req, res, next) => {
       return res.status(401).json({ message: 'Authentication required' });
     }
 
-    const admin = await Admin.findOne({ userId: req.user.userId });
-    if (!admin || admin.role !== 'superadmin') {
+    const authCtx = await resolveAdminAuthorization(req.user.userId);
+    if (!authCtx.isVerifiedAdmin || !authCtx.isSuperAdmin) {
       return res.status(403).json({
         message: 'Access denied: Super-admin privileges required.',
         code: 'SUPERADMIN_REQUIRED',
       });
     }
-    req.admin = admin;
+    req.adminUser = authCtx.user;
+    req.admin = authCtx.adminRecord;
     req.adminRole = 'superadmin';
+    req.adminPermissions = authCtx.permissions;
     next();
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-module.exports = { isAdmin, isSuperAdmin, requirePermission };
+module.exports = {
+  DEFAULT_LEGACY_ADMIN_PERMISSIONS,
+  ADMIN_SOCKET_ROOM_PERMISSIONS,
+  resolveAdminContextFromDocs,
+  resolveAdminAuthorization,
+  hasAdminPermission,
+  getAuthorizedAdminRooms,
+  canJoinAdminRoom,
+  isAdmin,
+  isSuperAdmin,
+  requirePermission,
+};

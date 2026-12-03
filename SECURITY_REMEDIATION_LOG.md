@@ -2,7 +2,7 @@
 
 **Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (161/161 Automated Backend Tests Passing: 78 Security + 10 Registration/Gmail OTP + 5 SOS System + 60 Chatbot + 8 Ola Maps)  
+**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (163/163 Automated Backend Tests Passing: 80 Security + 10 Registration/Gmail OTP + 5 SOS System + 60 Chatbot + 8 Ola Maps)  
 
 ---
 
@@ -302,4 +302,15 @@
   - Upgraded `backend/services/email/gmail.service.js` (`verifyGmailOAuthReadiness` / `getGmailReadinessStatus`) and `GET /api/health/ready` in `backend/server.js` to verify live Google OAuth token refresh (without sending OTP emails), cache healthy verifications for 5 minutes (shared token cache), enforce a `5000ms` readiness timeout, handle `invalid_grant` / revoked tokens safely with HTTP `503` in production, recover cleanly when credentials/network recover, keep `/api/health/live` independent, and redact all credentials/tokens.
   - Added regression tests covering legacy admins, scoped SOS admins, superadmins, owners, providers, and accepted seekers (`sosSystem.test.js` Test 5) plus missing config, valid mocked OAuth refresh & caching, `invalid_grant` revocation, strict timeout, and readiness recovery (`registrationOtp.test.js` Tests 17 & 19).
 - **Status:** **VERIFIED** via `npm test` (`161 / 161` passing in `10,465.00 ms`: `78` Security + `10` Registration/Gmail OTP + `5` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed). Note: live Google Workspace Gmail & Twilio SMS delivery remain subject to live production credentials on Render.
+
+---
+
+### [2026-12-03] REM-28: Version 18 — Socket.IO Admin Authorization Hardening, Scoped Room Segmentation & Live Session Checks
+- **Affected Components:** `backend/admin/admin.middleware.js`, `backend/server.js`, `backend/notifications/notifications.helper.js`, `backend/sos/sos.controller.js`, `backend/tests/security.test.js`
+- **Actions Taken:**
+  - Replaced `isVerifiedAdmin = user.role === 'admin' || !!adminRecord` and all unrestricted `socket.userRole === 'admin'` checks in `backend/server.js` with centralized `resolveAdminAuthorization()` / `resolveAdminContextFromDocs()` helpers (`backend/admin/admin.middleware.js`), verifying BOTH active `User.role === 'admin'` AND the `Admin` database document (or intentional non-superadmin legacy policy) and preventing non-admin users with inconsistent `Admin` records from gaining admin privileges across REST and Socket.IO.
+  - Replaced indiscriminate `'admin'`/`'admins'` room membership for all admins with scoped permission channels (`admin-users`, `admin-rides`, `admin-bookings`, `admin-verifications`, `admin-reports`, `admin-sos-sensitive`, and superadmin-only `admin`/`admins`/`admin-superadmin`); updated `notifications.helper.js` and `sos.controller.js` (`adminSOSAlert`, `sosLocationUpdated`, `newKYCSubmission`, `newVehicleSubmission`, `newIncidentReport`) to route alerts strictly to matching scoped channels and authorized admins (and eliminated duplicate personal+room `adminSOSAlert` emissions).
+  - Enforced `verifyActiveSocketSession()` (re-checking live DB suspension/block state and `currentSessionSeed`) on every privileged socket action: `join-admin` (`canJoinAdminRoom`), `join-provider` (self `provider`/`both` or `superadmin`/`bookings`), `join-ride` (ride provider, accepted/completed seeker, `superadmin`, or `rides`), `send-message` (ride participants or `superadmin`), `delete-community-message` (author or college-scoped `users`/`reports` moderator/`superadmin`), `join-college-chat`, and `send-community-message`.
+  - Added real `socket.io-client` regression suites `SOCKET.IO V18 (1-8)` and `SOCKET.IO V18 (9-12)` in `backend/tests/security.test.js` covering all 12 scenarios.
+- **Status:** **VERIFIED** via `npm test` (`163 / 163` passing in `11,354.50 ms`: `80` Security + `10` Registration/Gmail OTP + `5` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed).
 
