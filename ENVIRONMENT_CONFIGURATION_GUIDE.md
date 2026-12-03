@@ -13,7 +13,12 @@
 | `NODE_ENV` | **YES** | `production` | Enforces fail-closed database startup, disables verbose error stack traces. |
 | `PORT` | **YES** | `10000` (Render) / `5000` | Port for Express HTTP/WebSocket server. |
 | `MONGODB_URI` | **YES** | `mongodb+srv://user:pass@cluster.mongodb.net/hogo?retryWrites=true&w=majority` | Production database connection string. Must start with `mongodb://` or `mongodb+srv://`. If absent in production, server fails closed immediately. |
-| `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for HS256 JWT signing and short-lived signed URLs. Minimum 32 bytes of cryptographic entropy. |
+| `JWT_SECRET` | **YES** | `64-character-hex-or-base64-random-string` | Secret key for 15-minute HS256 access JWT signing and short-lived signed URLs. Minimum **32 characters** required in production (`validateProductionSecurityConfig`). |
+| `OTP_HMAC_SECRET` | **YES (Prod)** | `64-character-random-string` (`openssl rand -hex 32`) | Secret key for HMAC-SHA256 hashing of OTP codes, reset tokens, and 30-day rotating refresh tokens (`OtpChallenge`, `RefreshToken`). Minimum **32 characters** required in production; server fails closed on startup if missing. |
+| `KYC_ENCRYPTION_KEY` | **YES (Prod)** | 32-byte base64 (`openssl rand -base64 32`) | Active AES-256-GCM key used to encrypt all private KYC documents at rest on disk. Server fails closed in production if missing or not 32 decoded bytes. |
+| `KYC_ENCRYPTION_KEY_ID` | Optional | `1` (integer `1..255`) | Key identifier byte embedded in ciphertext header for key rotation (defaults to `1`). |
+| `KYC_ENCRYPTION_KEY_PREVIOUS` | Optional (Rotation) | 32-byte base64 | Previous AES-256-GCM key retained during key rotation so existing encrypted KYC files decrypt cleanly until migrated. |
+| `KYC_ENCRYPTION_KEY_PREVIOUS_ID` | Optional (Rotation) | `1` (integer `1..255`) | Key identifier byte matching `KYC_ENCRYPTION_KEY_PREVIOUS`. |
 | `EMAIL_PROVIDER` | **YES** | `gmail` | Must be set to `gmail` for production transactional OTP & support email delivery. No fallback provider is used. |
 | `GOOGLE_EMAIL` | **YES** | `admin@hogo.company` | Authorized Google Workspace sender email identity (`From` & `Reply-To`). |
 | `GOOGLE_CLIENT_ID` | **YES** | `your_client_id` | Google Cloud OAuth2 Client ID (backend secret only; never exposed to client). |
@@ -66,8 +71,8 @@ FAST2SMS_API_KEY=your_fast2sms_api_key
 FAST2SMS_ROUTE=q
 ```
 
-### Cloudinary (Optional Public Avatars)
-Used for non-sensitive public user avatar photos. KYC identity documents are strictly stored in private disk storage (`backend/uploads/kyc_private/`) and never uploaded to public image CDNs.
+### Cloudinary (Authenticated Media Uploads)
+Used for backend-authenticated media uploads (`POST /api/media/upload`, `type: 'authenticated'`, accessed via signed time-limited URLs). Mobile clients do **not** use unsigned presets (`EXPO_PUBLIC_CLOUDINARY_*` variables are removed). Private KYC identity documents are strictly encrypted with AES-256-GCM on disk (`backend/uploads/kyc_private/` or `KYC_STORAGE_DIR`) and never sent to Cloudinary.
 ```env
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
