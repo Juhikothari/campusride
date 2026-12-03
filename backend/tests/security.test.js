@@ -4890,3 +4890,47 @@ test('TASK 7: OTP hashing uses HMAC-SHA256 with OTP_HMAC_SECRET, timingSafeEqual
     await OtpChallenge.deleteMany({ target: regEmail });
   }
 });
+
+test('TASK 8: Server 500 error responses & logs sanitize internal messages, URIs, paths & tokens', async () => {
+  const { sanitizeErrorForClient, sanitizeLogText, sendServerError } = require('../utils/sanitize');
+
+  const sensitiveErr = new Error(
+    'MongoError at C:\\app\\secret\\config.js using mongodb://admin:SuperSecret@cluster0.mongodb.net/prod Bearer tok123'
+  );
+
+  // 1. Non-production strips credentials/URIs/tokens/paths
+  const devSanitized = sanitizeErrorForClient(sensitiveErr);
+  assert.doesNotMatch(devSanitized, /SuperSecret|tok123|C:\\app/);
+  assert.ok(devSanitized.includes('[REDACTED]'));
+  assert.ok(devSanitized.includes('[INTERNAL_PATH]'));
+
+  // 2. Log text redacts JWTs, Bearer tokens, Mongo URIs & query secrets
+  const safeLog = sanitizeLogText('Failed https://x/y?token=abc123&jwt=eyJaaaaaa.bbbbbbbb.cccc');
+  assert.doesNotMatch(safeLog, /abc123|eyJaaaaaa/);
+
+  // 3. Production hides internal error message completely behind generic fallback
+  const prevEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    let capturedStatus = null;
+    let capturedBody = null;
+    const mockRes = {
+      status(code) { capturedStatus = code; return this; },
+      json(body) { capturedBody = body; return this; },
+    };
+    sendServerError(mockRes, sensitiveErr);
+    assert.equal(capturedStatus, 500);
+    assert.ok(capturedBody?.message);
+    assert.doesNotMatch(capturedBody.message, /MongoError|SuperSecret|cluster0|tok123|C:\\/);
+
+    // Triggering a real 500 path on a controller route (invalid ObjectId cast on ratings) in production
+    const real500Res = await fetch(`${baseUrl}/api/ratings/not-an-object-id`, {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    });
+    assert.equal(real500Res.status, 500);
+    const bodyText = await real500Res.text();
+    assert.doesNotMatch(bodyText, /CastError|ObjectId|mongoose|not-an-object-id/i);
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+  }
+});

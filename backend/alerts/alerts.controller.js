@@ -1,6 +1,7 @@
 const Alert = require('./alerts.model');
 const Ride = require('../rides/rides.model');
 const User = require('../users/users.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Create new alert
 exports.createAlert = async (req, res) => {
@@ -36,7 +37,7 @@ exports.createAlert = async (req, res) => {
       immediateMatches: matches.length
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -47,7 +48,7 @@ exports.getMyAlerts = async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(alerts);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -75,7 +76,7 @@ exports.updateAlert = async (req, res) => {
     if (!alert) return res.status(404).json({ message: 'Alert not found' });
     res.json(alert);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -90,7 +91,7 @@ exports.deleteAlert = async (req, res) => {
     if (!alert) return res.status(404).json({ message: 'Alert not found' });
     res.json({ message: 'Alert deleted' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -195,7 +196,7 @@ exports.checkAlertMatches = async (req, res) => {
       matches
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 

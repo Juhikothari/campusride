@@ -2,6 +2,7 @@ const Tracking = require("./tracking.model");
 const Ride = require("../rides/rides.model");
 const Booking = require("../bookings/bookings.model");
 const User = require("../users/users.model");
+const { sendServerError } = require('../utils/sanitize');
 
 // UPDATE LOCATION
 const updateLocation = async (req, res) => {
@@ -68,7 +69,7 @@ const updateLocation = async (req, res) => {
     res.json({ success: true, locationsCount: tracking.locations.length });
   } catch (error) {
     console.error("Update location error:", error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -117,7 +118,7 @@ const getTracking = async (req, res) => {
     });
   } catch (error) {
     console.error("Get tracking error:", error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -151,7 +152,7 @@ const endRide = async (req, res) => {
     res.json({ message: "Ride Completed" });
   } catch (error) {
     console.error("End ride error:", error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 

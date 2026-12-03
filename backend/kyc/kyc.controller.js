@@ -9,6 +9,7 @@ const { validateVehicleNumber } = require('../utils/vehicle');
 const User = require('../users/users.model');
 const KycDocument = require('./kycDocument.model');
 const { encryptKycBuffer, decryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
+const { sendServerError } = require('../utils/sanitize');
 
 // Private storage directory outside public web root with persistent mount support
 const KYC_STORAGE_DIR = process.env.KYC_STORAGE_DIR
@@ -599,7 +600,7 @@ exports.submitKyc = async (req, res) => {
       });
     }
     console.error('KYC submit error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -620,7 +621,7 @@ exports.getKycStatus = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -637,7 +638,7 @@ exports.getPendingKyc = async (req, res) => {
     
     res.json(pending);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -690,7 +691,7 @@ exports.reviewKyc = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 

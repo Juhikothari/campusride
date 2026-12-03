@@ -5,6 +5,7 @@ const express = require('express');
 const router  = express.Router();
 const auth    = require('../middleware/auth');
 const User    = require('./users.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // ── GET /api/users/profile  — view own full profile ───────────────
 router.get('/profile', auth, async (req, res) => {
@@ -26,7 +27,7 @@ router.get('/profile', auth, async (req, res) => {
       phoneChangeCooldownDaysLeft,
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -54,7 +55,7 @@ router.put('/profile', auth, async (req, res) => {
     if (!user) return res.status(404).json({ message: 'User not found' });
     res.json(user);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -87,7 +88,7 @@ router.put('/profile/phone', auth, async (req, res) => {
 
     res.json({ message: 'Phone number updated successfully.', phone: user.phone });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -196,7 +197,7 @@ router.put('/profile/vehicle', auth, async (req, res) => {
         code: 'VEHICLE_ALREADY_REGISTERED'
       });
     }
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -219,7 +220,7 @@ router.get('/profile/vehicles', auth, async (req, res) => {
 
     res.json(list);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 
@@ -326,7 +327,7 @@ router.get('/:id', auth, async (req, res) => {
       createdAt: user.createdAt
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 });
 

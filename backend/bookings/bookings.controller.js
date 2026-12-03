@@ -29,6 +29,7 @@ exports.requestBooking = async (req, res) => {
 
     // Same college check & KYC check for seeker
     const { normalizeCollege } = require('../config/collegeDomains');
+const { sendServerError } = require('../utils/sanitize');
     const seeker = await User.findById(seekerId).select('college gender kycStatus role email kycDocuments');
     if (seeker?.college && ride.college) {
       const normSeeker = normalizeCollege(seeker.college);
@@ -316,7 +317,7 @@ await booking.save();
       booking
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -483,7 +484,7 @@ exports.respondBooking = async (req, res) => {
       booking
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -528,7 +529,7 @@ exports.getMyBookings = async (req, res) => {
 
     res.json(sanitized);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -568,7 +569,7 @@ exports.getRideRequests = async (req, res) => {
 
     res.json(sanitized);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -607,7 +608,7 @@ exports.getBookingsForRide = async (req, res) => {
 
     res.json(sanitized);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 // ── Seeker cancels their own booking ────────────────────────────
@@ -704,7 +705,7 @@ exports.cancelBooking = async (req, res) => {
 
     res.json({ message: 'Booking cancelled successfully', booking });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 

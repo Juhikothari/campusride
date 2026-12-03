@@ -5,6 +5,7 @@ const Chat = require('./chat.model');
 const Ride = require('../rides/rides.model');
 const Booking = require('../bookings/bookings.model');
 const User = require('../users/users.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Strictly authorized ride chat: only active participants (provider or accepted passenger) or admin
 router.get('/:rideId', auth, async (req, res) => {
@@ -43,7 +44,7 @@ router.get('/:rideId', auth, async (req, res) => {
 
     res.json(messages);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 

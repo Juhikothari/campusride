@@ -1,6 +1,7 @@
 const { notifyAdmins } = require('../notifications/notifications.helper');
 const User = require('../users/users.model');
 const Incident = require('./incidents.model');
+const { sendServerError } = require('../utils/sanitize');
 
 function computeIncidentSeverity(type = '', subject = '', description = '') {
   const combined = `${type} ${subject} ${description}`.toLowerCase();
@@ -92,7 +93,7 @@ exports.reportIncident = async (req, res) => {
     }).catch(() => {});
 
     res.status(201).json({ message: 'Incident reported', incident });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };
 
 exports.addEvidence = async (req, res) => {
@@ -114,7 +115,7 @@ exports.addEvidence = async (req, res) => {
     incident.evidence.push(...incoming);
     await incident.save();
     res.json({ message: 'Evidence added', incident });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };
 
 exports.getMyIncidents = async (req, res) => {
@@ -124,7 +125,7 @@ exports.getMyIncidents = async (req, res) => {
       .populate('rideId', 'date time pickup drop')
       .sort({ createdAt: -1 });
     res.json(incidents);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };
 
 exports.getAllIncidents = async (req, res) => {
@@ -138,7 +139,7 @@ exports.getAllIncidents = async (req, res) => {
       .populate('reportedBy', 'name email phone college role kycData')
       .sort({ createdAt: -1 });
     res.json(incidents);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };
 
 exports.exportIncident = async (req, res) => {
@@ -152,7 +153,7 @@ exports.exportIncident = async (req, res) => {
     incident.exportRef = `CR-${incident._id.toString().slice(-8).toUpperCase()}-${Date.now()}`;
     await incident.save();
     res.json({ message: 'Incident exported', exportRef: incident.exportRef, incident });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };
 
 exports.updateStatus = async (req, res) => {
@@ -179,5 +180,5 @@ exports.updateStatus = async (req, res) => {
       { new: true }
     );
     res.json(incident);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { sendServerError(res, err); }
 };

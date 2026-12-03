@@ -14,6 +14,7 @@ const {
 } = require('../services/email/gmail.service');
 const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
 const { hashSecret, verifySecretHash } = require('../utils/otpCrypto');
+const { sendServerError } = require('../utils/sanitize');
 
 // Pre-computed dummy bcrypt hash for constant-time comparison when user email does not exist
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), BCRYPT_COST);
@@ -471,7 +472,7 @@ const register = async (req, res) => {
     }
   } catch (error) {
     console.error('❌ Registration error:', error);
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -617,7 +618,7 @@ const login = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -638,7 +639,7 @@ const logout = async (req, res) => {
     }
     res.json({ success: true, message: 'Logged out successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -648,7 +649,7 @@ const getMe = async (req, res) => {
     const user = await User.findById(req.user.userId).select('-password');
     res.json(user);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -752,7 +753,7 @@ const verifyOtp = async (req, res) => {
 
     res.json({ message: 'OTP verified successfully', resetToken });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -831,7 +832,7 @@ const resetPasswordWithToken = async (req, res) => {
 
     res.json({ message: 'Password reset successfully. All active sessions have been invalidated. You can now log in.' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1018,7 +1019,7 @@ const verifyRegistrationEmailOtp = async (req, res) => {
     });
     res.json({ verified: true, message: 'Email verified successfully', emailVerificationToken });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 

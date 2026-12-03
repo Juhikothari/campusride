@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('./users.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Block a user
 exports.blockUser = async (req, res) => {
@@ -36,7 +37,7 @@ exports.blockUser = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -71,7 +72,7 @@ exports.unblockUser = async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -85,7 +86,7 @@ exports.getBlockedUsers = async (req, res) => {
 
     res.json(blockedUsers);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -94,7 +95,7 @@ exports.getProfile = async (req, res) => {
     const user = await User.findById(req.user.userId).select('-password');
     res.json(user);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -106,6 +107,6 @@ exports.updateProfile = async (req, res) => {
     const user = await User.findByIdAndUpdate(req.user.userId, updates, { new: true }).select('-password');
     res.json(user);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };

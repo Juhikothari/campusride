@@ -1,4 +1,5 @@
 const Notification = require('./notifications.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Get user's notifications
 exports.getMyNotifications = async (req, res) => {
@@ -26,7 +27,7 @@ exports.getMyNotifications = async (req, res) => {
       total: await Notification.countDocuments({ userId: req.user.userId })
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -42,7 +43,7 @@ exports.markAsRead = async (req, res) => {
     if (!notification) return res.status(404).json({ message: 'Notification not found' });
     res.json(notification);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -55,7 +56,7 @@ exports.markAllAsRead = async (req, res) => {
     );
     res.json({ message: 'All notifications marked as read' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -70,7 +71,7 @@ exports.deleteNotification = async (req, res) => {
     if (!notification) return res.status(404).json({ message: 'Notification not found' });
     res.json({ message: 'Notification deleted' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -83,7 +84,7 @@ exports.getUnreadCount = async (req, res) => {
     });
     res.json({ unreadCount: count });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 

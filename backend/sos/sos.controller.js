@@ -10,6 +10,7 @@ const User = require('../users/users.model');
 const Admin = require('../admin/admin.model');
 const Booking = require('../bookings/bookings.model');
 const OtpChallenge = require('../auth/otp.model');
+const { sendServerError } = require('../utils/sanitize');
 
 const SOS_ADMIN_PERMISSIONS = Object.freeze({
   VIEW: 'sos_view',
@@ -486,7 +487,7 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
       })),
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 }
 
@@ -624,7 +625,7 @@ exports.acknowledgeSOS = async (req, res) => {
     const canViewSensitive = isOwner || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
     res.json({ message: 'SOS acknowledged', sos: serializeSosForViewer(sos, { isOwner, canViewSensitive }) });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -690,7 +691,7 @@ exports.resolveSOS = async (req, res) => {
     const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
     res.json({ message: 'SOS resolved', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }) });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -750,7 +751,7 @@ exports.cancelSOS = async (req, res) => {
     const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
     res.json({ message: 'SOS cancelled successfully', sos: serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }) });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -800,7 +801,7 @@ exports.getSOS = async (req, res) => {
     const canViewSensitive = isTriggerer || hasSosPermission(adminCtx, SOS_ADMIN_PERMISSIONS.SENSITIVE);
     res.json(serializeSosForViewer(sos, { isOwner: isTriggerer, canViewSensitive }));
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -855,7 +856,7 @@ exports.getSOSStatus = async (req, res) => {
 
     res.json(baseStatus);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -966,7 +967,7 @@ exports.updateSOSLocation = async (req, res) => {
       smsThrottled: !shouldSendSms,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1016,7 +1017,7 @@ exports.getActiveSOSForRide = async (req, res) => {
       sos: sos ? serializeSosForViewer(sos, { isOwner, canViewSensitive }) : null,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1055,7 +1056,7 @@ exports.getAllSOS = async (req, res) => {
       total: count
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1069,7 +1070,7 @@ exports.getEmergencyContacts = async (req, res) => {
       emergencyContacts: user.emergencyContacts || [],
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1123,7 +1124,7 @@ exports.addEmergencyContact = async (req, res) => {
       emergencyContacts: user.emergencyContacts,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1187,7 +1188,7 @@ exports.sendEmergencyContactOtp = async (req, res) => {
     res.json({ message: 'Verification OTP sent to emergency contact.', cooldownSec: 60 });
   } catch (error) {
     await OtpChallenge.deleteOne({ key: storeKey }).catch(() => {});
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1236,7 +1237,7 @@ exports.verifyEmergencyContactOtp = async (req, res) => {
 
     res.json({ verified: true, message: 'Emergency contact verified successfully', contact, emergencyContacts: user.emergencyContacts });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1254,7 +1255,7 @@ exports.setPrimaryEmergencyContact = async (req, res) => {
     await user.save();
     res.json({ message: 'Primary emergency contact updated', emergencyContacts: user.emergencyContacts });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1275,7 +1276,7 @@ exports.deleteEmergencyContact = async (req, res) => {
     await user.save();
     res.json({ message: 'Emergency contact removed', emergencyContacts: user.emergencyContacts, emergencyContact: user.emergencyContact });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1305,7 +1306,7 @@ exports.updateEmergencyContacts = async (req, res) => {
     ).select('-password');
     res.json({ message: 'Emergency contacts updated (OTP verification required before SOS dispatch)', user });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 

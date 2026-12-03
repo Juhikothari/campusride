@@ -27,6 +27,7 @@ const handleGetChatMessages = async (req, res) => {
   try {
     const User    = require('../users/users.model');
     const ChatMsg = require('./chatmsg.model');
+const { sendServerError } = require('../utils/sanitize');
 
     const user = await User.findById(req.user.userId).select('college role');
     const userCollegeLower = (user?.college || '').trim().toLowerCase();
@@ -65,7 +66,7 @@ const handleGetChatMessages = async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -134,7 +135,7 @@ const handlePostChatMessage = async (req, res) => {
 
     return res.status(201).json(payload);
   } catch (err) {
-    return res.status(500).json({ message: err.message });
+    return sendServerError(res, err);
   }
 };
 
@@ -161,7 +162,7 @@ const handleDeleteChatMessage = async (req, res) => {
     } catch (_) {}
     res.json({ message: 'Deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 

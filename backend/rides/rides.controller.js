@@ -4,6 +4,7 @@ const Ride = require('./rides.model');
 const Booking = require('../bookings/bookings.model');
 const User = require('../users/users.model');
 const Notification = require('../notifications/notifications.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Base fares & rates per km as configured (Bike: 15/5, Car: 20/7, SUV: 22/8.5, XUV: 25/10)
 const BASE_FARES = {
@@ -344,7 +345,7 @@ exports.createRide = async (req, res) => {
     });
   } catch (error) {
     console.error('Create ride error:', error);
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -749,7 +750,7 @@ exports.searchRides = async (req, res) => {
     res.json(sanitized);
   } catch (error) {
     console.error('Search rides error:', error);
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -849,7 +850,7 @@ exports.getRide = async (req, res) => {
 
     res.json(rideObj);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -886,7 +887,7 @@ exports.updateRide = async (req, res) => {
 
     res.json(updated);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -902,7 +903,7 @@ exports.deleteRide = async (req, res) => {
 
     res.json({ message: 'Ride deleted' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -926,7 +927,7 @@ exports.getMyRides = async (req, res) => {
     });
     res.json(ridesWithBooked);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1026,7 +1027,7 @@ exports.submitChecklist = async (req, res) => {
       providerChecklistCompleted: ride.providerChecklistCompleted
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1113,7 +1114,7 @@ exports.arrivedAtSeeker = async (req, res) => {
       riderReachedSeekerAt: ride.riderReachedSeekerAt
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1195,7 +1196,7 @@ exports.pickupPassenger = async (req, res) => {
 
     res.json({ message: 'Passenger picked up', ride });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1273,7 +1274,7 @@ exports.dropPassenger = async (req, res) => {
 
     res.json({ message: 'Passenger dropped', ride });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1342,7 +1343,7 @@ exports.startRide = async (req, res) => {
 
     res.json({ message: 'Ride started successfully', ride });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 }; 
 
@@ -1407,7 +1408,7 @@ exports.completeRide = async (req, res) => {
 
     res.json({ message: 'Ride completed', ride });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1489,7 +1490,7 @@ exports.cancelRide = async (req, res) => {
     res.json({ message: 'Ride cancelled', ride });
   } catch (error) {
     console.error('Cancel ride error:', error);
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1518,7 +1519,7 @@ exports.getRideStatus = async (req, res) => {
       }))
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1566,7 +1567,7 @@ exports.noMatchSuggest = async (req, res) => {
 
     res.json(uniqueRides); // Return array directly, not wrapped in object
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1584,7 +1585,7 @@ exports.getRecurringInstances = async (req, res) => {
 
     res.json(rides);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -1726,7 +1727,7 @@ exports.findNearbyRides = async (req, res) => {
     res.json(results);
   } catch (error) {
     console.error('Find nearby rides error:', error);
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 

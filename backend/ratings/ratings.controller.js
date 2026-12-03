@@ -3,6 +3,7 @@ const User = require('../users/users.model');
 const Notification = require('../notifications/notifications.model');
 const Booking = require('../bookings/bookings.model');
 const Ride = require('../rides/rides.model');
+const { sendServerError } = require('../utils/sanitize');
 
 exports.addRating = async (req, res) => {
   try {
@@ -103,9 +104,7 @@ exports.addRating = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('❌ addRating error:', error.message);
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Unable to submit rating' : error.message });
+    sendServerError(res, error, 'Unable to submit rating', { field: 'error', logLabel: 'addRating error' });
   }
 };
 
@@ -120,7 +119,7 @@ exports.getUserRatings = async (req, res) => {
 
   } catch (error) {
     console.error('getUserRatings error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -134,7 +133,7 @@ exports.getRatingsByReviewer = async (req, res) => {
     res.status(200).json(ratings);
   } catch (error) {
     console.error('getRatingsByReviewer error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -148,7 +147,7 @@ exports.getRideRatings = async (req, res) => {
     res.status(200).json(ratings);
   } catch (error) {
     console.error('getRideRatings error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };
 
@@ -261,6 +260,6 @@ exports.getPendingRatings = async (req, res) => {
     res.json({ pendingRatings });
   } catch (error) {
     console.error('getPendingRatings error:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, undefined, { field: 'error' });
   }
 };

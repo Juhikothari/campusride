@@ -118,7 +118,7 @@ exports.getStats = async (req, res) => {
       signupsPerDay,
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -176,7 +176,7 @@ exports.getKYCSubmissions = async (req, res) => {
 
     res.json(submissions);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -217,7 +217,7 @@ exports.approveKYC = async (req, res) => {
 
     res.json({ success: true, message: 'KYC Approved successfully', user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -260,7 +260,7 @@ exports.rejectKYC = async (req, res) => {
 
     res.json({ success: true, message: 'KYC Rejected', user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -300,7 +300,7 @@ exports.revokeKYC = async (req, res) => {
 
     res.json({ success: true, message: 'KYC Revoked', user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -401,7 +401,7 @@ exports.getUsers = async (req, res) => {
       pages: Math.ceil(total / Number(limit)),
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -452,7 +452,7 @@ exports.suspendUser = async (req, res) => {
 
     res.json({ success: true, message: 'User suspended successfully', user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -532,7 +532,7 @@ exports.warnUser = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -585,7 +585,7 @@ exports.revokeSanctions = async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -630,7 +630,7 @@ exports.blockUser = async (req, res) => {
 
     res.json({ success: true, message: `User ${user.name} blocked`, user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -666,7 +666,7 @@ exports.unblockUser = async (req, res) => {
 
     res.json({ success: true, message: `User ${user.name} unblocked`, user });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -691,7 +691,7 @@ exports.deleteUser = async (req, res) => {
 
     res.json({ success: true, message: 'User permanently deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -733,7 +733,7 @@ exports.getAllRides = async (req, res) => {
 
     res.json({ rides, total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -800,7 +800,7 @@ exports.forceCancelRide = async (req, res) => {
 
     res.json({ success: true, message: 'Ride cancelled and passengers notified' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -819,7 +819,7 @@ exports.getAllIncidents = async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(incidents);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -845,7 +845,7 @@ exports.updateIncidentStatus = async (req, res) => {
 
     res.json({ success: true, message: 'Incident status updated', incident });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -919,7 +919,7 @@ exports.broadcastNotification = async (req, res) => {
       message: `Delivered to ${targetUsers.length} commuters (${pushTokens.length} external push notifications delivered)`
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -932,7 +932,7 @@ exports.getAuditLogs = async (req, res) => {
       .limit(100);
     res.json(logs);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -946,7 +946,7 @@ exports.getBlockedUsers = async (req, res) => {
     const users = await User.find({ blocked: true }).select('name email phone college blocked blockReason blockedAt').sort({ blockedAt: -1 });
     res.json(users);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -963,7 +963,7 @@ exports.exportData = async (req, res) => {
     }
     res.json({ type, count: data.length, data });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -982,7 +982,7 @@ exports.getUserDetail = async (req, res) => {
       bookings
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1050,7 +1050,7 @@ exports.getPendingColleges = async (req, res) => {
 
     res.json({ pending: enriched, approved: approvedDocs });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1131,7 +1131,7 @@ exports.approveCollege = async (req, res) => {
       updatedStudents: updateResult.modifiedCount,
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1155,7 +1155,7 @@ exports.addCollege = async (req, res) => {
 
     res.json({ message: `College "${cleanName}" added successfully!`, college });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -1170,6 +1170,8 @@ exports.deleteCollege = async (req, res) => {
     }
     res.json({ success: true, message: 'College removed from directory' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
+
+const { sendServerError } = require('../utils/sanitize');

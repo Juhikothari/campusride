@@ -67,9 +67,20 @@ function sanitizeErrorForClient(err, fallbackMessage = 'An unexpected error occu
   return safe;
 }
 
+function sendServerError(
+  res,
+  err,
+  fallbackMessage = 'An unexpected error occurred. Please contact support.',
+  { field = 'message', logLabel = 'Server error' } = {}
+) {
+  console.error(`❌ ${logLabel}:`, sanitizeLogText(err?.message || err || 'Unknown error'));
+  return res.status(500).json({ [field]: sanitizeErrorForClient(err, fallbackMessage) });
+}
+
 module.exports = {
   sanitizeUrlForLogging,
   stripQueryFromUrl,
   sanitizeLogText,
-  sanitizeErrorForClient
+  sanitizeErrorForClient,
+  sendServerError,
 };

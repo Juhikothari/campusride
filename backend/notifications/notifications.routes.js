@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const Notification = require('./notifications.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Get my notifications (supports both / and /my)
 const getMyNotificationsHandler = async (req, res) => {
@@ -28,7 +29,7 @@ const getMyNotificationsHandler = async (req, res) => {
       unreadCount
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 
@@ -50,7 +51,7 @@ router.put('/:id/read', auth, async (req, res) => {
     
     res.json(notification);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 
@@ -63,7 +64,7 @@ router.put('/read-all', auth, async (req, res) => {
     );
     res.json({ message: 'All notifications marked as read' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 
@@ -76,7 +77,7 @@ router.get('/unread-count', auth, async (req, res) => {
     });
     res.json({ unreadCount: count });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 
@@ -91,7 +92,7 @@ router.post('/register-token', auth, async (req, res) => {
     });
     res.json({ success: true, message: 'Push token registered successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 
@@ -104,7 +105,7 @@ router.post('/unregister-token', auth, async (req, res) => {
     });
     res.json({ success: true, message: 'Push token unregistered successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 });
 

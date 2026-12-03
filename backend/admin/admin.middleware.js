@@ -1,5 +1,6 @@
 const User  = require('../users/users.model');
 const Admin = require('./admin.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // Explicit permission template used ONLY by backend/scripts/migrate_legacy_admins.js
 // when converting legacy role='admin' User rows into explicit non-superadmin Admin records.
@@ -205,7 +206,7 @@ const isSuperAdmin = async (req, res, next) => {
     req.adminPermissions = authCtx.permissions;
     next();
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendServerError(res, error);
   }
 };
 

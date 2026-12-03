@@ -2,6 +2,7 @@
 // Scoped per college, supports walk joins with USN, deletes, and replies
 const Post = require('./community.model');
 const User = require('../users/users.model');
+const { sendServerError } = require('../utils/sanitize');
 
 // GET /api/community  — list posts for logged-in user's college
 exports.getPosts = async (req, res) => {
@@ -43,7 +44,7 @@ exports.getPosts = async (req, res) => {
 
     res.json(posts);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -94,7 +95,7 @@ exports.createPost = async (req, res) => {
 
     res.status(201).json(post);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -123,7 +124,7 @@ exports.toggleLike = async (req, res) => {
     await post.save();
     res.json({ likes: post.likes, liked: userLiked, likedBy: post.likedBy });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -202,7 +203,7 @@ exports.addReply = async (req, res) => {
 
     res.json(post);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -229,7 +230,7 @@ exports.deleteReply = async (req, res) => {
     await post.populate('author', 'name college usn');
     res.json(post);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -313,7 +314,7 @@ exports.toggleJoinWalk = async (req, res) => {
       joinedUsers: post.joinedUsers,
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
 
@@ -332,6 +333,6 @@ exports.deletePost = async (req, res) => {
     await post.deleteOne();
     res.json({ message: 'Post deleted successfully', postId: req.params.id });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    sendServerError(res, err);
   }
 };
