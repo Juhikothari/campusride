@@ -23,6 +23,7 @@ const Booking = require('../bookings/bookings.model');
 const SOS = require('../sos/sos.model');
 const KycDocument = require('../kyc/kycDocument.model');
 const PushTicket = require('../notifications/pushTicket.model');
+const { encryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
 
 let baseUrl;
 let testServer;
@@ -74,8 +75,8 @@ before(async () => {
   }
   const samplePngBuffer = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
   const sampleSha256 = crypto.createHash('sha256').update(samplePngBuffer).digest('hex');
-  fs.writeFileSync(path.join(kycStorageDir, sampleIdCardName), samplePngBuffer);
-  fs.writeFileSync(path.join(kycStorageDir, sampleSelfieName), samplePngBuffer);
+  fs.writeFileSync(path.join(kycStorageDir, sampleIdCardName), encryptKycBuffer(samplePngBuffer));
+  fs.writeFileSync(path.join(kycStorageDir, sampleSelfieName), encryptKycBuffer(samplePngBuffer));
 
   // 1. Normal User 1 (Provider of test ride)
   normalUser1 = await User.create({
@@ -710,6 +711,7 @@ test('SOS NOTIFICATION: Triggering SOS on unconfigured SMS gateway returns clien
   const SOS = require('../sos/sos.model');
 const KycDocument = require('../kyc/kycDocument.model');
 const PushTicket = require('../notifications/pushTicket.model');
+const { encryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
   const savedSOS = await SOS.findById(data.sos._id);
   assert.equal(savedSOS.status, 'active');
   assert.ok(savedSOS.auditLog.length >= 1);
@@ -758,6 +760,7 @@ test('SOS IDEMPOTENCY: Duplicate trigger with same idempotencyKey returns cached
   const SOS = require('../sos/sos.model');
 const KycDocument = require('../kyc/kycDocument.model');
 const PushTicket = require('../notifications/pushTicket.model');
+const { encryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
   await SOS.findByIdAndUpdate(data1.sos._id, { status: 'resolved' });
 });
 
@@ -794,6 +797,7 @@ test('SOS LIFECYCLE: Triggerer can cancel active SOS alert', async () => {
   const SOS = require('../sos/sos.model');
 const KycDocument = require('../kyc/kycDocument.model');
 const PushTicket = require('../notifications/pushTicket.model');
+const { encryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
   const verified = await SOS.findById(sos._id);
   assert.equal(verified.status, 'cancelled');
   const cancelLog = verified.auditLog.find(l => l.action === 'cancelled');
@@ -2263,7 +2267,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   const idFilename = `failclosed_id_${ts}.png`;
   const idRef = `private://kyc_private/${idFilename}`;
   const idDiskPath = path.join(kycStorageDir, idFilename);
-  fs.writeFileSync(idDiskPath, pngA);
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA));
 
   const ownerUser = await User.create({
     name: 'FailClosed Owner',
@@ -2313,7 +2317,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   assert.ok(signPayload.signedUrl);
 
   // 3. Corrupted disk file (hash mismatch) rejects owner Bearer, admin Bearer, and signed URL
-  fs.writeFileSync(idDiskPath, pngCorrupt);
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngCorrupt));
   const corruptOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
     headers: { Authorization: `Bearer ${ownerToken}` }
   });
@@ -2329,7 +2333,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   const corruptSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
   assert.equal(corruptSignedRes.status, 403);
   assert.equal((await corruptSignedRes.json()).code, 'DOCUMENT_HASH_MISMATCH');
-  fs.writeFileSync(idDiskPath, pngA); // Restore valid bytes
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA)); // Restore valid bytes
 
   // 4. Mismatched storedRef (registry no longer points to fileRef) rejects Bearer & signed access
   await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { storedRef: `private://kyc_private/other_${ts}.png` } });
@@ -4347,5 +4351,183 @@ test('TASK 2 (Authenticated Media Upload & Staged Selfie): Rejects unauth/forged
   } finally {
     await KycDocument.deleteMany({ ownerId: newUid });
     await User.deleteOne({ _id: newUid });
+  }
+});
+
+test('TASK 3: AES-256-GCM at-rest KYC encryption, tamper rejection, key rotation, migration & ciphertext backup', async () => {
+  const os = require('os');
+  const bcrypt = require('bcryptjs');
+  const { server: _s, validateProductionSecurityConfig } = require('../server');
+  const { decryptKycBuffer, validateKycEncryptionConfig } = require('../utils/kycCrypto');
+  const { encryptExistingKycFiles } = require('../scripts/encrypt_existing_kyc');
+  const { createKycBackup, restoreKycBackup } = require('../scripts/backup_restore_kyc');
+
+  // 1. Production fail-closed check for missing/invalid KYC_ENCRYPTION_KEY
+  assert.throws(
+    () => validateProductionSecurityConfig({ NODE_ENV: 'production' }),
+    /KYC_ENCRYPTION_KEY/
+  );
+  assert.throws(
+    () => validateKycEncryptionConfig({ NODE_ENV: 'production', KYC_ENCRYPTION_KEY: 'too_short' }),
+    /32 bytes/
+  );
+
+  // 2. Upload KYC document via /api/kyc/upload, submit, and inspect raw bytes on disk
+  const pngBytes = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082',
+    'hex'
+  );
+  const ts = Date.now() + 303;
+  const kycSeed = `task3_seed_${ts}`;
+  const kycUser = await User.create({
+    name: 'Task3 Encrypted KYC User',
+    email: `task3.kyc.${ts}@rnsit.ac.in`,
+    phone: `96444${String(ts).slice(-5)}`,
+    password: await bcrypt.hash('Password123!', 4),
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+    currentSessionSeed: kycSeed,
+  });
+  const kycUserId = kycUser._id.toString();
+  const kycToken = jwt.sign(
+    { userId: kycUserId, email: kycUser.email, role: kycUser.role, sessionSeed: kycSeed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  const kycStorageDir = process.env.KYC_STORAGE_DIR || path.join(__dirname, '..', 'uploads', 'kyc_private');
+  const form = new FormData();
+  form.append('docType', 'collegeIdCard');
+  form.append('document', new Blob([pngBytes], { type: 'image/png' }), 'encrypted_test_id.png');
+
+  const upRes = await fetch(`${baseUrl}/api/kyc/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${kycToken}` },
+    body: form,
+  });
+  assert.equal(upRes.status, 201);
+  const upJson = await upRes.json();
+
+  const selfieForm = new FormData();
+  selfieForm.append('docType', 'selfie');
+  selfieForm.append('document', new Blob([pngBytes], { type: 'image/png' }), 'encrypted_test_selfie.png');
+  const upSelfieRes = await fetch(`${baseUrl}/api/kyc/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${kycToken}` },
+    body: selfieForm,
+  });
+  assert.equal(upSelfieRes.status, 201);
+  const upSelfieJson = await upSelfieRes.json();
+
+  const submitRes = await fetch(`${baseUrl}/api/kyc/submit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${kycToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      collegeIdCardUrl: upJson.storedRef,
+      selfieUrl: upSelfieJson.storedRef,
+    }),
+  });
+  assert.equal(submitRes.status, 200);
+
+  const storedFilename = upJson.storedRef.replace('private://kyc_private/', '');
+  const selfieFilename = upSelfieJson.storedRef.replace('private://kyc_private/', '');
+  const diskPath = path.join(kycStorageDir, storedFilename);
+  const selfieDiskPath = path.join(kycStorageDir, selfieFilename);
+
+  try {
+    const rawDisk = fs.readFileSync(diskPath);
+    assert.equal(isEncryptedKycBuffer(rawDisk), true, 'Disk KYC artifact must be encrypted envelope');
+    assert.equal(rawDisk.subarray(0, 4).toString('hex') === '89504e47', false, 'Raw PNG magic must not appear on disk');
+    assert.equal(decryptKycBuffer(rawDisk).equals(pngBytes), true);
+
+    // Authenticated download returns decrypted plaintext PNG
+    const dlRes = await fetch(`${baseUrl}/api/kyc/document/${kycUserId}/collegeIdCard`, {
+      headers: { Authorization: `Bearer ${kycToken}` },
+    });
+    assert.equal(dlRes.status, 200);
+    const dlBuf = Buffer.from(await dlRes.arrayBuffer());
+    assert.equal(dlBuf.equals(pngBytes), true);
+
+    // 3. Ciphertext tamper fails closed (403)
+    const tampered = Buffer.from(rawDisk);
+    tampered[tampered.length - 1] ^= 0xff;
+    fs.writeFileSync(diskPath, tampered);
+    const tamperRes = await fetch(`${baseUrl}/api/kyc/document/${kycUserId}/collegeIdCard`, {
+      headers: { Authorization: `Bearer ${kycToken}` },
+    });
+    assert.equal(tamperRes.status, 403);
+    const tamperBody = await tamperRes.json();
+    assert.ok(['DOCUMENT_DECRYPT_FAILED', 'DOCUMENT_HASH_MISMATCH'].includes(tamperBody.code));
+
+    // 4. Unencrypted plaintext on disk fails closed (403 DOCUMENT_UNENCRYPTED)
+    fs.writeFileSync(diskPath, pngBytes);
+    const plainRes = await fetch(`${baseUrl}/api/kyc/document/${kycUserId}/collegeIdCard`, {
+      headers: { Authorization: `Bearer ${kycToken}` },
+    });
+    assert.equal(plainRes.status, 403);
+    assert.equal((await plainRes.json()).code, 'DOCUMENT_UNENCRYPTED');
+
+    // Restore valid ciphertext
+    fs.writeFileSync(diskPath, rawDisk);
+  } finally {
+    try { fs.unlinkSync(diskPath); } catch {}
+    try { fs.unlinkSync(selfieDiskPath); } catch {}
+    await KycDocument.deleteMany({ ownerId: kycUserId });
+    await User.deleteOne({ _id: kycUserId });
+  }
+
+  // 5. Key rotation: previous key decrypts legacy envelope; active key encrypts new ones
+  const keyV1 = crypto.randomBytes(32).toString('base64');
+  const keyV2 = crypto.randomBytes(32).toString('base64');
+  const legacyCipher = encryptKycBuffer(pngBytes, { KYC_ENCRYPTION_KEY: keyV1, KYC_ENCRYPTION_KEY_ID: '1' });
+  assert.equal(legacyCipher[1], 1);
+  const rotatedDecrypt = decryptKycBuffer(legacyCipher, {
+    KYC_ENCRYPTION_KEY: keyV2,
+    KYC_ENCRYPTION_KEY_ID: '2',
+    KYC_ENCRYPTION_KEY_PREVIOUS: keyV1,
+    KYC_ENCRYPTION_KEY_PREVIOUS_ID: '1',
+  });
+  assert.equal(rotatedDecrypt.equals(pngBytes), true);
+
+  // 6. encrypt_existing_kyc migration (--dry-run -> --apply -> idempotent re-run) & ciphertext-only backup/restore
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hogo-kyc-task3-'));
+  try {
+    const legacyDir = path.join(tmpRoot, 'storage');
+    const backupDir = path.join(tmpRoot, 'backup');
+    const restoreDir = path.join(tmpRoot, 'restored');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const legacyFile = path.join(legacyDir, 'legacy_plain.png');
+    fs.writeFileSync(legacyFile, pngBytes);
+
+    // Backup refuses plaintext
+    assert.throws(() => createKycBackup(backupDir, legacyDir), /Refusing plaintext/);
+
+    // Dry run reports plaintext without modifying disk
+    const drySummary = await encryptExistingKycFiles({ dryRun: true, storageDir: legacyDir });
+    assert.equal(drySummary.plaintextFoundCount, 1);
+    assert.equal(drySummary.encryptedCount, 0);
+    assert.equal(fs.readFileSync(legacyFile).equals(pngBytes), true);
+
+    // Apply encrypts plaintext in place cleanly
+    const applySummary = await encryptExistingKycFiles({ dryRun: false, storageDir: legacyDir });
+    assert.equal(applySummary.plaintextFoundCount, 1);
+    assert.equal(applySummary.encryptedCount, 1);
+    assert.equal(isEncryptedKycBuffer(fs.readFileSync(legacyFile)), true);
+
+    // Idempotent second run finds 0 plaintext
+    const secondRun = await encryptExistingKycFiles({ dryRun: false, storageDir: legacyDir });
+    assert.equal(secondRun.plaintextFoundCount, 0);
+    assert.equal(secondRun.alreadyEncryptedCount, 1);
+
+    // Ciphertext-only backup & restore succeeds and verifies manifest hashes
+    const bkp = createKycBackup(backupDir, legacyDir);
+    assert.equal(bkp.ciphertextOnly, true);
+    assert.equal(bkp.count, 1);
+    const rst = restoreKycBackup(backupDir, restoreDir);
+    assert.equal(rst.restoredCount, 1);
+    assert.equal(rst.verifiedCount, 1);
+    assert.equal(decryptKycBuffer(fs.readFileSync(path.join(restoreDir, 'legacy_plain.png'))).equals(pngBytes), true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

@@ -8,6 +8,7 @@ const { notifyAdmins } = require('../notifications/notifications.helper');
 const { validateVehicleNumber } = require('../utils/vehicle');
 const User = require('../users/users.model');
 const KycDocument = require('./kycDocument.model');
+const { encryptKycBuffer, decryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
 
 // Private storage directory outside public web root with persistent mount support
 const KYC_STORAGE_DIR = process.env.KYC_STORAGE_DIR
@@ -134,11 +135,13 @@ async function savePrivateKycFile(buffer, sig, ownerId, docType, initialStatus =
     throw new Error('Invalid destination storage path');
   }
 
-  fs.writeFileSync(filePath, buffer, { mode: 0o600 });
+  const encryptedBuffer = encryptKycBuffer(buffer);
+  fs.writeFileSync(filePath, encryptedBuffer, { mode: 0o600 });
   if (!fs.existsSync(filePath)) {
     throw new Error('Failed to verify persisted KYC file on disk');
   }
 
+  // SHA-256 is always computed over plaintext before encryption so integrity checks verify decrypted content
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const storedRef = `private://kyc_private/${filename}`;
 
@@ -279,7 +282,19 @@ async function validateAndBindDocument(dataUriOrKey, ownerId, docType, reqIp) {
     }
 
     const diskBuffer = fs.readFileSync(safeCheck.filePath);
-    const sig = validateImageSignature(diskBuffer);
+    let plainBuffer = diskBuffer;
+    if (isEncryptedKycBuffer(diskBuffer)) {
+      try {
+        plainBuffer = decryptKycBuffer(diskBuffer);
+      } catch {
+        return { valid: false, statusCode: 403, code: 'DOCUMENT_DECRYPT_FAILED', reason: 'Stored document failed decryption authentication.' };
+      }
+    }
+    const diskPlainSha = crypto.createHash('sha256').update(plainBuffer).digest('hex');
+    if (docRecord.sha256 && diskPlainSha !== String(docRecord.sha256)) {
+      return { valid: false, statusCode: 403, code: 'DOCUMENT_HASH_MISMATCH', reason: 'Stored document integrity mismatch.' };
+    }
+    const sig = validateImageSignature(plainBuffer);
     if (!sig.valid) {
       return { valid: false, statusCode: 400, code: 'CORRUPTED_STORED_FILE', reason: sig.reason };
     }
@@ -875,9 +890,26 @@ exports.getDocumentImage = async (req, res) => {
         return res.status(404).json({ message: 'Private document file not found on disk' });
       }
 
-      const buffer = fs.readFileSync(safeCheck.filePath);
-      const diskSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-      if (!docRecord.sha256 || diskSha256 !== String(docRecord.sha256)) {
+      const rawDiskBuffer = fs.readFileSync(safeCheck.filePath);
+      if (!isEncryptedKycBuffer(rawDiskBuffer)) {
+        return res.status(403).json({
+          message: 'Document access denied: Stored file is unencrypted. Run encrypt_existing_kyc migration.',
+          code: 'DOCUMENT_UNENCRYPTED'
+        });
+      }
+
+      let buffer;
+      try {
+        buffer = decryptKycBuffer(rawDiskBuffer);
+      } catch {
+        return res.status(403).json({
+          message: 'Document access denied: Ciphertext decryption or authentication failed',
+          code: 'DOCUMENT_DECRYPT_FAILED'
+        });
+      }
+
+      const plaintextSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      if (!docRecord.sha256 || plaintextSha256 !== String(docRecord.sha256)) {
         return res.status(403).json({
           message: 'Document access denied: Document content integrity check failed',
           code: 'DOCUMENT_HASH_MISMATCH'

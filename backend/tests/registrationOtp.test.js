@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 
 process.env.NODE_ENV = 'test';
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'campusride_test_jwt_secret_secure_key_12345';
+if (!process.env.KYC_ENCRYPTION_KEY) process.env.KYC_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
 
 const { server } = require('../server');
 const connectDB = require('../config/db');

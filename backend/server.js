@@ -915,6 +915,11 @@ app.use((err, req, res, next) => {
   });
 });
 
+const validateProductionSecurityConfig = (env = process.env) => {
+  const { validateKycEncryptionConfig } = require('./utils/kycCrypto');
+  validateKycEncryptionConfig(env);
+};
+
 // ==========================================
 // 8. START SERVER & BACKGROUND CLEANUP JOBS
 // ==========================================
@@ -922,6 +927,7 @@ const PORT = process.env.PORT || 5000;
 if (require.main === module) {
   (async () => {
     try {
+      validateProductionSecurityConfig(process.env);
       await connectDB();
       server.listen(PORT, () => {
         console.log(`🚀 Server running on port ${PORT}`);
@@ -962,4 +968,4 @@ if (require.main === module) {
   connectDB().catch(err => console.warn('Non-main DB connection deferred:', err.message));
 }
 
-module.exports = { app, server, sanitizeUrlForLogging };
+module.exports = { app, server, sanitizeUrlForLogging, validateProductionSecurityConfig };
