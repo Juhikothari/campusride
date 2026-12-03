@@ -157,6 +157,8 @@ const reserveEmailOtpSlot = async ({ storeKey, purpose, target, userId = null, o
   }
 };
 
+const ALLOWED_SELF_REGISTER_ROLES = ['seeker', 'provider', 'both'];
+
 // ── Register ──────────────────────────────────────────────────────
 const register = async (req, res) => {
   try {
@@ -164,7 +166,7 @@ const register = async (req, res) => {
       name, email, password, phone, role, college,
       aadhar, drivingLicense, collegeIdCard,
       vehiclePhoto, vehicleNumber, vehicleName,
-      emergencyContact, adminKey, gender, usn,
+      emergencyContact, gender, usn,
       profilePhoto, selfie, deviceId,
       regUploadTokens, emailVerificationToken
     } = req.body;
@@ -173,16 +175,17 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
+    if (!role || !ALLOWED_SELF_REGISTER_ROLES.includes(role)) {
+      return res.status(400).json({
+        message: 'Invalid registration role. Allowed roles are seeker, provider, or both.',
+        code: 'INVALID_ROLE',
+      });
+    }
+
     // Profile avatar stays separate from private KYC identity document storage
     const effectivePhoto = profilePhoto || selfie || '';
 
     const { normalizeCollege } = require('../config/collegeDomains');
-
-    if (role === 'admin') {
-      const ADMIN_KEY = process.env.ADMIN_KEY;
-      if (!ADMIN_KEY || adminKey !== ADMIN_KEY)
-        return res.status(403).json({ message: 'Administrative registration is disabled or invalid key provided.' });
-    }
 
     const safeEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const blockedUser = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') }, blocked: true });
@@ -191,18 +194,16 @@ const register = async (req, res) => {
     const blockedPhone = await User.findOne({ phone, blocked: true });
     if (blockedPhone) return res.status(403).json({ message: 'This phone number has been blocked. Contact support.' });
 
-    if (role !== 'admin') {
-      const { valid, message } = validateCollegeEmail(email, college, role);
-      if (!valid) return res.status(400).json({ message: message || 'Please use your official college email address' });
+    const { valid, message } = validateCollegeEmail(email, college, role);
+    if (!valid) return res.status(400).json({ message: message || 'Please use your official college email address' });
 
-      // Mandatory selfie verification
-      if (!effectivePhoto) {
-        return res.status(400).json({ message: 'Live selfie capture is mandatory for account creation. Please take a selfie.' });
-      }
+    // Mandatory selfie verification
+    if (!effectivePhoto) {
+      return res.status(400).json({ message: 'Live selfie capture is mandatory for account creation. Please take a selfie.' });
+    }
 
-      if (!collegeIdCard) {
-        return res.status(400).json({ message: 'College ID Card is compulsory for campus registration.' });
-      }
+    if (!collegeIdCard) {
+      return res.status(400).json({ message: 'College ID Card is compulsory for campus registration.' });
     }
 
     const existing = await User.findOne({ email: { $regex: new RegExp(`^${safeEmail}$`, 'i') } });
@@ -217,10 +218,8 @@ const register = async (req, res) => {
 
     let emailVerifKey = null;
 
-    if (role !== 'admin') {
-      if (requireRegOtp && !emailTokenStr) {
-        return res.status(400).json({ message: 'College email OTP verification is required before registering.', code: 'EMAIL_OTP_REQUIRED' });
-      }
+    if (requireRegOtp && !emailTokenStr) {
+      return res.status(400).json({ message: 'College email OTP verification is required before registering.', code: 'EMAIL_OTP_REQUIRED' });
     }
 
     if (emailTokenStr) {
@@ -324,7 +323,7 @@ const register = async (req, res) => {
         password: hashedPassword,
         phone,
         role,
-        college: role === 'admin' ? undefined : normalizeCollege(college),
+        college: normalizeCollege(college),
         gender: gender || 'prefer_not_to_say',
         usn: usn || '',
         profilePhoto: effectivePhoto,
@@ -380,23 +379,8 @@ const register = async (req, res) => {
 
       await user.save();
 
-      if (role === 'admin') {
-        await Admin.findOneAndUpdate(
-          { userId: user._id },
-          {
-            $set: {
-              userId: user._id,
-              email: user.email,
-              role: 'superadmin',
-              permissions: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings'],
-            },
-          },
-          { upsert: true, returnDocument: 'after' }
-        );
-      }
-
       // If the user registered with a custom college name, record it and notify admin
-      if (user.college && role !== 'admin') {
+      if (user.college) {
         try {
           const College = require('../colleges/colleges.model');
           const Notification = require('../notifications/notifications.model');

@@ -11,7 +11,6 @@ const mongoose = require('mongoose');
 
 process.env.NODE_ENV = 'test';
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'campusride_test_jwt_secret_secure_key_12345';
-if (!process.env.ADMIN_KEY) process.env.ADMIN_KEY = 'campusride_admin_test_key_secure_9988';
 
 const { server } = require('../server');
 const connectDB = require('../config/db');
@@ -420,7 +419,7 @@ test('8-11. Valid email-only registration succeeds (201), failed registration pr
   }
 });
 
-test('12. Admin registration preserves ADMIN_KEY authorization even when OTP is required in production', async () => {
+test('12. Public admin self-registration and non-whitelisted roles are always rejected with 400 (even in production)', async () => {
   const ts = Date.now() + 3;
   const adminEmail = `adm.otp.${ts}@campus.admin`;
   const prevNodeEnv = process.env.NODE_ENV;
@@ -428,37 +427,34 @@ test('12. Admin registration preserves ADMIN_KEY authorization even when OTP is 
   process.env.NODE_ENV = 'production';
 
   try {
-    const wrongKeyRes = await fetch(`${baseUrl}/api/auth/register`, {
+    const adminRegRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Bad Admin',
+        name: 'Blocked Admin',
         email: adminEmail,
-        password: 'Password123!',
+        password: 'StrongPassword123!',
         phone: '9876600001',
         role: 'admin',
-        adminKey: 'wrong_admin_key',
+        adminKey: 'any_key_ignored',
       }),
     });
-    assert.equal(wrongKeyRes.status, 403);
+    assert.equal(adminRegRes.status, 400);
+    assert.equal((await adminRegRes.json()).code, 'INVALID_ROLE');
 
-    const validAdminRes = await fetch(`${baseUrl}/api/auth/register`, {
+    const superRegRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Valid Admin',
-        email: adminEmail,
-        password: 'Password123!',
+        name: 'Blocked Superadmin',
+        email: `super.${ts}@rnsit.ac.in`,
+        password: 'StrongPassword123!',
         phone: '9876600002',
-        role: 'admin',
-        adminKey: process.env.ADMIN_KEY,
+        role: 'superadmin',
       }),
     });
-    assert.equal(validAdminRes.status, 201);
-    const admData = await validAdminRes.json();
-    createdUserIds.push(admData.user.id);
-    const Admin = require('../admin/admin.model');
-    await Admin.deleteMany({ userId: admData.user.id });
+    assert.equal(superRegRes.status, 400);
+    assert.equal((await superRegRes.json()).code, 'INVALID_ROLE');
   } finally {
     process.env.NODE_ENV = prevNodeEnv;
   }

@@ -20,7 +20,7 @@ services:
       - key: REQUIRE_REGISTRATION_OTP
         value: "true"
       # Set these secrets & provider configs in Render dashboard -> Environment:
-      # MONGODB_URI, JWT_SECRET, ADMIN_KEY,
+      # MONGODB_URI, JWT_SECRET,
       # EMAIL_PROVIDER=gmail, GOOGLE_EMAIL=admin@hogo.company,
       # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN,
       # SMS_PROVIDER (twilio or fast2sms), TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER, FAST2SMS_API_KEY,

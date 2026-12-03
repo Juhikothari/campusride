@@ -42,7 +42,6 @@ export default function RegisterScreen({ navigation }) {
   const [gender,   setGender]   = useState('');
   const [role,     setRole]     = useState('both');
   const [emergency,setEmergency]= useState('');
-  const [adminKey, setAdminKey] = useState('');
   const [selfieUri, setSelfieUri] = useState(null);
   const [stagedSelfieUri, setStagedSelfieUri] = useState(null);
   const [showCropModal, setShowCropModal] = useState(false);
@@ -269,16 +268,14 @@ export default function RegisterScreen({ navigation }) {
     if (!email.trim())    return 'College email is required';
     if (!/\S+@\S+\.\S+/.test(email)) return 'Enter a valid college email';
     if (!emailVerified || !emailVerifToken) return 'Please verify your college email with OTP before creating account';
-    if (!college.trim() && role !== 'admin') return 'College / University is required';
+    if (!college.trim()) return 'College / University is required';
     if (password.length < 6) return 'Password must be at least 6 characters';
     if (password !== confirm) return 'Passwords do not match';
     if (!gender)          return 'Please select your gender';
     if (emergency.trim() && emergency.trim().length !== 10) return 'Emergency contact must be exactly 10 digits';
-    if (role === 'admin') return 'Administrative accounts cannot be created from the mobile app.';
-    if (role !== 'admin') {
-      if (!selfieUri)      return 'Selfie capture is compulsory. Please take a live selfie using front camera.';
-      if (!docs.collegeId) return 'College ID Card photo is compulsory. Please upload.';
-    }
+    if (!['seeker', 'provider', 'both'].includes(role)) return 'Invalid registration role selected.';
+    if (!selfieUri)      return 'Selfie capture is compulsory. Please take a live selfie using front camera.';
+    if (!docs.collegeId) return 'College ID Card photo is compulsory. Please upload.';
     return null;
   };
 
@@ -328,7 +325,6 @@ export default function RegisterScreen({ navigation }) {
         password, role, usn: usn.trim() || 'STUDENT', gender,
         emergencyContact: emergency.trim(),
         profilePhoto: uploadedDocs.profilePhoto || null,
-        ...(role === 'admin' && { adminKey }),
         ...(primaryVehicle ? {
           vehicleNumber:  primaryVehicle.vehicleNumber,
           vehicleName:    primaryVehicle.vehicleName,

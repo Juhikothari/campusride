@@ -14,7 +14,6 @@ const { io: ClientIo } = require('socket.io-client');
 // Ensure environment variables
 process.env.NODE_ENV = 'test';
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'campusride_test_jwt_secret_secure_key_12345';
-if (!process.env.ADMIN_KEY) process.env.ADMIN_KEY = 'campusride_admin_test_key_secure_9988';
 
 const { server } = require('../server');
 const connectDB = require('../config/db');
@@ -4158,5 +4157,61 @@ test('SEEKER ACTIVE RIDE GUARD + CHECKLIST PROVIDER SYNC: Seeker with completed+
     await Booking.deleteMany({ _id: { $in: [oldB?._id, curB?._id].filter(Boolean) } });
     await Ride.deleteMany({ _id: { $in: [oldRide?._id, curRide?._id].filter(Boolean) } });
     await User.deleteMany({ _id: { $in: [provUser._id, bothSeeker._id] } });
+  }
+});
+
+test('TASK 1 (PUBLIC ADMIN SELF-REG REMOVED): register rejects role=admin/superadmin with 400 and create_admin CLI provisions explicit Admin', async () => {
+  const Admin = require('../admin/admin.model');
+  const { createAdminUser } = require('../scripts/create_admin');
+  const ts = Date.now() + 401;
+
+  for (const badRole of ['admin', 'superadmin', 'moderator', '']) {
+    const r = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Attempt Admin',
+        email: `bad.${ts}@rnsit.ac.in`,
+        password: 'StrongPassword!99',
+        phone: '9811111111',
+        role: badRole,
+        adminKey: 'anything',
+      }),
+    });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).code, 'INVALID_ROLE');
+  }
+
+  let created = null;
+  try {
+    created = await createAdminUser({
+      email: `cli.admin.${ts}@hogo.company`,
+      password: 'VeryStrongAdminPass!234',
+      name: 'CLI Provisioned Admin',
+      phone: '9822222222',
+      role: 'admin',
+    });
+    assert.ok(created.userId);
+    assert.ok(created.adminId);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: created.email,
+        password: 'VeryStrongAdminPass!234',
+      }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = await loginRes.json();
+    assert.equal(loginJson.user.role, 'admin');
+
+    const admRes = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    assert.equal(admRes.status, 200);
+  } finally {
+    if (created?.adminId) await Admin.deleteOne({ _id: created.adminId });
+    if (created?.userId) await User.deleteOne({ _id: created.userId });
   }
 });
