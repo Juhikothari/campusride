@@ -4934,3 +4934,79 @@ test('TASK 8: Server 500 error responses & logs sanitize internal messages, URIs
     process.env.NODE_ENV = prevEnv;
   }
 });
+
+test('TASK 9: CORS prod lockdown, query parser simple, $/. key rejection, JWT_SECRET >=32, & SHA-pinned workflows', async () => {
+  const { app, validateProductionSecurityConfig } = require('../server');
+
+  // 1. Express query parser is strictly 'simple'
+  assert.equal(app.get('query parser'), 'simple');
+
+  // 2. Query & body keys containing '$' or '.' are rejected with 400 INVALID_INPUT_KEY
+  const qDollar = await fetch(`${baseUrl}/api/health?$where=1`);
+  assert.equal(qDollar.status, 400);
+  assert.equal((await qDollar.json()).code, 'INVALID_INPUT_KEY');
+
+  const qDot = await fetch(`${baseUrl}/api/health?user.role=admin`);
+  assert.equal(qDot.status, 400);
+  assert.equal((await qDot.json()).code, 'INVALID_INPUT_KEY');
+
+  const bDot = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'a@b.com', password: 'x', 'nested': { 'a.b': 1 } }),
+  });
+  assert.equal(bDot.status, 400);
+  assert.equal((await bDot.json()).code, 'INVALID_INPUT_KEY');
+
+  // 3. CORS in production rejects localhost and removed fw-mq8p.onrender.com, while allowing FRONTEND_URL
+  const prevEnv = process.env.NODE_ENV;
+  const prevFrontend = process.env.FRONTEND_URL;
+  process.env.NODE_ENV = 'production';
+  process.env.FRONTEND_URL = 'https://app.hogo.company';
+  try {
+    const resLocal = await fetch(`${baseUrl}/api/ping`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(resLocal.headers.get('access-control-allow-origin'), null);
+
+    const resOldRender = await fetch(`${baseUrl}/api/ping`, {
+      headers: { Origin: 'https://fw-mq8p.onrender.com' },
+    });
+    assert.equal(resOldRender.headers.get('access-control-allow-origin'), null);
+
+    const resAllowed = await fetch(`${baseUrl}/api/ping`, {
+      headers: { Origin: 'https://app.hogo.company' },
+    });
+    assert.equal(resAllowed.status, 200);
+    assert.equal(resAllowed.headers.get('access-control-allow-origin'), 'https://app.hogo.company');
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+    if (prevFrontend === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = prevFrontend;
+  }
+
+  // 4. Production security validator requires JWT_SECRET >= 32 chars
+  assert.throws(
+    () => validateProductionSecurityConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: 'short_jwt_secret',
+      KYC_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
+      OTP_HMAC_SECRET: 'a'.repeat(32),
+    }),
+    /JWT_SECRET/
+  );
+
+  // 5. All GitHub Actions workflows pin actions to full 40-char commit SHAs and declare read-only default permissions
+  const wfDir = path.join(__dirname, '..', '..', '.github', 'workflows');
+  const wfFiles = fs.readdirSync(wfDir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+  assert.ok(wfFiles.length >= 3);
+  for (const wfFile of wfFiles) {
+    const content = fs.readFileSync(path.join(wfDir, wfFile), 'utf8');
+    assert.match(content, /^permissions:\s*\r?\n\s+contents:\s*read/m, `${wfFile} must declare top-level contents: read`);
+    const usesMatches = [...content.matchAll(/uses:\s*([^\s#]+)/g)];
+    assert.ok(usesMatches.length > 0, `${wfFile} must use pinned actions`);
+    for (const m of usesMatches) {
+      assert.match(m[1], /@[0-9a-f]{40}$/, `${wfFile} action ${m[1]} must be pinned to a full 40-char commit SHA`);
+    }
+  }
+});

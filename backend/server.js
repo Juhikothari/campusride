@@ -22,6 +22,8 @@ dotenv.config();
 const app    = express();
 // Trust Render / reverse-proxy X-Forwarded-For so each client gets an isolated rate-limit bucket
 app.set('trust proxy', 1);
+// Use Express built-in 'simple' query parser (no qs nested object parsing) to prevent parameter pollution
+app.set('query parser', 'simple');
 const server = http.createServer(app);
 
 global.io = null;
@@ -49,19 +51,32 @@ app.use(helmet({
 // ==========================================
 // 2. CORS
 // ==========================================
-const allowedOrigins = [
-  process.env.FRONTEND_URL,
-  'https://fw-mq8p.onrender.com',
+const DEV_LOCAL_ORIGINS = [
   'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5173',
   'http://127.0.0.1:3000',
-].filter(Boolean);
+];
+
+const getAllowedCorsOrigins = () => {
+  const configured = [];
+  if (process.env.FRONTEND_URL) {
+    for (const entry of String(process.env.FRONTEND_URL).split(',')) {
+      const clean = entry.trim();
+      if (clean) configured.push(clean);
+    }
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    configured.push(...DEV_LOCAL_ORIGINS);
+  }
+  return configured;
+};
 
 app.use(cors({
   origin: function(origin, callback) {
     if (!origin) return callback(null, true);
-    if (allowedOrigins.indexOf(origin) !== -1) return callback(null, true);
+    const dynamicAllowed = getAllowedCorsOrigins();
+    if (dynamicAllowed.indexOf(origin) !== -1) return callback(null, true);
     if (process.env.NODE_ENV !== 'production') return callback(null, true);
     return callback(new Error('Blocked by CORS security policy'));
   },
@@ -70,14 +85,36 @@ app.use(cors({
   allowedHeaders: ['Content-Type','Authorization']
 }));
 
+// Helper to detect MongoDB operator / dotted-path keys ($ or .) recursively
+const hasDangerousObjectKey = (value, depth = 0) => {
+  if (!value || typeof value !== 'object' || depth > 20) return false;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (hasDangerousObjectKey(item, depth + 1)) return true;
+    }
+    return false;
+  }
+  for (const key of Object.keys(value)) {
+    if (key.includes('$') || key.includes('.')) return true;
+    if (hasDangerousObjectKey(value[key], depth + 1)) return true;
+  }
+  return false;
+};
+
 // ==========================================
 // 3. BODY PARSERS & NOSQL INJECTION PROTECTION
 // ==========================================
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// Sanitize all incoming input parameters to strip dangerous MongoDB operators ($where, $ne, etc.)
+// Reject keys containing '$' or '.' in query or body with 400, then sanitize residual values
 app.use((req, res, next) => {
+  if (hasDangerousObjectKey(req.query) || hasDangerousObjectKey(req.body)) {
+    return res.status(400).json({
+      code: 'INVALID_INPUT_KEY',
+      message: 'Request contains invalid parameter or field keys.'
+    });
+  }
   if (req.body) req.body = mongoSanitize(req.body);
   if (req.params) req.params = mongoSanitize(req.params);
   if (req.query) {
@@ -145,7 +182,12 @@ app.use((req, res, next) => {
 // ==========================================
 const io = socketIo(server, {
   cors: {
-    origin: allowedOrigins.length > 0 ? allowedOrigins : "*",
+    origin: function(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (getAllowedCorsOrigins().indexOf(origin) !== -1) return callback(null, true);
+      if (process.env.NODE_ENV !== 'production') return callback(null, true);
+      return callback(new Error('Blocked by Socket.IO CORS security policy'));
+    },
     methods: ["GET","POST"],
     credentials: true
   },
@@ -918,6 +960,12 @@ const validateProductionSecurityConfig = (env = process.env) => {
   const { validateOtpHmacConfig } = require('./utils/otpCrypto');
   validateKycEncryptionConfig(env);
   validateOtpHmacConfig(env);
+  if (env.NODE_ENV === 'production') {
+    const jwtSecret = typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
+    if (!jwtSecret || jwtSecret.length < 32) {
+      throw new Error('FATAL: JWT_SECRET must be set to at least 32 characters in production.');
+    }
+  }
 };
 
 // ==========================================
