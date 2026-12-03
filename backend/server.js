@@ -915,7 +915,9 @@ app.use((err, req, res, next) => {
 
 const validateProductionSecurityConfig = (env = process.env) => {
   const { validateKycEncryptionConfig } = require('./utils/kycCrypto');
+  const { validateOtpHmacConfig } = require('./utils/otpCrypto');
   validateKycEncryptionConfig(env);
+  validateOtpHmacConfig(env);
 };
 
 // ==========================================

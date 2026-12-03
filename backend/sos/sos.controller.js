@@ -86,7 +86,7 @@ function sanitizeNotificationsSentList(notifications) {
   }));
 }
 
-const hashSecret = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+const { hashSecret, verifySecretHash } = require('../utils/otpCrypto');
 
 const ALLOWED_DELIVERY_TRANSITIONS = {
   pending:                new Set(['queued', 'provider_accepted', 'sent', 'delivered', 'failed']),
@@ -1216,7 +1216,7 @@ exports.verifyEmergencyContactOtp = async (req, res) => {
       await OtpChallenge.deleteOne({ _id: updated._id });
       return res.status(429).json({ message: 'Too many incorrect attempts. Request a new OTP.' });
     }
-    if (updated.secretHash !== hashSecret(otp)) {
+    if (!verifySecretHash(updated.secretHash, otp)) {
       return res.status(400).json({ message: `Incorrect OTP. ${Math.max(0, 5 - updated.attempts)} attempt(s) left.` });
     }
 

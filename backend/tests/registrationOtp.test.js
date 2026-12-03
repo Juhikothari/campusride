@@ -12,6 +12,7 @@ const mongoose = require('mongoose');
 process.env.NODE_ENV = 'test';
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'campusride_test_jwt_secret_secure_key_12345';
 if (!process.env.KYC_ENCRYPTION_KEY) process.env.KYC_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
+if (!process.env.OTP_HMAC_SECRET) process.env.OTP_HMAC_SECRET = 'campusride_test_otp_hmac_secret_at_least_32_chars_long';
 
 const { server } = require('../server');
 const connectDB = require('../config/db');
@@ -33,7 +34,7 @@ const SAMPLE_PNG = Buffer.from(
   'hex'
 );
 
-const hashSecret = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+const { hashSecret } = require('../utils/otpCrypto');
 
 async function uploadStagingCollegeId() {
   const form = new FormData();

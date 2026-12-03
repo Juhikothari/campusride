@@ -13,6 +13,7 @@ const {
   setEmailSenderForTesting,
 } = require('../services/email/gmail.service');
 const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
+const { hashSecret, verifySecretHash } = require('../utils/otpCrypto');
 
 // Pre-computed dummy bcrypt hash for constant-time comparison when user email does not exist
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), BCRYPT_COST);
@@ -20,7 +21,6 @@ const GENERIC_LOGIN_ERROR = 'Invalid email or password';
 const GENERIC_RESET_OTP_MSG = 'If an account exists with this email, a verification OTP has been sent. Valid for 10 minutes.';
 
 // ── Shared Persistent OTP helpers (MongoDB TTL-backed) ────────────
-const hashSecret = (val) => crypto.createHash('sha256').update(String(val)).digest('hex');
 const OTP_EMAIL_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const OTP_EMAIL_RATE_MAX = 5;
 
@@ -62,7 +62,7 @@ const verifyOtpChallenge = async ({
     return { status: 429, message: tooManyMsg };
   }
 
-  if (updated.secretHash !== hashSecret(String(otp).trim())) {
+  if (!verifySecretHash(updated.secretHash, String(otp).trim())) {
     const remaining = Math.max(0, 5 - updated.attempts);
     return { status: 400, message: `${wrongMsgPrefix} ${remaining} ${attemptSuffix}` };
   }

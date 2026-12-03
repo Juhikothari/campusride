@@ -4769,10 +4769,11 @@ test('TASK 6: Password policy (10-128 chars, top-10k blocklist, !=email) & bcryp
     const saved = await User.findById(createdId).lean();
     assert.equal(bcrypt.getRounds(saved.password), 12);
 
-    // 3. Reset-password rejects weak/common/email-matching passwords using seeded single-use reset token
-    for (const wc of weakCases) {
+  // 3. Reset-password rejects weak/common/email-matching passwords using seeded single-use reset token
+  const { hashSecret } = require('../utils/otpCrypto');
+  for (const wc of weakCases) {
       const resetToken = crypto.randomBytes(16).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+      const tokenHash = hashSecret(resetToken);
       await OtpChallenge.create({
         key: `reset_token:${tokenHash}`,
         purpose: 'reset_token',
@@ -4809,5 +4810,83 @@ test('TASK 6: Password policy (10-128 chars, top-10k blocklist, !=email) & bcryp
     assert.equal(await bcrypt.compare(legacyPwd, rehashed.password), true);
   } finally {
     await User.deleteOne({ _id: createdId });
+  }
+});
+
+test('TASK 7: OTP hashing uses HMAC-SHA256 with OTP_HMAC_SECRET, timingSafeEqual, and prod fail-closed', async () => {
+  const { server: _s, validateProductionSecurityConfig } = require('../server');
+  const { hashSecret, verifySecretHash, validateOtpHmacConfig } = require('../utils/otpCrypto');
+  const OtpChallenge = require('../auth/otp.model');
+  const { setEmailSenderForTesting } = require('../services/email/gmail.service');
+
+  // 1. Fail-closed check when NODE_ENV=production and OTP_HMAC_SECRET missing or short
+  assert.throws(
+    () => validateOtpHmacConfig({ NODE_ENV: 'production' }),
+    /OTP_HMAC_SECRET/
+  );
+  assert.throws(
+    () => validateOtpHmacConfig({ NODE_ENV: 'production', OTP_HMAC_SECRET: 'too_short' }),
+    /32 characters/
+  );
+  assert.throws(
+    () => validateProductionSecurityConfig({
+      NODE_ENV: 'production',
+      KYC_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
+    }),
+    /OTP_HMAC_SECRET/
+  );
+
+  // 2. HMAC-SHA256 digest differs from raw unsalted SHA-256 & timingSafeEqual verifies accurately
+  const otp = '654321';
+  const rawSha = crypto.createHash('sha256').update(otp).digest('hex');
+  const hmacEnv = {
+    NODE_ENV: 'production',
+    OTP_HMAC_SECRET: 'super_secret_hmac_key_at_least_32_characters_long_xyz',
+  };
+  const mac = hashSecret(otp, hmacEnv);
+  assert.notEqual(mac, rawSha);
+  assert.equal(verifySecretHash(mac, otp, hmacEnv), true);
+  assert.equal(verifySecretHash(mac, '000000', hmacEnv), false);
+  assert.equal(verifySecretHash('not-valid-hex', otp, hmacEnv), false);
+  assert.equal(verifySecretHash(mac, otp, {
+    NODE_ENV: 'production',
+    OTP_HMAC_SECRET: 'different_secret_hmac_key_at_least_32_characters_long',
+  }), false);
+
+  // 3. End-to-end OTP flow stores HMAC-SHA256 hash (not raw SHA-256) in OtpChallenge
+  let capturedOtp = null;
+  setEmailSenderForTesting(async ({ html }) => {
+    const m = html.match(/>(\d{6})<\/span>/);
+    if (m) capturedOtp = m[1];
+    return { provider: 'gmail', messageId: 'hmac-test-msg' };
+  });
+
+  const ts = Date.now() + 707;
+  const regEmail = `hmac.otp.${ts}@rnsit.ac.in`;
+  try {
+    const sendRes = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail, college: 'RNS Institute of Technology (RNSIT)', role: 'seeker' }),
+    });
+    assert.equal(sendRes.status, 200);
+    assert.ok(capturedOtp);
+
+    const record = await OtpChallenge.findOne({ key: `reg_email_otp:${regEmail}` }).lean();
+    assert.ok(record);
+    assert.notEqual(record.secretHash, crypto.createHash('sha256').update(capturedOtp).digest('hex'));
+    assert.equal(verifySecretHash(record.secretHash, capturedOtp), true);
+
+    const verRes = await fetch(`${baseUrl}/api/auth/register/verify-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail, otp: capturedOtp }),
+    });
+    assert.equal(verRes.status, 200);
+    const verJson = await verRes.json();
+    assert.equal(verJson.verified, true);
+  } finally {
+    setEmailSenderForTesting(null);
+    await OtpChallenge.deleteMany({ target: regEmail });
   }
 });
