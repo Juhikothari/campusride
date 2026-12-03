@@ -1,7 +1,9 @@
 const User  = require('../users/users.model');
 const Admin = require('./admin.model');
 
-const DEFAULT_LEGACY_ADMIN_PERMISSIONS = Object.freeze(['users', 'rides', 'bookings', 'verifications', 'reports']);
+// Explicit permission template used ONLY by backend/scripts/migrate_legacy_admins.js
+// when converting legacy role='admin' User rows into explicit non-superadmin Admin records.
+const LEGACY_ADMIN_MIGRATION_PERMISSIONS = Object.freeze(['users', 'rides', 'bookings', 'verifications', 'reports']);
 
 const ADMIN_SOCKET_ROOM_PERMISSIONS = Object.freeze({
   'admin-users':         ['users'],
@@ -14,15 +16,16 @@ const ADMIN_SOCKET_ROOM_PERMISSIONS = Object.freeze({
 
 /**
  * Pure resolver computing server-side administrator identity & permissions
- * from persisted User and Admin documents.
- * Never grants admin privileges when User.role !== 'admin' (even if a stale/inconsistent Admin doc exists).
- * Never promotes an ordinary or legacy admin to superadmin.
+ * strictly from active User AND explicit, enabled Admin database records.
+ *
+ * Version 20 P1: Implicit legacy fallback for Users without an Admin document is removed.
+ * Deleting or disabling an Admin document immediately revokes administrator privileges.
  */
 function resolveAdminContextFromDocs(user, adminRecord) {
   const isActive = Boolean(user && !user.blocked && !user.isBlocked && !user.suspended);
   const hasUserAdminRole = Boolean(isActive && user.role === 'admin');
 
-  if (!hasUserAdminRole) {
+  if (!hasUserAdminRole || !adminRecord || adminRecord.disabled === true) {
     return {
       user: user || null,
       adminRecord: null,
@@ -35,44 +38,30 @@ function resolveAdminContextFromDocs(user, adminRecord) {
     };
   }
 
-  if (adminRecord) {
-    const validRecordRole = ['admin', 'superadmin'].includes(adminRecord.role);
-    if (!validRecordRole) {
-      return {
-        user,
-        adminRecord: null,
-        isActive,
-        isVerifiedAdmin: false,
-        isLegacyAdmin: false,
-        isSuperAdmin: false,
-        adminRole: null,
-        permissions: [],
-      };
-    }
-
-    const adminRole = adminRecord.role === 'superadmin' ? 'superadmin' : 'admin';
+  const validRecordRole = ['admin', 'superadmin'].includes(adminRecord.role);
+  if (!validRecordRole) {
     return {
       user,
-      adminRecord,
+      adminRecord: null,
       isActive,
-      isVerifiedAdmin: true,
+      isVerifiedAdmin: false,
       isLegacyAdmin: false,
-      isSuperAdmin: adminRole === 'superadmin',
-      adminRole,
-      permissions: Array.isArray(adminRecord.permissions) ? [...adminRecord.permissions] : [],
+      isSuperAdmin: false,
+      adminRole: null,
+      permissions: [],
     };
   }
 
-  // Intentional legacy compatibility ONLY for User accounts with role='admin' lacking an Admin record
+  const adminRole = adminRecord.role === 'superadmin' ? 'superadmin' : 'admin';
   return {
     user,
-    adminRecord: null,
+    adminRecord,
     isActive,
     isVerifiedAdmin: true,
-    isLegacyAdmin: true,
-    isSuperAdmin: false,
-    adminRole: 'admin',
-    permissions: [...DEFAULT_LEGACY_ADMIN_PERMISSIONS],
+    isLegacyAdmin: false,
+    isSuperAdmin: adminRole === 'superadmin',
+    adminRole,
+    permissions: Array.isArray(adminRecord.permissions) ? [...adminRecord.permissions] : [],
   };
 }
 
@@ -82,7 +71,7 @@ async function resolveAdminAuthorization(userId) {
   }
   const [user, adminRecord] = await Promise.all([
     User.findById(userId).select('role blocked isBlocked suspended college name currentSessionSeed'),
-    Admin.findOne({ userId }).select('role permissions'),
+    Admin.findOne({ userId }).select('role permissions disabled'),
   ]);
   return resolveAdminContextFromDocs(user, adminRecord);
 }
@@ -152,7 +141,7 @@ const isAdmin = async (req, res, next) => {
 
     if (authCtx.isVerifiedAdmin) {
       req.adminUser = user;
-      req.admin = authCtx.adminRecord || { role: 'admin', permissions: authCtx.permissions };
+      req.admin = authCtx.adminRecord;
       req.adminRole = authCtx.adminRole;
       req.adminPermissions = authCtx.permissions;
       req.isSuperAdmin = authCtx.isSuperAdmin;
@@ -221,7 +210,7 @@ const isSuperAdmin = async (req, res, next) => {
 };
 
 module.exports = {
-  DEFAULT_LEGACY_ADMIN_PERMISSIONS,
+  LEGACY_ADMIN_MIGRATION_PERMISSIONS,
   ADMIN_SOCKET_ROOM_PERMISSIONS,
   resolveAdminContextFromDocs,
   resolveAdminAuthorization,

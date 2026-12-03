@@ -66,7 +66,7 @@ async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, p
     }).select('_id name email phone role blocked isBlocked suspended');
 
     const adminRecords = candidateAdmins.length > 0
-      ? await Admin.find({ userId: { $in: candidateAdmins.map((u) => u._id) } }).select('userId role permissions')
+      ? await Admin.find({ userId: { $in: candidateAdmins.map((u) => u._id) }, disabled: { $ne: true } }).select('userId role permissions disabled')
       : [];
     const adminByUserId = new Map(adminRecords.map((r) => [String(r.userId), r]));
 
@@ -96,8 +96,12 @@ async function notifyAdmins({ title, message, type = 'admin_alert', data = {}, p
       await Notification.insertMany(notifDocs);
     }
 
-    // 3. Emit real-time WebSocket events strictly to authorized scoped rooms & users
+    // 3. Reconcile stale room memberships BEFORE emitting real-time WebSocket broadcasts
     if (global.io) {
+      if (typeof global.reconcileSocketAuthorizations === 'function') {
+        await global.reconcileSocketAuthorizations();
+      }
+
       const payload = {
         title,
         message,

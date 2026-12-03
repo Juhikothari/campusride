@@ -61,7 +61,13 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
       if (onSubmitted) onSubmitted();
       else onClose();
     } catch (e) {
-      setError(e.message || 'Failed to submit rating');
+      const msg = e.message || 'Failed to submit rating';
+      if (e.status === 409 || /already rated/i.test(msg)) {
+        if (onSubmitted) onSubmitted();
+        else onClose();
+        return;
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }

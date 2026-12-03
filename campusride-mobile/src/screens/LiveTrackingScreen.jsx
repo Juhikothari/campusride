@@ -1141,18 +1141,18 @@ export default function LiveTrackingScreen({ navigation, route }) {
     ? getCleanBuddyName(rideInfo?.passengers?.[0]?.seeker?.usn, 'Buddy')
     : getCleanBuddyName(rideInfo?.providerId?.usn, 'your Rider'));
 
-  const advanceTrackingRatingQueue = () => {
+  const advanceTrackingRatingQueue = (didSubmit = false) => {
     const remaining = ratingQueue.slice(1);
     if (remaining.length > 0) {
       setRatingQueue(remaining);
       setRatingStars(5);
       setShowRatingModal(true);
     } else {
-      if (activeRideId) {
+      if (didSubmit && activeRideId) {
         AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
+        setHasRated(true);
       }
       setRatingQueue([]);
-      setHasRated(true);
       setShowRatingModal(false);
       navigation.navigate('Home');
     }
@@ -1165,6 +1165,7 @@ export default function LiveTrackingScreen({ navigation, route }) {
       return;
     }
     setSubmittingRating(true);
+    let submittedOk = false;
     try {
       if (targetRevieweeId && activeRideId) {
         await api.submitRating({
@@ -1172,17 +1173,22 @@ export default function LiveTrackingScreen({ navigation, route }) {
           reviewedUser: targetRevieweeId,
           rating: stars,
         });
+        submittedOk = true;
       }
     } catch (e) {
-      console.log('Rating submit error:', e.message);
+      if (e?.status === 409 || /already rated/i.test(String(e?.message || ''))) {
+        submittedOk = true;
+      } else {
+        console.log('Rating submit error:', e.message);
+      }
     } finally {
       setSubmittingRating(false);
-      advanceTrackingRatingQueue();
+      advanceTrackingRatingQueue(submittedOk);
     }
   };
 
   const handleSkipRating = () => {
-    advanceTrackingRatingQueue();
+    advanceTrackingRatingQueue(false);
   };
 
   const handleCompleteRide = () => {

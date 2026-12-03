@@ -186,6 +186,213 @@ global.disconnectUserSockets = (userId, reason = 'session_revoked') => {
   }
 };
 
+const {
+  resolveAdminAuthorization,
+  hasAdminPermission,
+  getAuthorizedAdminRooms,
+  canJoinAdminRoom,
+} = require('./admin/admin.middleware');
+
+/**
+ * Reconciles a single connected Socket.IO client against live MongoDB User, Admin, Ride, and Booking records.
+ * Actively leaves any stale administrative, provider, or ride room memberships and forcibly disconnects
+ * sockets whose user account is restricted or whose sessionSeed has been revoked.
+ */
+async function reconcileSingleSocket(targetSocket) {
+  if (!targetSocket || !targetSocket.userId) return { disconnected: false, authCtx: null };
+
+  const authCtx = await resolveAdminAuthorization(targetSocket.userId);
+  const liveUser = authCtx.user;
+
+  const isSessionValid = Boolean(
+    liveUser &&
+    authCtx.isActive &&
+    typeof targetSocket.sessionSeed === 'string' &&
+    liveUser.currentSessionSeed &&
+    liveUser.currentSessionSeed === targetSocket.sessionSeed
+  );
+
+  if (!isSessionValid) {
+    const reason = !liveUser
+      ? 'account_deleted'
+      : (!authCtx.isActive ? 'account_restricted' : 'session_revoked');
+    for (const room of Array.from(targetSocket.rooms || [])) {
+      if (room !== targetSocket.id) {
+        try { targetSocket.leave(room); } catch {}
+      }
+    }
+    targetSocket.emit('session_terminated', { reason, code: 'SESSION_REVOKED' });
+    connectedUsers.delete(targetSocket.userId);
+    setTimeout(() => { try { targetSocket.disconnect(true); } catch {} }, 25);
+    return { disconnected: true, authCtx };
+  }
+
+  const wasVerifiedAdmin = Boolean(targetSocket.isVerifiedAdmin);
+
+  // Always refresh verified metadata from live DB records
+  targetSocket.userRole = authCtx.isVerifiedAdmin ? 'admin' : liveUser.role;
+  targetSocket.adminRole = authCtx.adminRole;
+  targetSocket.adminPermissions = [...authCtx.permissions];
+  targetSocket.isVerifiedAdmin = authCtx.isVerifiedAdmin;
+  targetSocket.isLegacyAdmin = authCtx.isLegacyAdmin;
+  targetSocket.isSuperAdmin = authCtx.isSuperAdmin;
+  targetSocket.userCollege = liveUser.college || '';
+
+  // 1. Reconcile administrative rooms ('admin', 'admins', 'admin-*')
+  const authorizedAdminRooms = new Set(getAuthorizedAdminRooms(authCtx));
+  const currentRooms = Array.from(targetSocket.rooms || []);
+
+  for (const room of currentRooms) {
+    if (room === 'admin' || room === 'admins' || room.startsWith('admin-')) {
+      if (!authorizedAdminRooms.has(room)) {
+        targetSocket.leave(room);
+        targetSocket.emit('room_access_revoked', { room, reason: 'admin_permission_revoked' });
+      }
+    }
+  }
+
+  if (wasVerifiedAdmin && !authCtx.isVerifiedAdmin) {
+    targetSocket.emit('authorization_revoked', { reason: 'admin_access_revoked' });
+  }
+
+  // 2. Reconcile private provider rooms ('provider-*')
+  for (const room of currentRooms) {
+    if (room.startsWith('provider-')) {
+      const targetProviderId = room.slice('provider-'.length);
+      const isSelfProvider = targetProviderId === targetSocket.userId && ['provider', 'both'].includes(liveUser.role);
+      const isAuthorizedProviderAdmin = authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'bookings');
+      if (!isSelfProvider && !isAuthorizedProviderAdmin) {
+        targetSocket.leave(room);
+        targetSocket.emit('room_access_revoked', { room, reason: 'provider_authorization_revoked' });
+      }
+    }
+  }
+
+  // 3. Reconcile private ride rooms ('ride-*')
+  const rideRooms = currentRooms.filter((r) => r.startsWith('ride-'));
+  if (rideRooms.length > 0) {
+    const Ride = require('./rides/rides.model');
+    const Booking = require('./bookings/bookings.model');
+    const canAdminJoinRide = authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'rides');
+
+    const rideIds = rideRooms
+      .map((r) => r.slice('ride-'.length))
+      .filter((id) => mongoose.isValidObjectId(id));
+
+    const [rides, acceptedBookings] = await Promise.all([
+      rideIds.length > 0 ? Ride.find({ _id: { $in: rideIds } }).select('providerId status') : [],
+      rideIds.length > 0
+        ? Booking.find({
+            rideId: { $in: rideIds },
+            seekerId: targetSocket.userId,
+            status: 'accepted',
+          }).select('rideId')
+        : [],
+    ]);
+
+    const rideMap = new Map(rides.map((r) => [String(r._id), r]));
+    const acceptedRideSet = new Set(acceptedBookings.map((b) => String(b.rideId)));
+
+    for (const room of rideRooms) {
+      const rId = room.slice('ride-'.length);
+      const rideDoc = rideMap.get(rId);
+      const isRideActive = Boolean(rideDoc && !['completed', 'cancelled'].includes(rideDoc.status));
+      const isRideProvider = Boolean(
+        isRideActive &&
+        rideDoc.providerId.toString() === targetSocket.userId &&
+        ['provider', 'both'].includes(liveUser.role)
+      );
+      const isAcceptedSeeker = Boolean(isRideActive && acceptedRideSet.has(rId));
+      const isAuthorizedRideAdmin = Boolean(canAdminJoinRide && isRideActive);
+
+      if (!isRideProvider && !isAcceptedSeeker && !isAuthorizedRideAdmin) {
+        targetSocket.leave(room);
+        targetSocket.emit('room_access_revoked', { room, reason: 'ride_authorization_revoked' });
+      }
+    }
+  }
+
+  return { disconnected: false, authCtx };
+}
+
+let reconcileInFlightPromise = null;
+let reconcileNeedsAnotherPass = false;
+
+async function reconcileSocketAuthorizations({ userIds } = {}) {
+  if (!io || io.of('/').sockets.size === 0 || mongoose.connection.readyState !== 1) {
+    return;
+  }
+
+  if (reconcileInFlightPromise) {
+    reconcileNeedsAnotherPass = true;
+    return reconcileInFlightPromise;
+  }
+
+  const runPass = async () => {
+    const filterSet = Array.isArray(userIds) && userIds.length > 0
+      ? new Set(userIds.map((id) => String(id)))
+      : null;
+
+    const tasks = [];
+    for (const [, s] of io.of('/').sockets) {
+      if (!s.userId) continue;
+      if (filterSet && !filterSet.has(String(s.userId))) continue;
+      tasks.push(
+        reconcileSingleSocket(s).catch((err) => {
+          console.error('[Socket Reconcile Error]:', err?.message);
+        })
+      );
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
+  };
+
+  reconcileInFlightPromise = (async () => {
+    do {
+      reconcileNeedsAnotherPass = false;
+      await runPass();
+    } while (reconcileNeedsAnotherPass);
+  })().finally(() => {
+    reconcileInFlightPromise = null;
+  });
+
+  return reconcileInFlightPromise;
+}
+
+global.reconcileSocketAuthorizations = reconcileSocketAuthorizations;
+global.reconcileAdminSocketRooms = reconcileSocketAuthorizations;
+
+// Install automatic post-mutation Mongoose hooks on auth-critical models so direct DB permission
+// changes, admin deletions/disables, role changes, suspensions, or booking cancellations evict
+// stale Socket.IO room subscriptions before subsequent broadcasts can reach revoked sockets.
+(function installSocketReconcileHooks() {
+  try {
+    const Admin = require('./admin/admin.model');
+    const User = require('./users/users.model');
+    const Booking = require('./bookings/bookings.model');
+    const Ride = require('./rides/rides.model');
+
+    for (const Model of [Admin, User, Booking, Ride]) {
+      const schema = Model?.schema;
+      if (!schema || schema._hogoSocketReconcileHooked) continue;
+      schema._hogoSocketReconcileHooked = true;
+      for (const hookName of ['save', 'findOneAndUpdate', 'updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany']) {
+        schema.post(hookName, async () => {
+          await reconcileSocketAuthorizations();
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Socket reconcile hook setup warning:', err?.message);
+  }
+})();
+
+// Background safety sweep for any external out-of-band DB mutations
+setInterval(() => {
+  reconcileSocketAuthorizations().catch(() => {});
+}, 15000).unref();
+
 io.on("connection", (socket) => {
   console.log("✅ Socket Connected:", socket.id, "Transport:", socket.conn.transport.name);
   socket.emit('connected', { socketId: socket.id, timestamp: new Date().toISOString() });
@@ -202,44 +409,18 @@ io.on("connection", (socket) => {
     next();
   });
 
-  const {
-    resolveAdminAuthorization,
-    hasAdminPermission,
-    getAuthorizedAdminRooms,
-    canJoinAdminRoom,
-  } = require('./admin/admin.middleware');
-
   // Re-verify active user status, live currentSessionSeed, and Admin permissions from MongoDB
-  // before every privileged socket room join or mutation.
+  // AND immediately evict stale room memberships before every privileged socket action.
   const verifyActiveSocketSession = async () => {
     if (!socket.userId || !socket.sessionSeed) {
       socket.emit('error', { message: 'Authentication required', code: 'AUTH_REQUIRED' });
       return null;
     }
 
-    const authCtx = await resolveAdminAuthorization(socket.userId);
-    const liveUser = authCtx.user;
-
-    if (!liveUser || !authCtx.isActive) {
-      socket.emit('session_terminated', { reason: 'account_restricted' });
-      setTimeout(() => { try { socket.disconnect(true); } catch {} }, 25);
+    const { disconnected, authCtx } = await reconcileSingleSocket(socket);
+    if (disconnected || !authCtx) {
       return null;
     }
-
-    if (!liveUser.currentSessionSeed || liveUser.currentSessionSeed !== socket.sessionSeed) {
-      socket.emit('session_terminated', { reason: 'session_revoked', code: 'SESSION_REVOKED' });
-      setTimeout(() => { try { socket.disconnect(true); } catch {} }, 25);
-      return null;
-    }
-
-    // Refresh verified context from live DB records (never trust socket-cached or client-supplied role/perms)
-    socket.userRole = authCtx.isVerifiedAdmin ? 'admin' : liveUser.role;
-    socket.adminRole = authCtx.adminRole;
-    socket.adminPermissions = [...authCtx.permissions];
-    socket.isVerifiedAdmin = authCtx.isVerifiedAdmin;
-    socket.isLegacyAdmin = authCtx.isLegacyAdmin;
-    socket.isSuperAdmin = authCtx.isSuperAdmin;
-    socket.userCollege = liveUser.college || '';
     return authCtx;
   };
 
@@ -432,16 +613,17 @@ io.on("connection", (socket) => {
 
       const Ride = require('./rides/rides.model');
       const Booking = require('./bookings/bookings.model');
-      const ride = await Ride.findById(cleanRideId).select('providerId');
+      const ride = await Ride.findById(cleanRideId).select('providerId status');
       if (!ride) return socket.emit('error', { message: 'Ride not found' });
 
-      const isProvider = ride.providerId.toString() === socket.userId;
-      const isSeeker = await Booking.exists({
+      const isRideActive = !['completed', 'cancelled'].includes(ride.status);
+      const isProvider = isRideActive && ride.providerId.toString() === socket.userId && ['provider', 'both'].includes(authCtx.user.role);
+      const isSeeker = isRideActive && await Booking.exists({
         rideId: cleanRideId,
         seekerId: socket.userId,
-        status: { $in: ['accepted', 'completed'] }
+        status: 'accepted'
       });
-      const isAuthorizedAdmin = authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'rides');
+      const isAuthorizedAdmin = isRideActive && (authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'rides'));
 
       if (isProvider || isSeeker || isAuthorizedAdmin) {
         socket.join(`ride-${cleanRideId}`);

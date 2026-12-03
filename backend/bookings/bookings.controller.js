@@ -690,6 +690,9 @@ exports.cancelBooking = async (req, res) => {
         io.to(`ride-${rideIdVal}`).emit('booking-cancelled', cancelPayload);
         io.to(`ride-${rideIdVal}`).emit('active-trip-changed', { rideId: rideIdVal, bookingId: booking._id });
       }
+      if (typeof global.reconcileSocketAuthorizations === 'function') {
+        await global.reconcileSocketAuthorizations({ userIds: [seekerId] });
+      }
     }
 
     res.json({ message: 'Booking cancelled successfully', booking });

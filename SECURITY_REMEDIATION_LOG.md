@@ -2,7 +2,7 @@
 
 **Last Updated:** December 3, 2026  
 **Auditor:** Principal Application Security Architect  
-**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (163/163 Automated Backend Tests Passing: 80 Security + 10 Registration/Gmail OTP + 5 SOS System + 60 Chatbot + 8 Ola Maps)  
+**Status:** All Identified P0/High Security Findings Remediated & Verified in Code/CI (165/165 Automated Backend Tests Passing: 82 Security + 10 Registration/Gmail OTP + 5 SOS System + 60 Chatbot + 8 Ola Maps)  
 
 ---
 
@@ -313,4 +313,15 @@
   - Enforced `verifyActiveSocketSession()` (re-checking live DB suspension/block state and `currentSessionSeed`) on every privileged socket action: `join-admin` (`canJoinAdminRoom`), `join-provider` (self `provider`/`both` or `superadmin`/`bookings`), `join-ride` (ride provider, accepted/completed seeker, `superadmin`, or `rides`), `send-message` (ride participants or `superadmin`), `delete-community-message` (author or college-scoped `users`/`reports` moderator/`superadmin`), `join-college-chat`, and `send-community-message`.
   - Added real `socket.io-client` regression suites `SOCKET.IO V18 (1-8)` and `SOCKET.IO V18 (9-12)` in `backend/tests/security.test.js` covering all 12 scenarios.
 - **Status:** **VERIFIED** via `npm test` (`163 / 163` passing in `11,354.50 ms`: `80` Security + `10` Registration/Gmail OTP + `5` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`81 / 81` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed).
+
+---
+
+### [2026-12-03] REM-29: Version 20 — Real-Time Socket Room Eviction, Explicit Admin Migration & Seeker Pending Rating Persistence
+- **Affected Components:** `backend/server.js`, `backend/admin/admin.middleware.js`, `backend/admin/admin.model.js`, `backend/scripts/migrate_legacy_admins.js`, `backend/notifications/notifications.helper.js`, `backend/sos/sos.controller.js`, `backend/bookings/bookings.controller.js`, `backend/rides/rides.controller.js`, `backend/ratings/ratings.controller.js`, `backend/ratings/ratings.routes.js`, `campusride-mobile/src/services/api.js`, `campusride-mobile/src/screens/DashboardScreen.jsx`, `campusride-mobile/src/screens/LiveTrackingScreen.jsx`, `campusride-mobile/src/screens/ExtraScreens.jsx`, `backend/tests/security.test.js`
+- **Actions Taken:**
+  - Implemented `reconcileSingleSocket()` & `reconcileSocketAuthorizations()` (`backend/server.js`) comparing live DB `Admin`/`User`/`Ride`/`Booking` state against active `socket.rooms` — actively calling `socket.leave(...)` on stale `admin`, `admins`, `admin-*`, `provider-*`, and `ride-*` rooms and disconnecting suspended/blocked/session-revoked sockets. Wired Mongoose post-hooks across `Admin`, `User`, `Booking`, and `Ride`, pre-broadcast reconciliation inside `notifyAdmins()` / `sos.controller.js`, event-driven controller calls on booking cancel / ride complete / ride cancel, and a 15-second `.unref()` background sweep.
+  - Removed implicit legacy admin privilege fallback in `backend/admin/admin.middleware.js` (`resolveAdminContextFromDocs()`), added `disabled` flag on `Admin` model (`backend/admin/admin.model.js`), and created `backend/scripts/migrate_legacy_admins.js` (`--dry-run` default, `--apply` to create explicit `role: 'admin'` records with `['users', 'rides', 'bookings', 'verifications', 'reports']`, never auto-promoting to `superadmin`).
+  - Migration Procedure: Run `node scripts/migrate_legacy_admins.js` (`dryRun`) in `backend/` to inspect un-migrated `User(role='admin')` rows, then `node scripts/migrate_legacy_admins.js --apply` before enforcing explicit `Admin` records in production.
+  - Implemented `GET /api/ratings/pending` (`ratings.controller.js` & `ratings.routes.js`), `api.getPendingRatings()` (`api.js`), and server-synced `fetchPendingRatingsFromServer()` in `DashboardScreen.jsx`, ensuring unsubmitted ratings are NOT suppressed across app restarts when closing the app or tapping "Later" (both `DashboardScreen.jsx` & `LiveTrackingScreen.jsx`).
+- **Status:** **VERIFIED** via `npm test` (`165 / 165` passing in `10,563.76 ms`: `82` Security + `10` Registration/Gmail OTP + `5` SOS System + `60` Chatbot + `8` Ola Maps), `node --check` (`82 / 82` backend `.js` files), `@babel/parser` (`65 / 65` mobile JS/JSX files), and `npx expo-doctor` (`18 / 18` checks passed).
 

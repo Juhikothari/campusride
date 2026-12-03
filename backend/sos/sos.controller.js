@@ -423,6 +423,9 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
 
     const io = req.app.get('io');
     if (io) {
+      if (typeof global.reconcileSocketAuthorizations === 'function') {
+        await global.reconcileSocketAuthorizations();
+      }
       if (ride) {
         io.to(`ride-${rideId}`).emit('sosTriggered', {
           sosId: sos._id,
@@ -938,6 +941,9 @@ exports.updateSOSLocation = async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
+      if (typeof global.reconcileSocketAuthorizations === 'function') {
+        await global.reconcileSocketAuthorizations();
+      }
       if (sos.rideId) {
         io.to(`ride-${sos.rideId}`).emit('sosLocationUpdated', { sosId: sos._id, location: sos.location, updatedAt: now });
       }

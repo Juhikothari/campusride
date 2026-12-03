@@ -17,6 +17,7 @@ const adminSchema = new mongoose.Schema({
     type: String,
     enum: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings', 'sos_view', 'sos_sensitive', 'sos_manage']
   }],
+  disabled: { type: Boolean, default: false },
   lastLogin: { type: Date },
   createdAt: { type: Date, default: Date.now }
 });

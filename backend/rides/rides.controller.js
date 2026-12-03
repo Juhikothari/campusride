@@ -1306,6 +1306,10 @@ exports.completeRide = async (req, res) => {
       } catch (e) {}
     }
 
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
+    }
+
     res.json({ message: 'Ride completed', ride });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -1381,6 +1385,10 @@ exports.cancelRide = async (req, res) => {
           io.to(`user-${b.seekerId}`).to(`seeker-${b.seekerId}`).emit('new-notification', notif.toObject());
         }
       } catch (e) {}
+    }
+
+    if (typeof global.reconcileSocketAuthorizations === 'function') {
+      await global.reconcileSocketAuthorizations();
     }
 
     res.json({ message: 'Ride cancelled', ride });

@@ -158,7 +158,8 @@ before(async () => {
     currentSessionSeed: seedBlocked
   });
 
-  // 5. Admin User
+  // 5. Admin User + Explicit Admin Record (no implicit legacy fallback)
+  const Admin = require('../admin/admin.model');
   adminUser = await User.create({
     name: 'Security Test Admin',
     email: `sec_admin_${timestamp}@example.com`,
@@ -167,6 +168,12 @@ before(async () => {
     role: 'admin',
     college: 'CampusRide Admin HQ',
     currentSessionSeed: seedAdmin
+  });
+  await Admin.create({
+    userId: adminUser._id,
+    email: adminUser.email,
+    role: 'admin',
+    permissions: ['users', 'rides', 'bookings', 'verifications', 'reports'],
   });
 
   // 6. Test Ride owned by normalUser1
@@ -237,7 +244,11 @@ after(async () => {
     }
     if (suspendedUser) await User.deleteOne({ _id: suspendedUser._id });
     if (blockedUser) await User.deleteOne({ _id: blockedUser._id });
-    if (adminUser) await User.deleteOne({ _id: adminUser._id });
+    if (adminUser) {
+      const Admin = require('../admin/admin.model');
+      await Admin.deleteMany({ userId: adminUser._id });
+      await User.deleteOne({ _id: adminUser._id });
+    }
     if (testRide) await Ride.deleteOne({ _id: testRide._id });
   } catch (err) {
     console.error('Test cleanup error:', err.message);
@@ -3389,5 +3400,335 @@ test('SOCKET.IO V18 (9-12): Stale/missing sessionSeed rejected & live logout/pas
     authCtrl.setEmailSenderForTesting(null);
     await OtpChallenge.deleteMany({ target: email });
     await User.deleteOne({ _id: user._id });
+  }
+});
+
+// =========================================================================
+// SECTION 19: VERSION 20 — REAL-TIME AUTHORIZATION REVOCATION, MIGRATION & PENDING RATINGS
+// =========================================================================
+test('VERSION 20 P0: Real-time Socket.IO room eviction on permission removal, demotion, Admin deletion, provider/ride revocation & suspension', async () => {
+  const Admin = require('../admin/admin.model');
+  const Booking = require('../bookings/bookings.model');
+  const Notification = require('../notifications/notifications.model');
+  const { notifyAdmins } = require('../notifications/notifications.helper');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 120;
+
+  const createdUsers = [];
+  const createdAdmins = [];
+  const openedSockets = [];
+  let revRide = null;
+  let revBooking = null;
+
+  const mkAcc = async ({ name, prefix, role = 'admin', adminDoc = null }) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const user = await User.create({
+      name,
+      email: `${prefix}.${ts}@hogo.company`,
+      phone: `96${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+      password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+      role,
+      college: 'RNS Institute of Technology',
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+    });
+    createdUsers.push(user._id);
+    let rec = null;
+    if (adminDoc) {
+      rec = await Admin.create({
+        userId: user._id,
+        email: user.email,
+        role: adminDoc.role || 'admin',
+        permissions: adminDoc.permissions || [],
+        disabled: Boolean(adminDoc.disabled),
+      });
+      createdAdmins.push(rec._id);
+    }
+    const token = jwt.sign(
+      { userId: user._id.toString(), role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user, rec, seed, token };
+  };
+
+  const connectAndAuth = async (token) => {
+    const sock = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    openedSockets.push(sock);
+    const authRes = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Socket auth timeout')), 4000);
+      sock.on('connect', () => sock.emit('authenticate', { token }));
+      sock.on('authenticated', (p) => { clearTimeout(t); resolve(p); });
+    });
+    return { sock, authRes };
+  };
+
+  const waitJoin = (sock, evt, arg, okEvt) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`Timeout joining ${evt}`)), 3000);
+    const onOk = () => { clearTimeout(t); sock.off(okEvt, onOk); resolve(true); };
+    sock.on(okEvt, onOk);
+    sock.emit(evt, arg);
+  });
+
+  try {
+    const [
+      reportsAdmin,
+      sosAdmin,
+      kycAdmin,
+      superDemoteAdmin,
+      deletedAdmin,
+      providerUser,
+      seekerUser,
+      suspendTargetUser,
+    ] = await Promise.all([
+      mkAcc({ name: 'Revoke Reports', prefix: 'v20.rep', role: 'admin', adminDoc: { role: 'admin', permissions: ['reports'] } }),
+      mkAcc({ name: 'Revoke SOS', prefix: 'v20.sos', role: 'admin', adminDoc: { role: 'admin', permissions: ['sos_sensitive'] } }),
+      mkAcc({ name: 'Revoke KYC', prefix: 'v20.kyc', role: 'admin', adminDoc: { role: 'admin', permissions: ['verifications'] } }),
+      mkAcc({ name: 'Demote Super', prefix: 'v20.sup', role: 'admin', adminDoc: { role: 'superadmin', permissions: ['users', 'rides', 'bookings', 'verifications', 'reports', 'settings', 'sos_sensitive'] } }),
+      mkAcc({ name: 'Delete Admin', prefix: 'v20.del', role: 'admin', adminDoc: { role: 'admin', permissions: ['reports', 'users'] } }),
+      mkAcc({ name: 'Demote Provider', prefix: 'v20.prov', role: 'provider' }),
+      mkAcc({ name: 'Cancel Seeker', prefix: 'v20.seek', role: 'seeker' }),
+      mkAcc({ name: 'Suspend Target', prefix: 'v20.susp', role: 'seeker' }),
+    ]);
+
+    revRide = await Ride.create({
+      providerId: providerUser.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate A' },
+      drop: { type: 'Point', coordinates: [77.57, 12.95], address: 'Gate B' },
+      date: new Date(Date.now() + 3600000),
+      time: '16:00',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 30,
+      status: 'active',
+    });
+    revBooking = await Booking.create({
+      rideId: revRide._id,
+      seekerId: seekerUser.user._id,
+      providerId: providerUser.user._id,
+      seats: 1,
+      status: 'accepted',
+    });
+
+    const [repC, sosC, kycC, supC, delC, provC, seekC, suspC] = await Promise.all([
+      connectAndAuth(reportsAdmin.token),
+      connectAndAuth(sosAdmin.token),
+      connectAndAuth(kycAdmin.token),
+      connectAndAuth(superDemoteAdmin.token),
+      connectAndAuth(deletedAdmin.token),
+      connectAndAuth(providerUser.token),
+      connectAndAuth(seekerUser.token),
+      connectAndAuth(suspendTargetUser.token),
+    ]);
+
+    await waitJoin(provC.sock, 'join-provider', String(providerUser.user._id), 'joined-provider');
+    await waitJoin(seekC.sock, 'join-ride', String(revRide._id), 'joined-ride');
+
+    const log = {
+      rep: [], sos: [], kyc: [], supSos: [], supRep: [], supAdm: [], delRep: [], prov: [], seekRide: [], susp: [],
+    };
+    let suspTerminated = false;
+
+    repC.sock.on('newIncidentReport', (d) => log.rep.push(d));
+    sosC.sock.on('adminSOSAlert', (d) => log.sos.push(d));
+    kycC.sock.on('newKYCSubmission', (d) => log.kyc.push(d));
+    supC.sock.on('adminSOSAlert', (d) => log.supSos.push(d));
+    supC.sock.on('newIncidentReport', (d) => log.supRep.push(d));
+    supC.sock.on('admin-test-broadcast', (d) => log.supAdm.push(d));
+    delC.sock.on('newIncidentReport', (d) => log.delRep.push(d));
+    provC.sock.on('new-booking', (d) => log.prov.push(d));
+    seekC.sock.on('locationUpdate', (d) => log.seekRide.push(d));
+    suspC.sock.on('new-notification', (d) => log.susp.push(d));
+    suspC.sock.on('session_terminated', () => { suspTerminated = true; });
+
+    // Revoke all permissions / roles / bookings in MongoDB WHILE sockets stay connected & without sending any socket frames
+    await Promise.all([
+      Admin.findByIdAndUpdate(reportsAdmin.rec._id, { permissions: [] }),
+      Admin.findByIdAndUpdate(sosAdmin.rec._id, { permissions: [] }),
+      Admin.findByIdAndUpdate(kycAdmin.rec._id, { permissions: [] }),
+      Admin.findByIdAndUpdate(superDemoteAdmin.rec._id, { role: 'admin', permissions: ['reports'] }),
+      Admin.findByIdAndDelete(deletedAdmin.rec._id),
+      User.findByIdAndUpdate(providerUser.user._id, { role: 'seeker' }),
+    ]);
+
+    // Seeker cancels booking via REST endpoint -> evicts seeker from ride-${rideId}
+    const cancelRes = await fetch(`${baseUrl}/api/booking/${revBooking._id}/cancel`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${seekerUser.token}` },
+    });
+    assert.equal(cancelRes.status, 200);
+
+    // Suspend user via DB update -> reconciles and disconnects active socket
+    await User.findByIdAndUpdate(suspendTargetUser.user._id, { suspended: true });
+
+    // Broadcast events across ALL privileged rooms while sockets are still holding connections
+    await Promise.all([
+      notifyAdmins({ title: 'After Revoke Incident', message: 'Incident', type: 'incident_report' }),
+      notifyAdmins({ title: 'After Revoke SOS', message: 'SOS', type: 'emergency_sos' }),
+      notifyAdmins({ title: 'After Revoke KYC', message: 'KYC', type: 'kyc_submission' }),
+    ]);
+    global.io.to('admin').emit('admin-test-broadcast', { test: true });
+    global.io.to('admins').emit('admin-test-broadcast', { test: true });
+    global.io.to('admin-reports').emit('newIncidentReport', { directRoomCheck: true });
+    global.io.to('admin-sos-sensitive').emit('adminSOSAlert', { directRoomCheck: true });
+    global.io.to('admin-verifications').emit('newKYCSubmission', { directRoomCheck: true });
+    global.io.to(`provider-${providerUser.user._id}`).emit('new-booking', { directProviderCheck: true });
+    global.io.to(`ride-${revRide._id}`).emit('locationUpdate', { lat: 12.92, lng: 77.53 });
+    global.io.to(`user-${suspendTargetUser.user._id}`).emit('new-notification', { title: 'Should not arrive' });
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Assert zero stale deliveries across every single revoked scenario
+    assert.equal(log.rep.length, 0, 'Reports admin with removed permission must NOT receive admin-reports broadcasts');
+    assert.equal(log.sos.length, 0, 'SOS admin with removed sos_sensitive permission must NOT receive admin-sos-sensitive broadcasts');
+    assert.equal(log.kyc.length, 0, 'KYC admin with removed verifications permission must NOT receive admin-verifications broadcasts');
+    assert.equal(log.delRep.length, 0, 'Admin whose Admin record was deleted must NOT receive admin broadcasts');
+    assert.equal(log.prov.length, 0, 'Demoted provider must NOT receive private provider room broadcasts');
+    assert.equal(log.seekRide.length, 0, 'Seeker with cancelled booking must NOT receive ride-${rideId} broadcasts');
+    assert.equal(suspTerminated, true, 'Suspended account must receive session_terminated');
+    assert.equal(log.susp.length, 0, 'Suspended account must NOT receive notifications after suspension');
+
+    // Demoted superadmin lost admin/admins/admin-sos-sensitive, but kept remaining 'admin-reports' (2 = notifyAdmins + direct)
+    assert.equal(log.supSos.length, 0, 'Demoted superadmin must NOT receive SOS broadcasts');
+    assert.equal(log.supAdm.length, 0, 'Demoted superadmin must be evicted from admin/admins superadmin rooms');
+    assert.equal(log.supRep.length, 2, 'Demoted superadmin retains remaining explicit reports permission');
+
+    // Also prove deleted/disabled Admin loses REST API access immediately
+    const restDeleted = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${deletedAdmin.token}` },
+    });
+    assert.equal(restDeleted.status, 403);
+  } finally {
+    for (const s of openedSockets) {
+      try { s.disconnect(); } catch {}
+    }
+    if (revBooking) await Booking.deleteOne({ _id: revBooking._id });
+    if (revRide) await Ride.deleteOne({ _id: revRide._id });
+    if (createdUsers.length) await Notification.deleteMany({ userId: { $in: createdUsers } });
+    if (createdAdmins.length) await Admin.deleteMany({ _id: { $in: createdAdmins } });
+    if (createdUsers.length) await User.deleteMany({ _id: { $in: createdUsers } });
+  }
+});
+
+test('VERSION 20 P1 + RATING: Controlled legacy admin migration, Admin disable revocation, and persistent seeker GET /api/ratings/pending', async () => {
+  const Admin = require('../admin/admin.model');
+  const Booking = require('../bookings/bookings.model');
+  const Rating = require('../ratings/ratings.model');
+  const { migrateLegacyAdmins } = require('../scripts/migrate_legacy_admins');
+  const { io: ioClient } = require('socket.io-client');
+  const ts = Date.now() + 130;
+
+  const legSeed = crypto.randomBytes(16).toString('hex');
+  const legacyUser = await User.create({
+    name: 'Legacy Admin Account',
+    email: `legacy.mig.${ts}@hogo.company`,
+    phone: '9654321098',
+    password: '$2a$10$hashedpasswordforsecuritytestingpurposesonly',
+    role: 'admin',
+    college: 'Admin HQ',
+    currentSessionSeed: legSeed,
+    isLoggedIn: true,
+  });
+  const legTok = jwt.sign(
+    { userId: legacyUser._id.toString(), role: 'admin', sessionSeed: legSeed },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '1h' }
+  );
+
+  let pendRide = null;
+  let pendBooking = null;
+
+  try {
+    // 1. Implicit legacy fallback is removed -> User(role='admin') without Admin record is denied REST & admin socket rooms
+    const preMigRest = await fetch(`${baseUrl}/api/admin/users`, { headers: { Authorization: `Bearer ${legTok}` } });
+    assert.equal(preMigRest.status, 403);
+
+    const sockPre = ioClient(baseUrl, { transports: ['websocket'], forceNew: true, reconnection: false });
+    const preAuth = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Socket timeout')), 3000);
+      sockPre.on('connect', () => sockPre.emit('authenticate', { token: legTok }));
+      sockPre.on('authenticated', (p) => { clearTimeout(t); sockPre.disconnect(); resolve(p); });
+    });
+    assert.deepEqual(preAuth.authorizedRooms, []);
+
+    // 2. Dry-run migration identifies legacy admin without writing DB
+    const dryRes = await migrateLegacyAdmins({ dryRun: true });
+    assert.ok(dryRes.legacyAccounts.some((a) => a.userId === String(legacyUser._id)));
+    assert.equal(dryRes.migratedCount, 0);
+    assert.equal(await Admin.findOne({ userId: legacyUser._id }), null);
+
+    // 3. Apply migration -> creates explicit non-superadmin Admin doc without promoting to superadmin or granting SOS sensitive
+    const appRes = await migrateLegacyAdmins({ dryRun: false });
+    assert.ok(appRes.migratedCount >= 1);
+    const createdAdmin = await Admin.findOne({ userId: legacyUser._id });
+    assert.ok(createdAdmin);
+    assert.equal(createdAdmin.role, 'admin', 'Migration must never promote legacy admins to superadmin');
+    assert.ok(!createdAdmin.permissions.includes('sos_sensitive'));
+
+    assert.equal((await fetch(`${baseUrl}/api/admin/users`, { headers: { Authorization: `Bearer ${legTok}` } })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/admin/export/users`, { headers: { Authorization: `Bearer ${legTok}` } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/sos/admin/all`, { headers: { Authorization: `Bearer ${legTok}` } })).status, 403);
+
+    // 4. Disabling Admin record revokes access immediately
+    await Admin.findByIdAndUpdate(createdAdmin._id, { disabled: true });
+    assert.equal((await fetch(`${baseUrl}/api/admin/users`, { headers: { Authorization: `Bearer ${legTok}` } })).status, 403);
+
+    // 5. Seeker persistent pending ratings across app close/reopen (GET /api/ratings/pending)
+    pendRide = await Ride.create({
+      providerId: normalUser1._id,
+      college: 'RNS Institute of Technology',
+      pickup: { type: 'Point', coordinates: [77.52, 12.90], address: 'Gate 1' },
+      drop: { type: 'Point', coordinates: [77.57, 12.95], address: 'Metro' },
+      date: new Date(Date.now() - 86400000),
+      time: '09:00',
+      seatsAvailable: 1,
+      totalSeats: 2,
+      costPerSeat: 40,
+      status: 'completed',
+      completedAt: new Date(Date.now() - 3600000),
+    });
+    pendBooking = await Booking.create({
+      rideId: pendRide._id,
+      seekerId: normalUser2._id,
+      providerId: normalUser1._id,
+      seats: 1,
+      status: 'accepted',
+    });
+
+    const freshSeek = await User.findById(normalUser2._id).select('currentSessionSeed');
+    const freshSeekTok = jwt.sign(
+      { userId: normalUser2._id.toString(), role: 'seeker', sessionSeed: freshSeek.currentSessionSeed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+
+    const pendBefore = await fetch(`${baseUrl}/api/ratings/pending`, {
+      headers: { Authorization: `Bearer ${freshSeekTok}` },
+    });
+    assert.equal(pendBefore.status, 200);
+    const pendBeforeJson = await pendBefore.json();
+    assert.ok(pendBeforeJson.pendingRatings.some((p) => p.rideId === String(pendRide._id) && p.targetId === String(normalUser1._id)));
+
+    // After submitting rating, ride is removed from GET /api/ratings/pending permanently
+    const submitRes = await fetch(`${baseUrl}/api/ratings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${freshSeekTok}` },
+      body: JSON.stringify({ rideId: String(pendRide._id), reviewedUser: String(normalUser1._id), rating: 5, comment: 'Great ride' }),
+    });
+    assert.equal(submitRes.status, 201);
+
+    const pendAfter = await fetch(`${baseUrl}/api/ratings/pending`, {
+      headers: { Authorization: `Bearer ${freshSeekTok}` },
+    });
+    assert.equal(pendAfter.status, 200);
+    const pendAfterJson = await pendAfter.json();
+    assert.equal(pendAfterJson.pendingRatings.some((p) => p.rideId === String(pendRide._id)), false);
+  } finally {
+    await Rating.deleteMany({ rideId: pendRide?._id });
+    if (pendBooking) await Booking.deleteOne({ _id: pendBooking._id });
+    if (pendRide) await Ride.deleteOne({ _id: pendRide._id });
+    await Admin.deleteMany({ userId: legacyUser._id });
+    await User.deleteOne({ _id: legacyUser._id });
   }
 });

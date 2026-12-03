@@ -313,6 +313,7 @@ export const cancelBooking     = (id, reason) => request(`/booking/${id}/cancel`
 
 // ── Ratings ───────────────────────────────────────────
 export const submitRating      = (body) => request('/ratings', { method:'POST', body: JSON.stringify(body) });
+export const getPendingRatings = ()     => request('/ratings/pending');
 export const getMyRatings      = ()     => request('/ratings/my-ratings');
 
 // ── KYC ───────────────────────────────────────────────
