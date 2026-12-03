@@ -11,7 +11,6 @@ import { useAuth } from '../context/AuthContext';
 import { Input, Btn, Alert, TogglePill } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import { INDIAN_COLLEGES } from '../data/colleges';
-import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
 import ImageEditorModal from '../components/ImageEditorModal';
 import * as api from '../services/api';
 
@@ -292,8 +291,12 @@ export default function RegisterScreen({ navigation }) {
       const uploadedDocs = {};
       const regUploadTokens = {};
       setUploading(true);
-      // Profile photo stays separate from private KYC document storage
-      if (selfieUri) uploadedDocs.profilePhoto = await uploadToCloudinaryWithRetry(selfieUri);
+      // Registration selfie is staged privately via KYC staging endpoint (never unsigned Cloudinary)
+      if (selfieUri) {
+        const selfieRes = await api.uploadRegistrationKycDocument(selfieUri, 'selfie');
+        uploadedDocs.selfie = selfieRes.storedRef;
+        if (selfieRes.regUploadToken) regUploadTokens.selfie = selfieRes.regUploadToken;
+      }
       if (kycDocs && kycDocs.license) {
         const licRes = await api.uploadRegistrationKycDocument(kycDocs.license, 'drivingLicense');
         uploadedDocs.drivingLicense = licRes.storedRef;
@@ -323,7 +326,8 @@ export default function RegisterScreen({ navigation }) {
         isCustomCollege: Boolean(isCustomCollege),
         password, role, usn: usn.trim() || 'STUDENT', gender,
         emergencyContact: emergency.trim(),
-        profilePhoto: uploadedDocs.profilePhoto || null,
+        selfie: uploadedDocs.selfie || null,
+        profilePhoto: uploadedDocs.selfie || null,
         ...(primaryVehicle ? {
           vehicleNumber:  primaryVehicle.vehicleNumber,
           vehicleName:    primaryVehicle.vehicleName,

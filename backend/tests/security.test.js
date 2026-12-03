@@ -1881,7 +1881,7 @@ test('FINAL GATE (Private Registration KYC & Ownership Binding): Rejects public 
       phone: `99111${String(ts).slice(-5)}`,
       role: 'seeker',
       college: 'RNS Institute of Technology (RNSIT)',
-      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       collegeIdCard: 'https://res.cloudinary.com/demo/image/upload/fake_id.jpg'
     })
   });
@@ -1900,7 +1900,7 @@ test('FINAL GATE (Private Registration KYC & Ownership Binding): Rejects public 
       phone: `99222${String(ts).slice(-5)}`,
       role: 'seeker',
       college: 'RNS Institute of Technology (RNSIT)',
-      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       collegeIdCard: uploadData.storedRef
     })
   });
@@ -1918,7 +1918,7 @@ test('FINAL GATE (Private Registration KYC & Ownership Binding): Rejects public 
       role: 'seeker',
       college: 'RNS Institute of Technology (RNSIT)',
       usn: '1RN22CS077',
-      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       collegeIdCard: uploadData.storedRef,
       regUploadTokens: { collegeIdCard: uploadData.regUploadToken }
     })
@@ -1927,11 +1927,12 @@ test('FINAL GATE (Private Registration KYC & Ownership Binding): Rejects public 
   const createdUser = await User.findOne({ email: `verified.${ts}@rnsit.ac.in` });
   assert.ok(createdUser);
   assert.equal(createdUser.kycDocuments.collegeIdCard, uploadData.storedRef);
-  assert.equal(createdUser.profilePhoto, 'https://res.cloudinary.com/demo/image/upload/avatar.jpg');
-  assert.equal(createdUser.kycDocuments.selfie, null);
+  assert.ok(createdUser.profilePhoto.startsWith('private://kyc_private/'));
+  assert.equal(createdUser.kycDocuments.selfie, createdUser.profilePhoto);
 
-  // Cleanup created registration test user & doc
+  // Cleanup created registration test user & docs
   const KycDocument = require('../kyc/kycDocument.model');
+  await KycDocument.deleteMany({ ownerId: createdUser._id });
   await KycDocument.deleteOne({ docId: uploadData.docId });
   await User.deleteOne({ _id: createdUser._id });
 });
@@ -2036,7 +2037,7 @@ test('FINAL GATE (Atomic KYC Document Claim Concurrency): Concurrent registratio
     role: 'seeker',
     college: 'RNS Institute of Technology (RNSIT)',
     usn: `1RN22CS9${suffix}`,
-    profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+    profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     collegeIdCard: uploadData.storedRef,
     regUploadTokens: { collegeIdCard: uploadData.regUploadToken },
   });
@@ -2085,7 +2086,7 @@ test('FINAL GATE (Atomic KYC Document Claim Concurrency): Concurrent registratio
       phone: `97444${String(ts).slice(-5)}`,
       role: 'provider',
       college: 'RNS Institute of Technology (RNSIT)',
-      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       collegeIdCard: rbUpload.storedRef,
       regUploadTokens: { collegeIdCard: rbUpload.regUploadToken },
       drivingLicense: 'https://evil.example.com/public-dl.png', // Fails AFTER collegeIdCard claim -> triggers rollback
@@ -2147,7 +2148,7 @@ test('FINAL GATE (Signed KYC Version Binding): Verifies docId + sha256 binding, 
       phone: `96555${String(ts).slice(-5)}`,
       role: 'seeker',
       college: 'RNS Institute of Technology (RNSIT)',
-      profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+      profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       collegeIdCard: stageRes.storedRef,
       regUploadTokens: { collegeIdCard: stageRes.regUploadToken },
     }),
@@ -2558,7 +2559,7 @@ test('REGISTRATION OTP: College Email OTP flow is mandatory (phone OTP removed) 
         phone: testPhone,
         role: 'seeker',
         college: 'RNS Institute of Technology (RNSIT)',
-        profilePhoto: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+        profilePhoto: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
         collegeIdCard: 'https://res.cloudinary.com/demo/image/upload/id.jpg',
         emailVerificationToken: 'forged_token_abc',
       }),
@@ -4221,5 +4222,130 @@ test('TASK 1 (No Admin Self-Registration): Public /api/auth/register rejects adm
       await Admin.deleteMany({ userId: createdUid });
       await User.deleteOne({ _id: createdUid });
     }
+  }
+});
+
+test('TASK 2 (Authenticated Media Upload & Staged Selfie): Rejects unauth/forged files, uploads signed type=authenticated media & binds staged selfie privately', async () => {
+  const mediaRouter = require('../media/media.routes');
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
+  const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF', 'utf8');
+  const exeBytes = Buffer.from('4d5a90000300000004000000ffff0000', 'hex');
+
+  // 1. Unauthenticated /api/media/upload rejected with 401
+  const fUnauth = new FormData();
+  fUnauth.append('file', new Blob([pngBytes], { type: 'image/png' }), 'test.png');
+  const unauthRes = await fetch(`${baseUrl}/api/media/upload`, { method: 'POST', body: fUnauth });
+  assert.equal(unauthRes.status, 401);
+
+  // 2. Forged PE/EXE or plain text rejected with 400
+  const fBad = new FormData();
+  fBad.append('file', new Blob([exeBytes], { type: 'image/png' }), 'fake.png');
+  const badRes = await fetch(`${baseUrl}/api/media/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+    body: fBad,
+  });
+  assert.equal(badRes.status, 400);
+  assert.equal((await badRes.json()).code, 'INVALID_MEDIA_SIGNATURE');
+
+  // 3. Valid PNG and PDF call signed server-side uploader with type='authenticated' & return signed URL
+  const capturedCalls = [];
+  mediaRouter.setMediaUploaderForTesting(async (opts) => {
+    capturedCalls.push({ type: opts.type, resourceType: opts.resourceType, publicId: opts.publicId, mime: opts.sig.mime });
+    return {
+      publicId: opts.publicId,
+      resourceType: opts.resourceType,
+      type: 'authenticated',
+      url: `https://res.cloudinary.com/demo/${opts.resourceType}/authenticated/s--signed--/${opts.publicId}`,
+      expiresAt: new Date(opts.expiresAtSec * 1000).toISOString(),
+    };
+  });
+
+  try {
+    const fPng = new FormData();
+    fPng.append('file', new Blob([pngBytes], { type: 'image/png' }), 'community.png');
+    const pngRes = await fetch(`${baseUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: fPng,
+    });
+    assert.equal(pngRes.status, 201);
+    const pngJson = await pngRes.json();
+    assert.equal(pngJson.deliveryType, 'authenticated');
+    assert.ok(pngJson.url.includes('/authenticated/s--signed--/'));
+
+    const fPdf = new FormData();
+    fPdf.append('file', new Blob([pdfBytes], { type: 'application/pdf' }), 'notes.pdf');
+    const pdfRes = await fetch(`${baseUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: fPdf,
+    });
+    assert.equal(pdfRes.status, 201);
+    const pdfJson = await pdfRes.json();
+    assert.equal(pdfJson.mime, 'application/pdf');
+    assert.equal(pdfJson.resourceType, 'raw');
+    assert.equal(capturedCalls.length, 2);
+    assert.equal(capturedCalls[0].type, 'authenticated');
+    assert.equal(capturedCalls[1].type, 'authenticated');
+  } finally {
+    mediaRouter.setMediaUploaderForTesting(null);
+  }
+
+  // 4. Staged selfie upload during registration -> private storage + signed token access ONLY
+  const fSelfie = new FormData();
+  fSelfie.append('docType', 'selfie');
+  fSelfie.append('document', new Blob([pngBytes], { type: 'image/png' }), 'selfie.png');
+  const selfieUp = await fetch(`${baseUrl}/api/kyc/register-upload`, { method: 'POST', body: fSelfie });
+  assert.equal(selfieUp.status, 201);
+  const selfieData = await selfieUp.json();
+  assert.ok(selfieData.storedRef.startsWith('private://kyc_private/'));
+  assert.ok(selfieData.regUploadToken);
+
+  const fId = new FormData();
+  fId.append('docType', 'collegeIdCard');
+  fId.append('document', new Blob([pngBytes], { type: 'image/png' }), 'id.png');
+  const idData = await fetch(`${baseUrl}/api/kyc/register-upload`, { method: 'POST', body: fId }).then(r => r.json());
+
+  const ts = Date.now() + 402;
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Selfie Privacy Student',
+      email: `selfie.priv.${ts}@rnsit.ac.in`,
+      password: 'Password123!',
+      phone: `96555${String(ts).slice(-5)}`,
+      role: 'seeker',
+      college: 'RNS Institute of Technology (RNSIT)',
+      selfie: selfieData.storedRef,
+      profilePhoto: selfieData.storedRef,
+      collegeIdCard: idData.storedRef,
+      regUploadTokens: { selfie: selfieData.regUploadToken, collegeIdCard: idData.regUploadToken },
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const regJson = await regRes.json();
+  const newUid = regJson.user.id;
+  try {
+    assert.equal(regJson.user.profilePhoto, selfieData.storedRef);
+    const dbU = await User.findById(newUid);
+    assert.equal(dbU.kycDocuments.selfie, selfieData.storedRef);
+
+    // Signed URL endpoint issues short-lived token & serves private selfie bytes
+    const sigRes = await fetch(`${baseUrl}/api/kyc/document/${newUid}/selfie/signed-url`, {
+      headers: { Authorization: `Bearer ${regJson.token}` },
+    });
+    assert.equal(sigRes.status, 200);
+    const sigJson = await sigRes.json();
+    const imgRes = await fetch(`${baseUrl}${sigJson.signedUrl}`);
+    assert.equal(imgRes.status, 200);
+
+    // Unauthenticated access blocked
+    const anonRes = await fetch(`${baseUrl}/api/kyc/document/${newUid}/selfie`);
+    assert.equal(anonRes.status, 401);
+  } finally {
+    await KycDocument.deleteMany({ ownerId: newUid });
+    await User.deleteOne({ _id: newUid });
   }
 });

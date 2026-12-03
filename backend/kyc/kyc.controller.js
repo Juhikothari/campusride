@@ -87,6 +87,40 @@ function validateImageSignature(buffer) {
 }
 
 /**
+ * Validates uploaded media buffer (JPEG, PNG, or PDF) using magic bytes.
+ */
+function validateMediaSignature(buffer) {
+  if (!buffer || !Buffer.isBuffer(buffer)) {
+    return { valid: false, reason: 'Missing or invalid file buffer' };
+  }
+  if (buffer.length < 5) {
+    return { valid: false, reason: 'File buffer too small to be a valid image or PDF' };
+  }
+  const MAX_MEDIA_SIZE = 10 * 1024 * 1024; // 10 MB
+  if (buffer.length > MAX_MEDIA_SIZE) {
+    return { valid: false, reason: `File size exceeds maximum allowed limit of 10MB` };
+  }
+
+  // PDF: %PDF- (25 50 44 46 2D)
+  if (
+    buffer[0] === 0x25 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x44 &&
+    buffer[3] === 0x46 &&
+    buffer[4] === 0x2D
+  ) {
+    return { valid: true, mime: 'application/pdf', ext: 'pdf' };
+  }
+
+  const imgSig = validateImageSignature(buffer);
+  if (imgSig.valid && ['image/jpeg', 'image/png'].includes(imgSig.mime)) {
+    return imgSig;
+  }
+
+  return { valid: false, reason: 'Unsupported file type. Only genuine JPEG, PNG, and PDF files are allowed.' };
+}
+
+/**
  * Saves validated image buffer to private storage directory using a server-controlled identifier
  * and creates an ownership-bound KycDocument registry record.
  */
@@ -942,7 +976,7 @@ exports.deleteDocument = async (req, res) => {
   }
 };
 
-const REG_KYC_DOC_TYPES = ['collegeIdCard', 'drivingLicense', 'aadhar', 'vehiclePhoto'];
+const REG_KYC_DOC_TYPES = ['collegeIdCard', 'drivingLicense', 'aadhar', 'vehiclePhoto', 'selfie'];
 const STAGING_TTL_MS = 30 * 60 * 1000;
 
 /**
@@ -1188,3 +1222,5 @@ exports.releaseFailedRegistrationDocuments = async (claimedItems = [], ownerId) 
 };
 
 exports.cleanupExpiredStagingKycUploads = cleanupExpiredStagingKycUploads;
+exports.validateImageSignature = validateImageSignature;
+exports.validateMediaSignature = validateMediaSignature;

@@ -377,6 +377,42 @@ export const uploadKycDocument = async (uri, docType) => {
 export const submitKyc         = (body) => request('/kyc/submit', { method:'POST', body: JSON.stringify(body) });
 export const getKycStatus      = ()     => request('/kyc/status');
 
+// ── Authenticated Backend Media Uploads (never unsigned direct Cloudinary) ──
+export const uploadAuthenticatedMedia = async (uri, { type = 'image', timeoutMs = 30000 } = {}) => {
+  if (!uri || typeof uri !== 'string') throw new Error('Invalid media URI provided for upload');
+  if (uri.startsWith('http://') || uri.startsWith('https://')) return { url: uri };
+
+  const token = await getToken();
+  if (!token) throw new Error('Authentication required for media upload');
+
+  const filename = uri.split('/').pop() || `upload_${Date.now()}.${type === 'pdf' ? 'pdf' : 'jpg'}`;
+  const fileExt = filename.split('.').pop()?.toLowerCase() || (type === 'pdf' ? 'pdf' : 'jpg');
+  const mimeType = fileExt === 'png'
+    ? 'image/png'
+    : (fileExt === 'pdf' || type === 'pdf')
+      ? 'application/pdf'
+      : 'image/jpeg';
+
+  const formData = new FormData();
+  formData.append('file', { uri, name: filename, type: mimeType });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}/media/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || `Upload failed (${res.status})`);
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 // ── Community ─────────────────────────────────────────
 export const getCommunityPosts   = (type)        => request('/community' + (type ? `?type=${encodeURIComponent(type)}` : ''));
 export const createCommunityPost = (body)        => request('/community', { method:'POST', body: JSON.stringify(body) });

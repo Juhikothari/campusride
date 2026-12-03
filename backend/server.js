@@ -884,6 +884,7 @@ app.use('/api/ride',          require('./rides/rides.routes'));
 app.use('/api/booking',       require('./bookings/bookings.routes'));
 app.use('/api/ratings',       require('./ratings/ratings.routes'));
 app.use('/api/kyc',           require('./kyc/kyc.routes'));
+app.use('/api/media',         require('./media/media.routes'));
 app.use('/api/tracking',      require('./tracking/tracking.routes'));
 app.use('/api/chat',          require('./chat/chat.routes'));
 app.use('/api/admin',         require('./admin/admin.routes'));

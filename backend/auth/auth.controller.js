@@ -266,6 +266,7 @@ const register = async (req, res) => {
     let boundLicense = null;
     let boundAadhar = null;
     let boundVehiclePhoto = null;
+    let boundSelfie = null;
 
     const claimOrRollback = async (payload, token, docType) => {
       if (!payload) return null;
@@ -279,6 +280,12 @@ const register = async (req, res) => {
     };
 
     try {
+      if (effectivePhoto) {
+        const resClaim = await claimOrRollback(effectivePhoto, tokensMap.selfie || tokensMap.profilePhoto, 'selfie');
+        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
+        boundSelfie = resClaim.storedRef;
+      }
+
       if (collegeIdCard) {
         const resClaim = await claimOrRollback(collegeIdCard, tokensMap.collegeIdCard, 'collegeIdCard');
         if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
@@ -311,11 +318,6 @@ const register = async (req, res) => {
       const vName = vehicleName ? vehicleName.trim() : 'Vehicle';
       const vType = req.body.vehicleType || 'car';
 
-      // Keep public profile photo URL separate from private KYC document references
-      const privateSelfieRef = effectivePhoto && !effectivePhoto.startsWith('http://') && !effectivePhoto.startsWith('https://')
-        ? effectivePhoto
-        : null;
-
       const user = new User({
         _id: newUserId,
         name,
@@ -326,13 +328,13 @@ const register = async (req, res) => {
         college: normalizeCollege(college),
         gender: gender || 'prefer_not_to_say',
         usn: usn || '',
-        profilePhoto: effectivePhoto,
+        profilePhoto: boundSelfie,
         kycStatus,
         kycDocuments: {
           aadhar:         boundAadhar,
           drivingLicense: boundLicense,
           collegeIdCard:  boundCollegeId,
-          selfie:         privateSelfieRef,
+          selfie:         boundSelfie,
           vehiclePhoto:   boundVehiclePhoto,
           vehicleNumber:  vNum,
           vehicleName:    vNum ? vName : null,

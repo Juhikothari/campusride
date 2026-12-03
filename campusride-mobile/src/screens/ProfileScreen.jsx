@@ -196,14 +196,20 @@ export default function ProfileScreen({ navigation }) {
     setUploadingPhoto(true);
     setPhotoUri(uri);
     try {
-      await api.updateProfile({ profilePhoto: uri });
-      setProfile(prev => prev ? { ...prev, profilePhoto: uri } : prev);
+      let finalPhoto = uri;
+      if (uri && !uri.startsWith('http://') && !uri.startsWith('https://') && !uri.startsWith('private://')) {
+        const uploaded = await api.uploadAuthenticatedMedia(uri, { type: 'image' });
+        if (uploaded?.url) finalPhoto = uploaded.url;
+      }
+      await api.updateProfile({ profilePhoto: finalPhoto });
+      setPhotoUri(finalPhoto);
+      setProfile(prev => prev ? { ...prev, profilePhoto: finalPhoto } : prev);
       const stored = await api.getUser();
-      if (stored) await api.setUser({ ...stored, profilePhoto: uri });
+      if (stored) await api.setUser({ ...stored, profilePhoto: finalPhoto });
       RNAlert.alert('✅ Selfie Updated', 'Your profile selfie has been saved successfully!');
     } catch (err) {
       console.error('Profile photo update error:', err);
-      RNAlert.alert('Saved Locally', 'Photo updated on device.');
+      RNAlert.alert('Upload Failed', err.message || 'Could not upload profile photo.');
     } finally {
       setUploadingPhoto(false);
     }
