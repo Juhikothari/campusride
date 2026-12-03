@@ -5145,3 +5145,127 @@ test('TASK 10: 15m access JWT + 30d rotating hashed refresh token, reuse detecti
     await User.deleteOne({ _id: uid });
   }
 });
+
+test('TASK 11: Admin can grant scoped rewards & users can view/claim them in their account securely', async () => {
+  const Reward = require('../rewards/reward.model');
+  const Notification = require('../notifications/notifications.model');
+
+  // 1. Regular user cannot access admin rewards endpoints
+  const nonAdminPost = await fetch(`${baseUrl}/api/admin/rewards`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenUser1}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Unauthorized Reward', targetType: 'all' }),
+  });
+  assert.equal(nonAdminPost.status, 403);
+
+  const nonAdminList = await fetch(`${baseUrl}/api/admin/rewards`, {
+    headers: { Authorization: `Bearer ${tokenUser1}` },
+  });
+  assert.equal(nonAdminList.status, 403);
+
+  const createdRewardIds = [];
+  try {
+    // 2. Verified admin grants a personal reward specifically to normalUser1
+    const userRewardRes = await fetch(`${baseUrl}/api/admin/rewards`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenAdmin}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Star Commuter Voucher',
+        valueLabel: '₹100 Voucher',
+        promoCode: 'HOGO100',
+        description: 'Zero-fee ride reward granted by Campus Admin.',
+        rewardType: 'voucher',
+        targetType: 'user',
+        targetUserId: normalUser1._id.toString(),
+        expiresInDays: 30,
+      }),
+    });
+    assert.equal(userRewardRes.status, 201);
+    const userRewardJson = await userRewardRes.json();
+    const userRewardId = userRewardJson.reward.id;
+    createdRewardIds.push(userRewardId);
+
+    // Grant a campus-wide reward visible to all accounts
+    const allRewardRes = await fetch(`${baseUrl}/api/admin/rewards`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenAdmin}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Green Campus Week Badge',
+        valueLabel: '50 Pts',
+        rewardType: 'points',
+        targetType: 'all',
+      }),
+    });
+    assert.equal(allRewardRes.status, 201);
+    const allRewardId = (await allRewardRes.json()).reward.id;
+    createdRewardIds.push(allRewardId);
+
+    // Grant a different-college reward that should not show up for User 1
+    const otherCollegeRes = await fetch(`${baseUrl}/api/admin/rewards`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenAdmin}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Other College Special',
+        targetType: 'college',
+        targetCollege: 'Completely Different Unrelated Institute',
+      }),
+    });
+    assert.equal(otherCollegeRes.status, 201);
+    const otherCollegeId = (await otherCollegeRes.json()).reward.id;
+    createdRewardIds.push(otherCollegeId);
+
+    // 3. User 1 sees personal + all rewards (NOT other-college reward); User 2 sees all (NOT User 1's personal reward)
+    const u1MyRes = await fetch(`${baseUrl}/api/rewards/my`, {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    });
+    assert.equal(u1MyRes.status, 200);
+    const u1Rewards = (await u1MyRes.json()).rewards;
+    assert.ok(u1Rewards.some((r) => String(r.id) === String(userRewardId) && r.promoCode === 'HOGO100'));
+    assert.ok(u1Rewards.some((r) => String(r.id) === String(allRewardId)));
+    assert.equal(u1Rewards.some((r) => String(r.id) === String(otherCollegeId)), false);
+    assert.equal(u1Rewards[0].claimedBy, undefined, 'Public reward response must not leak claimedBy array');
+
+    const u2MyRes = await fetch(`${baseUrl}/api/rewards/my`, {
+      headers: { Authorization: `Bearer ${tokenUser2}` },
+    });
+    assert.equal(u2MyRes.status, 200);
+    const u2Rewards = (await u2MyRes.json()).rewards;
+    assert.equal(u2Rewards.some((r) => String(r.id) === String(userRewardId)), false);
+    assert.ok(u2Rewards.some((r) => String(r.id) === String(allRewardId)));
+
+    // Notification created for User 1
+    const notif = await Notification.findOne({ userId: normalUser1._id, type: 'reward_granted' }).lean();
+    assert.ok(notif);
+
+    // 4. User 2 cannot claim User 1's personal reward (403)
+    const u2StealClaim = await fetch(`${baseUrl}/api/rewards/${userRewardId}/claim`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser2}` },
+    });
+    assert.equal(u2StealClaim.status, 403);
+
+    // 5. User 1 claims personal reward cleanly & admin sees claimedCount === 1
+    const u1Claim = await fetch(`${baseUrl}/api/rewards/${userRewardId}/claim`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    });
+    assert.equal(u1Claim.status, 200);
+    assert.equal((await u1Claim.json()).reward.claimed, true);
+
+    const adminList = await fetch(`${baseUrl}/api/admin/rewards`, {
+      headers: { Authorization: `Bearer ${tokenAdmin}` },
+    }).then((r) => r.json());
+    const foundPersonal = adminList.rewards.find((r) => String(r.id) === String(userRewardId));
+    assert.equal(foundPersonal.claimedCount, 1);
+
+    // 6. Admin deletes reward cleanly
+    const delRes = await fetch(`${baseUrl}/api/admin/rewards/${userRewardId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokenAdmin}` },
+    });
+    assert.equal(delRes.status, 200);
+  } finally {
+    await Reward.deleteMany({ _id: { $in: createdRewardIds } });
+    await Notification.deleteMany({ userId: { $in: [normalUser1._id, normalUser2._id] }, type: 'reward_granted' });
+  }
+});

@@ -4,6 +4,7 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const { isAdmin, isSuperAdmin, requirePermission } = require('./admin.middleware');
 const controller = require('./admin.controller');
+const rewardsController = require('../rewards/rewards.controller');
 
 // All routes require auth + verified admin role
 router.use(auth, isAdmin);
@@ -68,5 +69,10 @@ router.get('/colleges/pending',  requirePermission('rides', 'verifications'), co
 router.post('/colleges/approve', requirePermission('rides', 'verifications'), controller.approveCollege);
 router.post('/colleges/add',     requirePermission('rides', 'verifications'), controller.addCollege);
 router.delete('/colleges/:id',   isSuperAdmin, controller.deleteCollege);
+
+// ── Campus Rewards Management ────────────────────────────────────
+router.get('/rewards',        requirePermission('users'), rewardsController.adminListRewards);
+router.post('/rewards',       requirePermission('users'), rewardsController.adminCreateReward);
+router.delete('/rewards/:id', requirePermission('users'), rewardsController.adminDeleteReward);
 
 module.exports = router;

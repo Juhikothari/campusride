@@ -88,6 +88,21 @@ export function AdminMoreScreen({ navigation }) {
             </View>
             <Text style={styles.chevron}>›</Text>
           </TouchableOpacity>
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => navigation.navigate('AdminRewards')}
+            activeOpacity={0.7}
+          >
+            <View style={styles.menuLeft}>
+              <Text style={styles.menuIcon}>🎁</Text>
+              <View>
+                <Text style={styles.menuTitle}>Campus Rewards</Text>
+                <Text style={styles.menuSub}>Grant perks, vouchers & points directly to user accounts</Text>
+              </View>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Section 2: Integrity & Audit */}

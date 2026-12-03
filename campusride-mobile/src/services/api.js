@@ -568,6 +568,10 @@ export const sendChatMessage     = (message, anonymous = false, fileAttachment =
   });
 export const deleteChatMessage   = (id)          => request(`/community/chat/${id}`, { method:'DELETE' });
 
+// ── Rewards ───────────────────────────────────────────
+export const getMyRewards  = () => request('/rewards/my');
+export const claimMyReward = (id) => request(`/rewards/${id}/claim`, { method: 'POST' });
+
 // ── Notifications ─────────────────────────────────────
 export const getNotifications  = ()     => request('/notifications');
 export const markNotificationsRead = () => request('/notifications/read-all', { method:'PUT' });

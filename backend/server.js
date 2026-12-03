@@ -933,6 +933,7 @@ app.use('/api/alerts',        require('./alerts/alerts.routes'));
 app.use('/api/sos',           require('./sos/sos.routes'));
 app.use('/api/incidents',     require('./incidents/incidents.routes'));
 app.use('/api/notifications', require('./notifications/notifications.routes'));
+app.use('/api/rewards',       require('./rewards/rewards.routes'));
 app.use('/api/community',     require('./community/community.routes'));
 app.use('/api/chatbot',       require('./chatbot/chatbot.routes'));
 app.use('/api/colleges',      require('./colleges/colleges.routes'));

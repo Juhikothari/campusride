@@ -637,6 +637,32 @@ export default function ProfileScreen({ navigation }) {
 
 
 
+        {/* Campus Rewards Shortcut */}
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Rewards')}
+          activeOpacity={0.75}
+          style={{
+            backgroundColor: isDark ? '#142536' : '#FFFFFF',
+            borderColor: isDark ? '#223A54' : '#D1DCE8',
+            borderWidth: 1,
+            borderRadius: radius.lg,
+            padding: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text style={{ fontSize: 22 }}>🎁</Text>
+            <View>
+              <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '800' }}>Campus Rewards & Perks</Text>
+              <Text style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: 11, marginTop: 1 }}>View & claim admin-granted rewards in your account</Text>
+            </View>
+          </View>
+          <Text style={{ color: colors.accent, fontSize: 18, fontWeight: '700' }}>›</Text>
+        </TouchableOpacity>
+
         {/* Actions */}
         <Btn label="Sign Out" onPress={handleLogout} variant="danger" style={{ marginTop: 8, marginBottom: 32 }} />
       </ScrollView>
