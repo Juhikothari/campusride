@@ -1,29 +1,144 @@
 // backend/community/community.controller.js
 // Scoped per college, supports walk joins with USN, deletes, and replies
 const Post = require('./community.model');
+const ChatMsg = require('./chatmsg.model');
 const User = require('../users/users.model');
+const College = require('../colleges/colleges.model');
 const { sendServerError } = require('../utils/sanitize');
+const { normalizeStoredMediaItem } = require('../utils/mediaRef');
+const { resolveAdminAuthorization } = require('../admin/admin.middleware');
 
-const isCommunityAuthorized = (user, reqRole) => {
-  if (!user) return false;
-  if (user.role === 'admin' || reqRole === 'admin') return true;
-  return user.kycStatus === 'approved';
+const ALL_COLLEGES_SCOPE = '__all__';
+
+const normalizeCollegeSlug = (value) => {
+  const clean = String(value || '').trim().toLowerCase();
+  if (!clean) return '';
+  if (clean === 'all' || clean === '__all__') return ALL_COLLEGES_SCOPE;
+  return clean;
 };
 
-// GET /api/community  — list posts for logged-in user's college (KYC verified only)
+const toCollegeRoom = (collegeLower) => `college-${String(collegeLower || '').trim().toLowerCase().replace(/\s+/g, '-')}`;
+
+const emitToCollegeTarget = (io, targetCollegeLower, eventName, payload) => {
+  if (!io || !targetCollegeLower) return;
+  if (targetCollegeLower === ALL_COLLEGES_SCOPE) {
+    try {
+      const rooms = io.sockets?.adapter?.rooms;
+      if (rooms && typeof rooms.forEach === 'function') {
+        rooms.forEach((_, roomName) => {
+          if (typeof roomName === 'string' && roomName.startsWith('college-')) {
+            io.to(roomName).emit(eventName, payload);
+          }
+        });
+      }
+      io.to(toCollegeRoom(ALL_COLLEGES_SCOPE)).emit(eventName, payload);
+    } catch (_) {}
+    return;
+  }
+  io.to(toCollegeRoom(targetCollegeLower)).emit(eventName, payload);
+};
+
+const getActorAccess = async (userId) => {
+  const authCtx = await resolveAdminAuthorization(userId);
+  const user = authCtx?.user;
+  const isVerifiedAdmin = Boolean(authCtx?.isVerifiedAdmin && authCtx?.isActive);
+  const isKycApproved = Boolean(user && authCtx?.isActive && user.kycStatus === 'approved');
+  return {
+    authCtx,
+    user,
+    isActive: Boolean(authCtx?.isActive),
+    isVerifiedAdmin,
+    isKycApproved,
+    isAuthorized: Boolean(user && authCtx?.isActive && (isVerifiedAdmin || isKycApproved)),
+  };
+};
+
+// GET /api/community/colleges — verified admin list of colleges for multi-college community moderation & broadcasting
+exports.getCommunityColleges = async (req, res) => {
+  try {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isVerifiedAdmin) {
+      return res.status(403).json({
+        code: 'ADMIN_REQUIRED',
+        message: 'Verified active administrator access required to view all campus communities.',
+      });
+    }
+
+    const [approvedColleges, userColleges, postColleges, chatColleges] = await Promise.all([
+      College.find({ status: 'approved' }).select('name short city').lean(),
+      User.distinct('college', { college: { $nin: [null, ''] } }),
+      Post.distinct('college', { college: { $nin: [null, '', ALL_COLLEGES_SCOPE] } }),
+      ChatMsg.distinct('college', { college: { $nin: [null, '', ALL_COLLEGES_SCOPE] } }),
+    ]);
+
+    const collegeMap = new Map();
+    const upsertCollege = (rawName, extra = {}) => {
+      const display = String(rawName || '').trim();
+      if (!display) return;
+      const key = display.toLowerCase();
+      if (key === ALL_COLLEGES_SCOPE || key === 'all') return;
+      if (!collegeMap.has(key)) {
+        collegeMap.set(key, {
+          key,
+          name: display,
+          short: extra.short || '',
+          city: extra.city || '',
+        });
+      }
+    };
+
+    approvedColleges.forEach((c) => upsertCollege(c.name, { short: c.short, city: c.city }));
+    [...userColleges, ...postColleges, ...chatColleges].forEach((name) => upsertCollege(name));
+
+    const colleges = Array.from(collegeMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+    res.json({ colleges });
+  } catch (err) {
+    sendServerError(res, err);
+  }
+};
+
+// GET /api/community  — list posts for logged-in user's college (+ all-college announcements), or any/all colleges for verified admins
 exports.getPosts = async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select('college role kycStatus');
-    if (!isCommunityAuthorized(user, req.user.role)) {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isActive) {
+      return res.status(403).json({ message: 'Account is blocked, suspended, or inactive.' });
+    }
+    if (!actor.isAuthorized) {
       return res.status(403).json({
         code: 'KYC_REQUIRED',
         message: 'Your KYC must be verified by campus admin before accessing Campus Community.',
       });
     }
-    if (!user?.college) return res.status(400).json({ message: 'College not found for user' });
 
-    const normalizedCollege = user.college.trim().toLowerCase();
-    const queryFilter = { college: normalizedCollege };
+    const user = actor.user;
+    const normalizedUserCollege = normalizeCollegeSlug(user?.college);
+    if (!actor.isVerifiedAdmin && !normalizedUserCollege) {
+      return res.status(400).json({ message: 'College not found for user' });
+    }
+
+    const requestedCollegeRaw = req.query?.college !== undefined ? String(req.query.college).trim() : '';
+    const requestedCollege = normalizeCollegeSlug(requestedCollegeRaw);
+
+    const queryFilter = {};
+    if (actor.isVerifiedAdmin) {
+      if (requestedCollege && requestedCollege !== 'all') {
+        if (requestedCollege === ALL_COLLEGES_SCOPE) {
+          queryFilter.college = ALL_COLLEGES_SCOPE;
+        } else {
+          queryFilter.college = requestedCollege;
+        }
+      }
+      // If omitted or 'all', verified admin sees posts across ALL colleges + __all__ broadcasts
+    } else {
+      if (requestedCollege && requestedCollege !== 'all' && requestedCollege !== ALL_COLLEGES_SCOPE && requestedCollege !== normalizedUserCollege) {
+        return res.status(403).json({
+          code: 'COLLEGE_FORBIDDEN',
+          message: 'Access denied: You can only view your own college campus community.',
+        });
+      }
+      queryFilter.college = { $in: [normalizedUserCollege, ALL_COLLEGES_SCOPE] };
+    }
 
     // If 'walk' requested, filter to walk only; visible until (scheduledAt || createdAt) + 4 hours
     if (req.query.type === 'walk') {
@@ -49,31 +164,73 @@ exports.getPosts = async (req, res) => {
     }
 
     const posts = await Post.find(queryFilter)
-      .populate('author', 'name college usn')
+      .populate('author', 'name college usn role')
       .populate('joinedUsers.userId', 'name college')
       .sort({ createdAt: -1 })
-      .limit(100);
+      .limit(120);
 
-    res.json(posts);
+    const requesterId = String(req.user.userId);
+    const sanitizedPosts = posts.map((p) => {
+      const obj = p.toObject();
+      if (obj.anonymous && !actor.isVerifiedAdmin) {
+        const isAuthor = String(obj.author?._id || obj.author || '') === requesterId;
+        if (!isAuthor) {
+          obj.author = {
+            _id: null,
+            name: 'Anonymous',
+            usn: '',
+            college: obj.college,
+          };
+        }
+      }
+      obj.isAllColleges = obj.college === ALL_COLLEGES_SCOPE;
+      return obj;
+    });
+
+    res.json(sanitizedPosts);
   } catch (err) {
     sendServerError(res, err);
   }
 };
 
-// POST /api/community  — create a post, store college on it
+// POST /api/community  — create a post, storing college (or '__all__' for verified admin broadcasts)
 exports.createPost = async (req, res) => {
   try {
-    const { content, type, anonymous, attachments, scheduledAt } = req.body;
-    if (!content?.trim()) return res.status(400).json({ message: 'Content is required' });
+    const { content, type, anonymous, attachments, scheduledAt, college, targetScope } = req.body || {};
+    if (!content?.trim() && (!Array.isArray(attachments) || attachments.length === 0)) {
+      return res.status(400).json({ message: 'Content is required' });
+    }
 
-    const user = await User.findById(req.user.userId).select('college role kycStatus');
-    if (!isCommunityAuthorized(user, req.user.role)) {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isActive) {
+      return res.status(403).json({ message: 'Account is blocked, suspended, or inactive.' });
+    }
+    if (!actor.isAuthorized) {
       return res.status(403).json({
         code: 'KYC_REQUIRED',
         message: 'Your KYC must be verified by campus admin before posting in Campus Community.',
       });
     }
-    if (!user?.college) return res.status(400).json({ message: 'College not found for user' });
+
+    const user = actor.user;
+    const normalizedUserCollege = normalizeCollegeSlug(user?.college);
+
+    let targetCollege = normalizedUserCollege;
+    if (actor.isVerifiedAdmin) {
+      const requestedTarget = normalizeCollegeSlug(targetScope === 'all' ? ALL_COLLEGES_SCOPE : college);
+      targetCollege = requestedTarget || normalizedUserCollege || ALL_COLLEGES_SCOPE;
+    } else {
+      if (!normalizedUserCollege) {
+        return res.status(400).json({ message: 'College not found for user' });
+      }
+      const attemptedScope = normalizeCollegeSlug(targetScope === 'all' ? ALL_COLLEGES_SCOPE : college);
+      if (attemptedScope && attemptedScope !== normalizedUserCollege) {
+        return res.status(403).json({
+          code: 'ADMIN_REQUIRED',
+          message: 'Only verified administrators can post to all colleges or another campus.',
+        });
+      }
+    }
 
     let cleanType = type || 'tip';
     const allowed = ['tip', 'landmark', 'alert', 'walk', 'general', 'question'];
@@ -85,33 +242,52 @@ exports.createPost = async (req, res) => {
       if (!Number.isNaN(d.getTime())) parsedScheduledAt = d;
     }
 
+    const rawAttachments = Array.isArray(attachments) ? attachments.slice(0, 5) : [];
+    const safeAttachments = [];
+    for (const att of rawAttachments) {
+      const normalized = normalizeStoredMediaItem(att, { defaultKind: att?.type === 'pdf' ? 'pdf' : 'image' });
+      if (normalized.error) {
+        return res.status(400).json({ message: normalized.error, code: normalized.code });
+      }
+      safeAttachments.push({
+        publicId: normalized.value.publicId,
+        resourceType: normalized.value.resourceType,
+        type: normalized.value.type || (normalized.value.resourceType === 'raw' ? 'pdf' : 'image'),
+        name: normalized.value.name || (normalized.value.resourceType === 'raw' ? 'document.pdf' : 'image.jpg'),
+      });
+    }
+
     const post = new Post({
       author:      req.user.userId,
-      college:     user.college.trim().toLowerCase(),
-      content:     content.trim(),
+      college:     targetCollege,
+      content:     (content && content.trim()) ? content.trim() : 'Shared an attachment',
       type:        cleanType,
       anonymous:   !!anonymous,
-      attachments: attachments || [],
+      attachments: safeAttachments,
       ...(parsedScheduledAt ? { scheduledAt: parsedScheduledAt } : {}),
     });
 
     await post.save();
-    await post.populate('author', 'name college usn');
+    await post.populate('author', 'name college usn role');
 
-    // Notify all college members via socket of new post
+    const responseObj = post.toObject();
+    responseObj.isAllColleges = responseObj.college === ALL_COLLEGES_SCOPE;
+
+    // Notify target college(s) via socket of new post
     try {
       const io = req.app.get('io');
       if (io) {
-        const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
-        io.to(collegeRoom).emit('new-community-post', {
-          post,
-          college: user.college,
-          authorId: req.user.userId,
-        });
+        const socketPayload = {
+          post: responseObj,
+          college: targetCollege,
+          isAllColleges: targetCollege === ALL_COLLEGES_SCOPE,
+          authorId: responseObj.anonymous ? null : req.user.userId,
+        };
+        emitToCollegeTarget(io, targetCollege, 'new-community-post', socketPayload);
       }
     } catch (_) {}
 
-    res.status(201).json(post);
+    res.status(201).json(responseObj);
   } catch (err) {
     sendServerError(res, err);
   }
@@ -120,12 +296,17 @@ exports.createPost = async (req, res) => {
 // POST / PATCH /api/community/:id/like - Track likes with toggle support
 exports.toggleLike = async (req, res) => {
   try {
-    const actor = await User.findById(req.user.userId).select('role kycStatus');
-    if (!isCommunityAuthorized(actor, req.user.role)) {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isAuthorized) {
       return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before interacting in Campus Community.' });
     }
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
+
+    const userCollege = normalizeCollegeSlug(actor.user?.college);
+    if (!actor.isVerifiedAdmin && post.college !== ALL_COLLEGES_SCOPE && post.college !== userCollege) {
+      return res.status(403).json({ message: 'Access denied to another campus post' });
+    }
 
     if (!post.likedBy) post.likedBy = [];
     const uid = req.user?.userId || req.user?.id || req.user?._id;
@@ -156,12 +337,18 @@ exports.addReply = async (req, res) => {
     const { content, anonymous } = req.body;
     if (!content?.trim()) return res.status(400).json({ message: 'Reply content required' });
 
-    const user = await User.findById(req.user.userId).select('name role kycStatus');
-    if (!isCommunityAuthorized(user, req.user.role)) {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isAuthorized) {
       return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before replying in Campus Community.' });
     }
+    const user = actor.user;
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
+
+    const userCollege = normalizeCollegeSlug(user?.college);
+    if (!actor.isVerifiedAdmin && post.college !== ALL_COLLEGES_SCOPE && post.college !== userCollege) {
+      return res.status(403).json({ message: 'Access denied to another campus post' });
+    }
 
     post.replies.push({
       authorId:   req.user.userId,
@@ -171,7 +358,7 @@ exports.addReply = async (req, res) => {
       createdAt:  new Date(),
     });
     await post.save();
-    await post.populate('author', 'name college usn');
+    await post.populate('author', 'name college usn role');
 
     // Notify post author and prior commenters
     const authorId = (post.author?._id || post.author || '').toString();
@@ -241,10 +428,11 @@ exports.deleteReply = async (req, res) => {
     const reply = post.replies.id(req.params.replyId);
     if (!reply) return res.status(404).json({ message: 'Comment not found' });
 
+    const actor = await getActorAccess(req.user.userId);
     const currentUserId = (req.user?.userId || req.user?.id || '').toString();
     const isReplyAuthor = (reply.authorId?._id || reply.authorId || '').toString() === currentUserId;
     const isPostAuthor  = (post.author?._id || post.author || '').toString() === currentUserId;
-    const isAdmin       = req.user?.role === 'admin';
+    const isAdmin       = actor.isVerifiedAdmin;
 
     if (!isReplyAuthor && !isPostAuthor && !isAdmin) {
       return res.status(403).json({ message: 'Not authorized to delete this comment' });
@@ -266,10 +454,11 @@ exports.toggleJoinWalk = async (req, res) => {
     if (!post) return res.status(404).json({ message: 'Walk request not found' });
     if (post.type !== 'walk') return res.status(400).json({ message: 'Can only join walk requests' });
 
-    const user = await User.findById(req.user.userId).select('name usn college role kycStatus');
-    if (!isCommunityAuthorized(user, req.user.role)) {
+    const actor = await getActorAccess(req.user.userId);
+    if (!actor.isAuthorized) {
       return res.status(403).json({ code: 'KYC_REQUIRED', message: 'Your KYC must be verified before joining Walk Together.' });
     }
+    const user = actor.user;
     const userIdStr = req.user.userId.toString();
 
     if (!post.joinedUsers) post.joinedUsers = [];
@@ -346,15 +535,16 @@ exports.toggleJoinWalk = async (req, res) => {
   }
 };
 
-// DELETE /api/community/:id  — delete own post
+// DELETE /api/community/:id  — delete own post (or verified admin)
 exports.deletePost = async (req, res) => {
   try {
+    const actor = await getActorAccess(req.user.userId);
     const post = await Post.findById(req.params.id);
     if (!post) return res.status(404).json({ message: 'Post not found' });
     const currentUserId = (req.user?.userId || req.user?.id || '').toString();
     const authorId = (post.author?._id || post.author || '').toString();
     const isOwner = authorId === currentUserId;
-    const isAdmin = req.user?.role === 'admin';
+    const isAdmin = actor.isVerifiedAdmin;
     if (!isOwner && !isAdmin) {
       return res.status(403).json({ message: 'You can only delete your own posts' });
     }

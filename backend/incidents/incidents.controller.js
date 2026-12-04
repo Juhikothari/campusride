@@ -2,6 +2,7 @@ const { notifyAdmins } = require('../notifications/notifications.helper');
 const User = require('../users/users.model');
 const Incident = require('./incidents.model');
 const { sendServerError } = require('../utils/sanitize');
+const { isExpiringSignedMediaUrl, normalizeStoredMediaItem } = require('../utils/mediaRef');
 
 function computeIncidentSeverity(type = '', subject = '', description = '') {
   const combined = `${type} ${subject} ${description}`.toLowerCase();
@@ -60,9 +61,28 @@ exports.reportIncident = async (req, res) => {
 
     // Server-side severity computation prevents client manipulation of urgency levels
     const determinedSeverity = computeIncidentSeverity(type, subject, description);
-    const safeEvidence = Array.isArray(evidence)
-      ? evidence.filter((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= 2000).slice(0, 5)
-      : [];
+    const safeEvidence = [];
+    if (Array.isArray(evidence)) {
+      for (const item of evidence.slice(0, 5)) {
+        if (typeof item === 'string' && isExpiringSignedMediaUrl(item)) {
+          return res.status(400).json({
+            message: 'Expiring signed media URLs cannot be stored permanently; store publicId instead.',
+            code: 'EXPIRING_MEDIA_URL_FORBIDDEN',
+          });
+        }
+        const normalized = normalizeStoredMediaItem(item, { allowLegacyUrl: true });
+        if (normalized.error) {
+          if (normalized.code === 'EXPIRING_MEDIA_URL_FORBIDDEN') {
+            return res.status(400).json({ message: normalized.error, code: normalized.code });
+          }
+          continue;
+        }
+        const storedVal = typeof normalized.value === 'string'
+          ? normalized.value
+          : (normalized.value.publicId || normalized.value.url || '');
+        if (storedVal) safeEvidence.push(storedVal);
+      }
+    }
 
     const incident = new Incident({
       rideId,
@@ -107,7 +127,27 @@ exports.addEvidence = async (req, res) => {
       return res.status(403).json({ message: 'Access denied: Only the incident reporter or admin can attach evidence.' });
     }
 
-    const incoming = Array.isArray(req.body.evidence) ? req.body.evidence.slice(0, 10) : [];
+    const incomingRaw = Array.isArray(req.body.evidence) ? req.body.evidence.slice(0, 10) : [];
+    const incoming = [];
+    for (const item of incomingRaw) {
+      if (typeof item === 'string' && isExpiringSignedMediaUrl(item)) {
+        return res.status(400).json({
+          message: 'Expiring signed media URLs cannot be stored permanently; store publicId instead.',
+          code: 'EXPIRING_MEDIA_URL_FORBIDDEN',
+        });
+      }
+      const normalized = normalizeStoredMediaItem(item, { allowLegacyUrl: true });
+      if (normalized.error) {
+        if (normalized.code === 'EXPIRING_MEDIA_URL_FORBIDDEN') {
+          return res.status(400).json({ message: normalized.error, code: normalized.code });
+        }
+        continue;
+      }
+      const storedVal = typeof normalized.value === 'string'
+        ? normalized.value
+        : (normalized.value.publicId || normalized.value.url || '');
+      if (storedVal) incoming.push(storedVal);
+    }
     if (incoming.length === 0) {
       return res.status(400).json({ message: 'Valid evidence array is required.' });
     }

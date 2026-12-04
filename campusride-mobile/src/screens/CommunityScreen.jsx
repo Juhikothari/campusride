@@ -14,7 +14,8 @@ import TopHeader from '../components/TopHeader';
 import CropView from '../components/CropView';
 import { DarkScope } from '../theme/themed';
 import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage } from '../services/api';
-import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
+import { uploadMediaAssetWithRetry } from '../services/cloudinary';
+import SignedMediaImage, { openSignedMediaDocument } from '../components/SignedMediaImage';
 import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread, syncCollegeChatUnread, resolveCollegeChatLastSeen } from '../hooks/useSocket';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, radius } from '../theme';
@@ -259,19 +260,21 @@ function PostsTab({ user }) {
       } catch (cropErr) {
         console.log('[Crop] error:', cropErr);
       }
-      const uploadedUrl = await uploadToCloudinaryWithRetry(finalUri, { type: 'image', visibility: 'college' });
-      if (uploadedUrl) {
+      const uploadedAsset = await uploadMediaAssetWithRetry(finalUri, { type: 'image', visibility: 'college' });
+      if (uploadedAsset?.publicId) {
         setAttachment({
           uri: finalUri,
           name: stagedAttachment.name,
           type: 'image',
-          url: uploadedUrl,
+          publicId: uploadedAsset.publicId,
+          resourceType: uploadedAsset.resourceType || 'image',
+          url: uploadedAsset.url || '',
           uploaded: true,
         });
         setStagedAttachment(null);
         setShowImageEditorModal(false);
       } else {
-        throw new Error('Upload returned empty URL');
+        throw new Error('Upload returned empty media identifier');
       }
     } catch (err) {
       console.log('[Community] Image upload error:', err);
@@ -293,11 +296,13 @@ function PostsTab({ user }) {
       if (!finalAttachment && stagedAttachment) {
         setUploadingAttachment(true);
         try {
-          const uploadedUrl = await uploadToCloudinaryWithRetry(stagedAttachment.uri, { type: 'image', visibility: 'college' });
-          if (uploadedUrl) {
+          const uploadedAsset = await uploadMediaAssetWithRetry(stagedAttachment.uri, { type: 'image', visibility: 'college' });
+          if (uploadedAsset?.publicId) {
             finalAttachment = {
               uri: stagedAttachment.uri,
-              url: uploadedUrl,
+              publicId: uploadedAsset.publicId,
+              resourceType: uploadedAsset.resourceType || 'image',
+              url: uploadedAsset.url || '',
               uploaded: true,
               name: stagedAttachment.name,
             };
@@ -315,11 +320,14 @@ function PostsTab({ user }) {
       }
 
       if (finalAttachment) {
-        let finalUrl = finalAttachment.url;
-        if (!finalUrl) {
+        let finalPublicId = finalAttachment.publicId || '';
+        let finalResourceType = finalAttachment.resourceType || 'image';
+        if (!finalPublicId && finalAttachment.uri) {
           setUploadingAttachment(true);
           try {
-            finalUrl = await uploadToCloudinaryWithRetry(finalAttachment.uri, { type: 'image', visibility: 'college' });
+            const uploadedAsset = await uploadMediaAssetWithRetry(finalAttachment.uri, { type: 'image', visibility: 'college' });
+            finalPublicId = uploadedAsset.publicId || '';
+            finalResourceType = uploadedAsset.resourceType || 'image';
           } catch (uploadErr) {
             setError('Failed to upload image attachment. Check your connection.');
             setPosting(false);
@@ -329,9 +337,10 @@ function PostsTab({ user }) {
             setUploadingAttachment(false);
           }
         }
-        if (finalUrl) {
+        if (finalPublicId) {
           attachments.push({
-            url: finalUrl,
+            publicId: finalPublicId,
+            resourceType: finalResourceType,
             type: 'image',
             name: finalAttachment.name || 'image.jpg',
           });
@@ -775,10 +784,12 @@ function PostsTab({ user }) {
             <Text style={{ color: '#ffffff', fontSize: 22, fontWeight: '900' }}>✕</Text>
           </TouchableOpacity>
           {previewPhotoUrl ? (
-            <Image
-              source={{ uri: previewPhotoUrl }}
+            <SignedMediaImage
+              media={previewPhotoUrl}
+              fallbackType="image"
               style={{ width: '96%', height: '82%' }}
               resizeMode="contain"
+              placeholderBg="#000000"
             />
           ) : null}
         </SafeAreaView>
@@ -799,11 +810,20 @@ function PostsTab({ user }) {
         return (
           <View key={post._id} style={[styles.postCard, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0' }]}>
             {/* Top Category Badge Displayed Prominently Above Post Content */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <View style={[styles.postCategoryBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
-                <Text style={[styles.postCategoryBadgeText, { color: badge.text }]}>
-                  {badge.label}
-                </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+                <View style={[styles.postCategoryBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
+                  <Text style={[styles.postCategoryBadgeText, { color: badge.text }]}>
+                    {badge.label}
+                  </Text>
+                </View>
+                {(post.college === '__all__' || post.isAllColleges) && (
+                  <View style={[styles.postCategoryBadge, { backgroundColor: 'rgba(39,199,181,0.16)', borderColor: 'rgba(39,199,181,0.45)' }]}>
+                    <Text style={[styles.postCategoryBadgeText, { color: '#27C7B5' }]}>
+                      🌐 All Colleges Announcement
+                    </Text>
+                  </View>
+                )}
               </View>
               {isOwner && (
                 <TouchableOpacity
@@ -819,17 +839,19 @@ function PostsTab({ user }) {
 
             <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14.5, lineHeight: 21, marginBottom: 10 }}>{post.content}</Text>
             
-            {Array.isArray(post.attachments) && post.attachments.map((att, attIdx) => att?.url ? (
+            {Array.isArray(post.attachments) && post.attachments.map((att, attIdx) => (att?.publicId || att?.url) ? (
               <TouchableOpacity
                 key={attIdx}
                 activeOpacity={0.9}
-                onPress={() => setPreviewPhotoUrl(att.url)}
+                onPress={() => setPreviewPhotoUrl(att)}
                 style={{ marginBottom: 10, borderRadius: radius.md, overflow: 'hidden', backgroundColor: '#0a0e17' }}
               >
-                <Image
-                  source={{ uri: att.url }}
+                <SignedMediaImage
+                  media={att}
+                  fallbackType={att?.type === 'pdf' ? 'raw' : 'image'}
                   style={{ width: '100%', height: 240, borderRadius: radius.md }}
                   resizeMode="contain"
+                  placeholderBg="#0a0e17"
                 />
                 <View style={{
                   position: 'absolute',
@@ -1083,9 +1105,10 @@ function CollegeChatTab({ user }) {
     if (chatFile) {
       try {
         setUploadingFile(true);
-        const uploadedUrl = await uploadToCloudinaryWithRetry(chatFile.uri, { type: 'pdf', visibility: 'college' });
+        const uploadedAsset = await uploadMediaAssetWithRetry(chatFile.uri, { type: 'pdf', visibility: 'college' });
         fileAttachment = {
-          url: uploadedUrl,
+          publicId: uploadedAsset.publicId,
+          resourceType: uploadedAsset.resourceType || 'raw',
           name: chatFile.name,
           size: chatFile.size,
           fileType: 'pdf',
@@ -1196,21 +1219,24 @@ function CollegeChatTab({ user }) {
                       isMe ? styles.msgBubbleMe : { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#e2e8f0', borderWidth: 1 }
                     ]}
                   >
+                    {(item.college === '__all__' || item.isAllColleges) && (
+                      <Text style={{ color: '#27C7B5', fontSize: 10, fontWeight: '800', marginBottom: 3 }}>
+                        🌐 Official Campus Broadcast (All Colleges)
+                      </Text>
+                    )}
                     {!isMe && (
                       <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '700', marginBottom: 2 }}>
                         {item.anonymous ? '🎭 Anonymous' : item.senderName}
                         {item.senderUsn ? ` · ${getDisplayUSN(item.senderUsn, 'Buddy')}` : ''}
                       </Text>
                     )}
-                    {item.fileAttachment?.url && (
+                    {(item.fileAttachment?.publicId || item.fileAttachment?.url) && (
                       <TouchableOpacity
                         activeOpacity={0.8}
                         onPress={() => {
-                          if (item.fileAttachment?.url) {
-                            Linking.openURL(item.fileAttachment.url).catch(() => {
-                              RNAlert.alert('Unable to open', 'Could not open document link.');
-                            });
-                          }
+                          openSignedMediaDocument(item.fileAttachment, item.fileAttachment?.fileType || 'raw').catch(() => {
+                            RNAlert.alert('Unable to open', 'Could not open document link.');
+                          });
                         }}
                         style={[
                           styles.chatDocCard,

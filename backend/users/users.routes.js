@@ -6,6 +6,7 @@ const router  = express.Router();
 const auth    = require('../middleware/auth');
 const User    = require('./users.model');
 const { sendServerError } = require('../utils/sanitize');
+const { isExpiringSignedMediaUrl } = require('../utils/mediaRef');
 
 // ── GET /api/users/profile  — view own full profile ───────────────
 router.get('/profile', auth, async (req, res) => {
@@ -38,6 +39,12 @@ router.put('/profile', auth, async (req, res) => {
     const safeUpdates = {};
     for (const key of allowedFields) {
       if (req.body[key] !== undefined) {
+        if (key === 'profilePhoto' && typeof req.body[key] === 'string' && isExpiringSignedMediaUrl(req.body[key])) {
+          return res.status(400).json({
+            message: 'Expiring signed media URLs cannot be stored permanently; store publicId instead.',
+            code: 'EXPIRING_MEDIA_URL_FORBIDDEN',
+          });
+        }
         safeUpdates[key] = req.body[key];
       }
     }

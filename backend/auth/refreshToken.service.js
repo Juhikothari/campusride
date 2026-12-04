@@ -51,17 +51,29 @@ async function revokeAllUserRefreshTokens(userId, reason = 'session_revoked') {
   ).catch(() => {});
 }
 
-async function revokeSessionFamily(familyId, userId, reason = 'refresh_token_reuse_detected') {
+async function revokeSessionFamily(familyId, userId, reason = 'refresh_token_reuse_detected', expectedSessionSeed = null) {
   const now = new Date();
+  let targetSeed = expectedSessionSeed || null;
+
+  if (!targetSeed && familyId) {
+    const familyDoc = await RefreshToken.findOne({ familyId })
+      .select('sessionSeed')
+      .sort({ createdAt: -1 })
+      .lean()
+      .catch(() => null);
+    targetSeed = familyDoc?.sessionSeed || null;
+  }
+
   if (familyId) {
     await RefreshToken.updateMany(
       { familyId, revokedAt: null },
       { $set: { revokedAt: now, revokedReason: reason } }
     ).catch(() => {});
   }
-  if (userId) {
-    await User.updateOne(
-      { _id: userId },
+
+  if (userId && targetSeed) {
+    const updateRes = await User.updateOne(
+      { _id: userId, currentSessionSeed: targetSeed },
       {
         $set: {
           currentSessionSeed: crypto.randomBytes(16).toString('hex'),
@@ -69,8 +81,9 @@ async function revokeSessionFamily(familyId, userId, reason = 'refresh_token_reu
           activeDeviceId: null,
         },
       }
-    ).catch(() => {});
-    if (typeof global.disconnectUserSockets === 'function') {
+    ).catch(() => null);
+
+    if (updateRes && updateRes.modifiedCount > 0 && typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(userId, reason);
     }
   }
@@ -122,14 +135,23 @@ async function rotateRefreshToken({ rawRefreshToken, deviceId = null }) {
     };
   }
 
-  // Reuse / Replay detection: if already used or revoked, compromise suspected -> wipe entire session family!
-  if (record.usedAt || record.revokedAt) {
-    await revokeSessionFamily(record.familyId, user._id, 'refresh_token_reuse_detected');
+  // Reuse detection: ONLY an already-rotated token (usedAt set) triggers session-family revocation.
+  // A token merely revoked on logout/forceLogout (revokedAt set, usedAt null) rejects with 401 without disrupting newer sessions.
+  if (record.usedAt) {
+    await revokeSessionFamily(record.familyId, user._id, 'refresh_token_reuse_detected', record.sessionSeed);
     return {
       ok: false,
       status: 401,
       code: 'REFRESH_TOKEN_REUSED',
       message: 'Session terminated due to refresh token reuse. Please sign in again.',
+    };
+  }
+  if (record.revokedAt) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'INVALID_REFRESH_TOKEN',
+      message: 'Refresh token is invalid or revoked. Please sign in again.',
     };
   }
 
@@ -162,7 +184,7 @@ async function rotateRefreshToken({ rawRefreshToken, deviceId = null }) {
 
   const incomingDevice = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : null;
   if (record.deviceId && incomingDevice && record.deviceId !== incomingDevice) {
-    await revokeSessionFamily(record.familyId, user._id, 'refresh_device_mismatch');
+    await revokeSessionFamily(record.familyId, user._id, 'refresh_device_mismatch', record.sessionSeed);
     return {
       ok: false,
       status: 401,
@@ -171,7 +193,7 @@ async function rotateRefreshToken({ rawRefreshToken, deviceId = null }) {
     };
   }
   if (user.role !== 'admin' && user.activeDeviceId && incomingDevice && user.activeDeviceId !== incomingDevice) {
-    await revokeSessionFamily(record.familyId, user._id, 'active_device_mismatch');
+    await revokeSessionFamily(record.familyId, user._id, 'active_device_mismatch', record.sessionSeed);
     return {
       ok: false,
       status: 401,
@@ -188,7 +210,7 @@ async function rotateRefreshToken({ rawRefreshToken, deviceId = null }) {
   );
 
   if (!claimed) {
-    await revokeSessionFamily(record.familyId, user._id, 'refresh_token_reuse_detected');
+    await revokeSessionFamily(record.familyId, user._id, 'refresh_token_reuse_detected', record.sessionSeed);
     return {
       ok: false,
       status: 401,

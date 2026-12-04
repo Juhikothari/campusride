@@ -1,7 +1,8 @@
 // backend/scripts/encrypt_existing_kyc.js
 // Idempotent at-rest AES-256-GCM migration script for private KYC files.
-// Default is --dry-run. Pass --apply (or { dryRun: false }) to encrypt plaintext files on disk.
-// Verifies decrypt + plaintext SHA-256 match before replacing any plaintext file.
+// Default is --dry-run. Pass --apply (or { dryRun: false }) to encrypt plaintext files on disk
+// and upgrade legacy V1 (non-AAD) ciphertexts to AAD-bound V2 ciphertexts.
+// Verifies decrypt + plaintext SHA-256 match before replacing any file.
 
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +15,8 @@ try {
 
 const KycDocument = require('../kyc/kycDocument.model');
 const {
+  KYC_CIPHER_VERSION,
+  KYC_CIPHER_VERSION_LEGACY,
   validateKycEncryptionConfig,
   isEncryptedKycBuffer,
   encryptKycBuffer,
@@ -40,6 +43,8 @@ async function encryptExistingKycFiles({
       storageDir: targetDir,
       totalFiles: 0,
       alreadyEncryptedCount: 0,
+      legacyV1FoundCount: 0,
+      upgradedV1Count: 0,
       plaintextFoundCount: 0,
       encryptedCount: 0,
       failedCount: 0,
@@ -64,6 +69,8 @@ async function encryptExistingKycFiles({
       storageDir: targetDir,
       totalFiles: entries.length,
       alreadyEncryptedCount: 0,
+      legacyV1FoundCount: 0,
+      upgradedV1Count: 0,
       plaintextFoundCount: 0,
       encryptedCount: 0,
       failedCount: 0,
@@ -76,7 +83,7 @@ async function encryptExistingKycFiles({
 
       if (isEncryptedKycBuffer(rawBuf)) {
         try {
-          const decrypted = decryptKycBuffer(rawBuf, env);
+          const decrypted = decryptKycBuffer(rawBuf, { aad: filename, env });
           const plainSha = crypto.createHash('sha256').update(decrypted).digest('hex');
           if (mongoose.connection.readyState === 1) {
             const doc = await KycDocument.findOne({ filename }).select('sha256').lean();
@@ -84,6 +91,30 @@ async function encryptExistingKycFiles({
               throw new Error(`SHA-256 mismatch for encrypted file ${filename}`);
             }
           }
+
+          if (rawBuf[0] === KYC_CIPHER_VERSION_LEGACY) {
+            summary.legacyV1FoundCount++;
+            if (dryRun) {
+              summary.files.push({ filename, status: 'needs_v2_aad_upgrade', sha256: plainSha });
+              continue;
+            }
+            const v2Buf = encryptKycBuffer(decrypted, { aad: filename, env });
+            if (v2Buf[0] !== KYC_CIPHER_VERSION) {
+              throw new Error(`Failed to produce AAD-bound V2 envelope for ${filename}`);
+            }
+            const tmpPath = `${filePath}.${process.pid}.enc.tmp`;
+            fs.writeFileSync(tmpPath, v2Buf, { mode: 0o600 });
+            const verifyWritten = decryptKycBuffer(fs.readFileSync(tmpPath), { aad: filename, env });
+            if (!verifyWritten.equals(decrypted)) {
+              try { fs.unlinkSync(tmpPath); } catch {}
+              throw new Error(`Disk V2 upgrade verification failed for ${filename}`);
+            }
+            fs.renameSync(tmpPath, filePath);
+            summary.upgradedV1Count++;
+            summary.files.push({ filename, status: 'upgraded_to_v2_aad', sha256: plainSha });
+            continue;
+          }
+
           summary.alreadyEncryptedCount++;
           summary.files.push({ filename, status: 'already_encrypted' });
           continue;
@@ -111,9 +142,9 @@ async function encryptExistingKycFiles({
         continue;
       }
 
-      // Encrypt -> verify decrypt + sha256 match BEFORE replacing plaintext on disk
-      const encryptedBuf = encryptKycBuffer(rawBuf, env);
-      const verifyPlain = decryptKycBuffer(encryptedBuf, env);
+      // Encrypt with document-bound GCM AAD -> verify decrypt + sha256 match BEFORE replacing plaintext on disk
+      const encryptedBuf = encryptKycBuffer(rawBuf, { aad: filename, env });
+      const verifyPlain = decryptKycBuffer(encryptedBuf, { aad: filename, env });
       const verifySha = crypto.createHash('sha256').update(verifyPlain).digest('hex');
       if (verifySha !== expectedSha || !verifyPlain.equals(rawBuf)) {
         throw new Error(`Round-trip verification failed for ${filename}; plaintext preserved.`);
@@ -123,7 +154,7 @@ async function encryptExistingKycFiles({
       fs.writeFileSync(tmpPath, encryptedBuf, { mode: 0o600 });
 
       const writtenBuf = fs.readFileSync(tmpPath);
-      const verifyWritten = decryptKycBuffer(writtenBuf, env);
+      const verifyWritten = decryptKycBuffer(writtenBuf, { aad: filename, env });
       const verifyWrittenSha = crypto.createHash('sha256').update(verifyWritten).digest('hex');
       if (verifyWrittenSha !== expectedSha) {
         try { fs.unlinkSync(tmpPath); } catch {}

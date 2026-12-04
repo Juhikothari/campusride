@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, spacing, radius } from '../theme';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
+import { uploadMediaAssetWithRetry } from '../services/cloudinary';
 import * as api from '../services/api';
 import { openGoogleMaps } from '../utils/maps';
 import { getDisplayUSN } from '../utils/usn';
@@ -1805,8 +1805,17 @@ export function ContactSupportScreen({ navigation }) {
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
       setUploadingAtt(true);
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image', visibility: 'support' });
-      setAttachments(prev => [...prev.slice(0, 4), { name: asset.fileName || `support_${Date.now()}.jpg`, type: 'image', url }]);
+      const uploaded = await uploadMediaAssetWithRetry(asset.uri, { type: 'image', visibility: 'support' });
+      setAttachments(prev => [
+        ...prev.slice(0, 4),
+        {
+          name: asset.fileName || `support_${Date.now()}.jpg`,
+          type: 'image',
+          publicId: uploaded.publicId,
+          resourceType: uploaded.resourceType || 'image',
+          url: uploaded.url || '',
+        },
+      ]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach image.');
     } finally {
@@ -1821,8 +1830,17 @@ export function ContactSupportScreen({ navigation }) {
       const asset = res.assets[0];
       setUploadingAtt(true);
       const isImg = (asset.mimeType || '').startsWith('image/');
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'support' });
-      setAttachments(prev => [...prev.slice(0, 4), { name: asset.name || `file_${Date.now()}`, type: isImg ? 'image' : 'file', url }]);
+      const uploaded = await uploadMediaAssetWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'support' });
+      setAttachments(prev => [
+        ...prev.slice(0, 4),
+        {
+          name: asset.name || `file_${Date.now()}`,
+          type: isImg ? 'image' : 'file',
+          publicId: uploaded.publicId,
+          resourceType: uploaded.resourceType || (isImg ? 'image' : 'raw'),
+          url: uploaded.url || '',
+        },
+      ]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach file.');
     } finally {

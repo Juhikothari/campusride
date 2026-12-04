@@ -482,6 +482,12 @@ const register = async (req, res) => {
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const BASE_LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes initial lockout
 const MAX_LOGIN_LOCKOUT_MS = 24 * 60 * 60 * 1000; // Cap escalation at 24 hours
+const LoginAttempt = require('./loginAttempt.model');
+
+function getClientIp(req) {
+  const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
+  return String(rawIp).replace(/^::ffff:/, '').trim() || 'unknown';
+}
 
 // ── Login ─────────────────────────────────────────────────────────
 const login = async (req, res) => {
@@ -489,6 +495,21 @@ const login = async (req, res) => {
     const { email, password, deviceId, forceLogout } = req.body;
     if (!email || typeof email !== 'string' || !password || typeof password !== 'string')
       return res.status(400).json({ message: 'Email and password are required' });
+
+    const cleanLoginEmail = email.trim().toLowerCase();
+    const clientIp = getClientIp(req);
+    const now = new Date();
+
+    // Keyed strictly on (email + IP) so a remote attacker cannot lock out a victim's account from another IP
+    const attemptDoc = await LoginAttempt.findOne({ email: cleanLoginEmail, ip: clientIp });
+    if (attemptDoc?.lockUntil && new Date(attemptDoc.lockUntil).getTime() > now.getTime()) {
+      const remainingSeconds = Math.max(1, Math.ceil((new Date(attemptDoc.lockUntil).getTime() - now.getTime()) / 1000));
+      res.set('Retry-After', String(remainingSeconds));
+      return res.status(429).json({
+        code: 'ACCOUNT_LOCKED',
+        message: 'Too many failed sign-in attempts from this network. Please wait before trying again or reset your password.'
+      });
+    }
 
     const safeLoginEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeLoginEmail}$`, 'i') } });
@@ -498,55 +519,49 @@ const login = async (req, res) => {
       return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
     }
 
-    const now = new Date();
-    if (user.lockUntil && new Date(user.lockUntil).getTime() > now.getTime()) {
-      const remainingSeconds = Math.max(1, Math.ceil((new Date(user.lockUntil).getTime() - now.getTime()) / 1000));
-      res.set('Retry-After', String(remainingSeconds));
-      return res.status(429).json({
-        code: 'ACCOUNT_LOCKED',
-        message: 'Too many failed sign-in attempts. Please wait before trying again or reset your password.'
-      });
-    }
-
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       let failedDoc;
-      if (user.lockUntil && new Date(user.lockUntil).getTime() <= now.getTime()) {
+      if (attemptDoc?.lockUntil && new Date(attemptDoc.lockUntil).getTime() <= now.getTime()) {
         // Previous lockout window elapsed: reset counter to 1 for this fresh failure
-        failedDoc = await User.findOneAndUpdate(
-          { _id: user._id },
-          { $set: { failedLoginAttempts: 1, lockUntil: null } },
-          { returnDocument: 'after' }
+        failedDoc = await LoginAttempt.findOneAndUpdate(
+          { email: cleanLoginEmail, ip: clientIp },
+          { $set: { failedAttempts: 1, lockUntil: null, expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } },
+          { upsert: true, returnDocument: 'after' }
         );
       } else {
-        failedDoc = await User.findOneAndUpdate(
-          { _id: user._id },
-          { $inc: { failedLoginAttempts: 1 } },
-          { returnDocument: 'after' }
+        failedDoc = await LoginAttempt.findOneAndUpdate(
+          { email: cleanLoginEmail, ip: clientIp },
+          {
+            $inc: { failedAttempts: 1 },
+            $set: { expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+          },
+          { upsert: true, returnDocument: 'after' }
         );
       }
 
-      if (failedDoc && failedDoc.failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+      if (failedDoc && failedDoc.failedAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
         const nextLockoutCount = (failedDoc.lockoutCount || 0) + 1;
         const lockDurationMs = Math.min(
           BASE_LOGIN_LOCKOUT_MS * Math.pow(2, nextLockoutCount - 1),
           MAX_LOGIN_LOCKOUT_MS
         );
         const lockUntilDate = new Date(Date.now() + lockDurationMs);
-        await User.updateOne(
-          { _id: user._id },
+        await LoginAttempt.updateOne(
+          { email: cleanLoginEmail, ip: clientIp },
           {
             $set: {
               lockUntil: lockUntilDate,
-              failedLoginAttempts: 0,
-              lockoutCount: nextLockoutCount
-            }
+              failedAttempts: 0,
+              lockoutCount: nextLockoutCount,
+              expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+            },
           }
         );
         res.set('Retry-After', String(Math.ceil(lockDurationMs / 1000)));
         return res.status(429).json({
           code: 'ACCOUNT_LOCKED',
-          message: 'Too many failed sign-in attempts. Please wait before trying again or reset your password.'
+          message: 'Too many failed sign-in attempts from this network. Please wait before trying again or reset your password.'
         });
       }
 
@@ -602,6 +617,7 @@ const login = async (req, res) => {
       user.activeDeviceId = deviceId;
     }
     await user.save();
+    await LoginAttempt.deleteOne({ email: cleanLoginEmail, ip: clientIp }).catch(() => {});
     await revokeAllUserRefreshTokens(user._id, 'new_login');
 
     const { token, refreshToken, expiresIn } = await issueSessionTokens({
@@ -853,6 +869,7 @@ const contactSupport = async (req, res) => {
       return res.status(400).json({ message: 'Subject and message are required' });
     }
 
+    const { isValidMediaPublicId } = require('../utils/mediaRef');
     const safeAttachments = Array.isArray(attachments)
       ? attachments
           .slice(0, 5)
@@ -860,8 +877,20 @@ const contactSupport = async (req, res) => {
             if (typeof item === 'string' && item.startsWith('https://')) {
               return { name: item.split('/').pop() || 'Attachment', url: item };
             }
-            if (item && typeof item === 'object' && typeof item.url === 'string' && item.url.startsWith('https://')) {
-              return { name: String(item.name || 'Attachment').slice(0, 80), url: item.url.slice(0, 500) };
+            if (typeof item === 'string' && isValidMediaPublicId(item)) {
+              return { name: item.split('/').pop() || 'Attachment', publicId: item.trim() };
+            }
+            if (item && typeof item === 'object') {
+              if (typeof item.publicId === 'string' && isValidMediaPublicId(item.publicId)) {
+                return {
+                  name: String(item.name || 'Attachment').slice(0, 80),
+                  publicId: item.publicId.trim(),
+                  url: typeof item.url === 'string' && item.url.startsWith('https://') ? item.url.slice(0, 500) : '',
+                };
+              }
+              if (typeof item.url === 'string' && item.url.startsWith('https://')) {
+                return { name: String(item.name || 'Attachment').slice(0, 80), url: item.url.slice(0, 500) };
+              }
             }
             return null;
           })
@@ -873,7 +902,11 @@ const contactSupport = async (req, res) => {
     const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const attachmentHtml = safeAttachments.length > 0
       ? '<div style="margin-top:12px;"><strong style="color:#27C7B5;">Attachments:</strong><ul>' +
-        safeAttachments.map((a) => `<li><a href="${esc(a.url)}" style="color:#38bdf8;">${esc(a.name)}</a></li>`).join('') +
+        safeAttachments.map((a) => (
+          a.url
+            ? `<li><a href="${esc(a.url)}" style="color:#38bdf8;">${esc(a.name)}</a>${a.publicId ? ` <span style="color:#94a3b8;font-size:11px;">(${esc(a.publicId)})</span>` : ''}</li>`
+            : `<li style="color:#CBD5E1;">${esc(a.name)} <span style="color:#94a3b8;font-size:11px;">(Media ID: ${esc(a.publicId)})</span></li>`
+        )).join('') +
         '</ul></div>'
       : '';
 

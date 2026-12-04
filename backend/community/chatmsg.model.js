@@ -6,10 +6,12 @@ const chatMsgSchema = new mongoose.Schema({
   message:        { type: String, default: '', maxlength: 500 },
   anonymous:      { type: Boolean, default: false },
   fileAttachment: {
-    url:      { type: String },
-    name:     { type: String },
-    size:     { type: Number },
-    fileType: { type: String, default: 'pdf' },
+    publicId:     { type: String, default: '' },
+    resourceType: { type: String, enum: ['image', 'raw', ''], default: '' },
+    url:          { type: String },
+    name:         { type: String },
+    size:         { type: Number },
+    fileType:     { type: String, default: 'pdf' },
   },
 }, { timestamps: true });
 

@@ -624,11 +624,14 @@ io.on("connection", (socket) => {
         console.log(`🛡️  Verified Admin ${socket.userId} (${socket.adminRole}) joined scoped admin rooms: ${authorizedAdminRooms.join(', ')}`);
       }
 
-      // Auto-join user to verified college room (requires approved KYC or verified admin)
-      if (user.college && (authCtx.isVerifiedAdmin || user.kycStatus === 'approved')) {
-        const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
-        socket.join(collegeRoom);
-        socket.collegeRoom = collegeRoom;
+      // Auto-join user to verified college room + global broadcast room (requires approved KYC or verified admin)
+      if (authCtx.isVerifiedAdmin || user.kycStatus === 'approved') {
+        socket.join('college-__all__');
+        if (user.college) {
+          const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
+          socket.join(collegeRoom);
+          socket.collegeRoom = collegeRoom;
+        }
       }
 
       socket.emit('authenticated', {
@@ -748,7 +751,7 @@ io.on("connection", (socket) => {
   });
 
   // ── Community chat: join college room ─────────────────────────
-  socket.on("join-college-chat", async () => {
+  socket.on("join-college-chat", async (payload) => {
     try {
       const authCtx = await verifyActiveSocketSession();
       if (!authCtx) {
@@ -756,15 +759,26 @@ io.on("connection", (socket) => {
       }
 
       const user = authCtx.user;
-      if (!user?.college) {
+      if (!authCtx.isVerifiedAdmin && user?.kycStatus !== 'approved') {
+        return socket.emit('college-chat-error', { message: 'KYC verification required for Campus Community' });
+      }
+
+      const rawTarget = payload && typeof payload === 'object' ? payload.college : '';
+      const cleanRequested = String(rawTarget || '').trim().toLowerCase();
+      const targetCollege = authCtx.isVerifiedAdmin && cleanRequested
+        ? (cleanRequested === 'all' || cleanRequested === '__all__' ? '__all__' : cleanRequested)
+        : String(user?.college || '').trim().toLowerCase();
+
+      if (!targetCollege && !authCtx.isVerifiedAdmin) {
         return socket.emit('college-chat-error', { message: 'College not registered for user' });
       }
 
-      const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
+      socket.join('college-__all__');
+      const collegeRoom = targetCollege ? `college-${targetCollege.replace(/\s+/g, '-')}` : 'college-__all__';
       socket.join(collegeRoom);
       socket.collegeRoom = collegeRoom;
-      socket.userCollege = user.college;
-      socket.emit('college-chat-joined', { college: user.college, room: collegeRoom });
+      socket.userCollege = user?.college || '';
+      socket.emit('college-chat-joined', { college: targetCollege || '__all__', room: collegeRoom });
     } catch (error) {
       socket.emit('college-chat-error', { message: 'Could not join college community' });
     }
@@ -780,23 +794,72 @@ io.on("connection", (socket) => {
         return;
       }
 
-      const { message, anonymous, fileAttachment } = data || {};
-      if (!message?.trim() && !fileAttachment?.url) {
+      const { message, anonymous, fileAttachment, college, targetScope } = data || {};
+      const hasAttachment = Boolean(fileAttachment && typeof fileAttachment === 'object' && (fileAttachment.publicId || fileAttachment.url));
+      if (!message?.trim() && !hasAttachment) {
         if (typeof ack === 'function') ack({ ok: false, error: 'Empty message' });
         return;
       }
 
       const User    = require('./users/users.model');
       const ChatMsg = require('./community/chatmsg.model');
-      const user = await User.findById(socket.userId).select('college name usn blocked isBlocked suspended');
+      const { normalizeStoredMediaItem } = require('./utils/mediaRef');
+      const user = await User.findById(socket.userId).select('college name usn blocked isBlocked suspended kycStatus');
 
-      if (!user || user.blocked || user.isBlocked || user.suspended || !user.college) {
+      if (!user || user.blocked || user.isBlocked || user.suspended) {
         socket.emit('college-chat-error', { message: 'Unauthorized or account restricted' });
         if (typeof ack === 'function') ack({ ok: false, error: 'Unauthorized or account restricted' });
         return;
       }
 
-      const collegeRoom = `college-${user.college.trim().toLowerCase().replace(/\s+/g, '-')}`;
+      if (!authCtx.isVerifiedAdmin && user.kycStatus !== 'approved') {
+        socket.emit('college-chat-error', { message: 'KYC verification required for Campus Community' });
+        if (typeof ack === 'function') ack({ ok: false, error: 'KYC verification required' });
+        return;
+      }
+
+      const userCollegeLower = String(user.college || '').trim().toLowerCase();
+      const rawTarget = targetScope === 'all' ? '__all__' : college;
+      const requestedTarget = String(rawTarget || '').trim().toLowerCase();
+      let targetCollege = userCollegeLower;
+
+      if (authCtx.isVerifiedAdmin) {
+        targetCollege = requestedTarget
+          ? ((requestedTarget === 'all' || requestedTarget === '__all__') ? '__all__' : requestedTarget)
+          : (userCollegeLower || '__all__');
+      } else {
+        if (!userCollegeLower) {
+          socket.emit('college-chat-error', { message: 'Unauthorized or account restricted' });
+          if (typeof ack === 'function') ack({ ok: false, error: 'College not set' });
+          return;
+        }
+        if (requestedTarget && requestedTarget !== userCollegeLower) {
+          socket.emit('college-chat-error', { message: 'Unauthorized target college' });
+          if (typeof ack === 'function') ack({ ok: false, error: 'Unauthorized target college' });
+          return;
+        }
+      }
+
+      let safeFileAttachment;
+      if (hasAttachment) {
+        const normalizedFile = normalizeStoredMediaItem(fileAttachment, {
+          defaultKind: fileAttachment.fileType === 'image' ? 'image' : 'pdf',
+        });
+        if (normalizedFile.error) {
+          socket.emit('college-chat-error', { message: normalizedFile.error });
+          if (typeof ack === 'function') ack({ ok: false, error: normalizedFile.error });
+          return;
+        }
+        safeFileAttachment = {
+          publicId: normalizedFile.value.publicId,
+          resourceType: normalizedFile.value.resourceType,
+          name: normalizedFile.value.name || 'Document.pdf',
+          size: normalizedFile.value.size || 0,
+          fileType: normalizedFile.value.fileType || (normalizedFile.value.resourceType === 'raw' ? 'pdf' : 'image'),
+        };
+      }
+
+      const collegeRoom = `college-${targetCollege.replace(/\s+/g, '-')}`;
       if (!socket.rooms.has(collegeRoom)) {
         socket.join(collegeRoom);
         socket.collegeRoom = collegeRoom;
@@ -806,16 +869,11 @@ io.on("connection", (socket) => {
       const isAnon = !!anonymous;
 
       const saved = await ChatMsg.create({
-        college:        user.college.trim().toLowerCase(),
+        college:        targetCollege,
         sender:         socket.userId,
         message:        message ? message.trim() : '',
         anonymous:      isAnon,
-        fileAttachment: fileAttachment ? {
-          url:      fileAttachment.url,
-          name:     fileAttachment.name,
-          size:     fileAttachment.size,
-          fileType: fileAttachment.fileType || 'pdf',
-        } : undefined,
+        fileAttachment: safeFileAttachment,
       });
 
       const payload = {
@@ -823,14 +881,23 @@ io.on("connection", (socket) => {
         senderId:       isAnon ? null : socket.userId,
         senderName:     isAnon ? 'Anonymous' : user.name,
         senderUsn:      isAnon ? '' : (user.usn || ''),
-        college:        user.college,
+        college:        targetCollege === '__all__' ? '__all__' : (targetCollege === userCollegeLower ? user.college : targetCollege),
+        isAllColleges:  targetCollege === '__all__',
         message:        message ? message.trim() : '',
         anonymous:      isAnon,
         fileAttachment: saved.fileAttachment || null,
         createdAt:      saved.createdAt.toISOString(),
       };
 
-      io.to(collegeRoom).emit("receive-community-message", payload);
+      if (targetCollege === '__all__') {
+        io.sockets?.adapter?.rooms?.forEach((_, roomName) => {
+          if (typeof roomName === 'string' && roomName.startsWith('college-')) {
+            io.to(roomName).emit("receive-community-message", payload);
+          }
+        });
+      } else {
+        io.to(collegeRoom).emit("receive-community-message", payload);
+      }
       if (typeof ack === 'function') ack({ ok: true, message: payload });
     } catch (error) {
       console.error("send-community-message error:", error.message);
@@ -854,16 +921,24 @@ io.on("connection", (socket) => {
 
       const isSender = msg.sender.toString() === socket.userId;
       const userCollegeLower = String(authCtx.user?.college || '').trim().toLowerCase();
-      const canModerateCollege = hasAdminPermission(authCtx, 'users', 'reports') &&
+      const canModerateCollege = authCtx.isVerifiedAdmin && hasAdminPermission(authCtx, 'users', 'reports') &&
         (authCtx.isSuperAdmin || (userCollegeLower && userCollegeLower === msg.college));
 
       if (!isSender && !canModerateCollege) {
         return socket.emit('college-chat-error', { message: 'Unauthorized to delete this community message' });
       }
 
-      const targetCollegeRoom = `college-${msg.college}`;
+      const slug = String(msg.college || '').trim().toLowerCase().replace(/\s+/g, '-');
       await msg.deleteOne();
-      io.to(targetCollegeRoom).emit("community-message-deleted", { messageId });
+      if (slug === '__all__') {
+        io.sockets?.adapter?.rooms?.forEach((_, roomName) => {
+          if (typeof roomName === 'string' && roomName.startsWith('college-')) {
+            io.to(roomName).emit("community-message-deleted", { messageId });
+          }
+        });
+      } else {
+        io.to(`college-${slug}`).emit("community-message-deleted", { messageId });
+      }
     } catch (err) {
       console.error("delete-community-message error:", err.message);
     }
@@ -1048,6 +1123,18 @@ app.use((err, req, res, next) => {
 });
 
 const validateProductionSecurityConfig = (env = process.env) => {
+  const isRenderDeployment = Boolean(
+    String(env.RENDER || '').toLowerCase() === 'true' ||
+    env.RENDER_SERVICE_ID ||
+    env.RENDER_SERVICE_NAME ||
+    env.RENDER_EXTERNAL_URL ||
+    env.RENDER_INSTANCE_ID ||
+    String(env.PORT || '').trim() === '10000'
+  );
+  if (isRenderDeployment && env.NODE_ENV !== 'production') {
+    throw new Error('FATAL: Render deployment environment detected with NODE_ENV !== "production". Refusing startup so development fallback keys cannot be used.');
+  }
+
   const { validateKycEncryptionConfig } = require('./utils/kycCrypto');
   const { validateOtpHmacConfig } = require('./utils/otpCrypto');
   validateKycEncryptionConfig(env);

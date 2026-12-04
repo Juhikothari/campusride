@@ -182,10 +182,10 @@ exports.getPendingRatings = async (req, res) => {
     const pendingRatings = [];
     const seenPairs = new Set();
 
-    // 1. Seeker pending ratings for completed rides (rate the provider/rider)
+    // 1. Seeker pending ratings for completed rides OR individually dropped multi-seeker stops (rate the provider/rider)
     for (const b of acceptedBookings) {
       const ride = b?.rideId;
-      if (!ride || ride.status !== 'completed' || !ride.providerId) continue;
+      if (!ride || (ride.status !== 'completed' && b.stopStatus !== 'dropped') || !ride.providerId) continue;
       const providerObj = typeof ride.providerId === 'object' ? ride.providerId : { _id: ride.providerId };
       const rideIdStr = String(ride._id);
       const targetIdStr = String(providerObj._id);

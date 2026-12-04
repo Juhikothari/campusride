@@ -12,6 +12,7 @@ import TopHeader from '../components/TopHeader';
 import FloatingChatBot from '../components/FloatingChatBot';
 import SteelDustbin from '../components/SteelDustbin';
 import ImageEditorModal from '../components/ImageEditorModal';
+import SignedMediaImage from '../components/SignedMediaImage';
 import { colors, spacing, radius } from '../theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '../services/api';
@@ -198,9 +199,13 @@ export default function ProfileScreen({ navigation }) {
     setPhotoUri(uri);
     try {
       let finalPhoto = uri;
-      if (uri && !uri.startsWith('http://') && !uri.startsWith('https://') && !uri.startsWith('private://')) {
+      if (uri && !uri.startsWith('http://') && !uri.startsWith('https://') && !uri.startsWith('private://') && !api.isMediaPublicId(uri)) {
         const uploaded = await api.uploadAuthenticatedMedia(uri, { type: 'image', visibility: 'private' });
-        if (uploaded?.url) finalPhoto = uploaded.url;
+        if (uploaded?.publicId) {
+          finalPhoto = uploaded.publicId;
+        } else if (uploaded?.url) {
+          finalPhoto = uploaded.url;
+        }
       }
       await api.updateProfile({ profilePhoto: finalPhoto });
       setPhotoUri(finalPhoto);
@@ -403,7 +408,7 @@ export default function ProfileScreen({ navigation }) {
               disabled={uploadingPhoto}
             >
               {photoUri ? (
-                <Image source={{ uri: photoUri }} style={styles.avatarPhoto} />
+                <SignedMediaImage media={photoUri} style={styles.avatarPhoto} resizeMode="cover" />
               ) : (
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{initials}</Text>

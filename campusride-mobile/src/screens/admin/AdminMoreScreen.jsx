@@ -76,6 +76,21 @@ export function AdminMoreScreen({ navigation }) {
         <View style={styles.cardGroup}>
           <TouchableOpacity
             style={styles.menuRow}
+            onPress={() => navigation.navigate('AdminCommunity')}
+            activeOpacity={0.7}
+          >
+            <View style={styles.menuLeft}>
+              <Text style={styles.menuIcon}>🏫</Text>
+              <View>
+                <Text style={styles.menuTitle}>Campus Community & Chat</Text>
+                <Text style={styles.menuSub}>Post & chat to all colleges or any campus (supports anonymous)</Text>
+              </View>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={styles.menuRow}
             onPress={() => navigation.navigate('Broadcast')}
             activeOpacity={0.7}
           >

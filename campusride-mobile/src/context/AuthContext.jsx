@@ -210,7 +210,6 @@ export function AuthProvider({ children }) {
 
           if (cachedUser || cachedRestriction) {
             setInitDone(true);
-            SplashScreen.hideAsync().catch(() => {});
           }
 
           // Verify/refresh session cleanly with backend

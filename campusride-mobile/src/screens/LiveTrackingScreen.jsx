@@ -633,6 +633,14 @@ export default function LiveTrackingScreen({ navigation, route }) {
       } catch {}
     };
 
+    if (rideInfo?.providerLocation?.lat != null && rideInfo?.providerLocation?.lng != null && !driverCoords) {
+      applyDriverLocation(
+        rideInfo.providerLocation.lat,
+        rideInfo.providerLocation.lng,
+        rideInfo.providerLocation.time ? new Date(rideInfo.providerLocation.time).getTime() : Date.now()
+      );
+    }
+
     fetchDriverPosition();
     const pollInterval = setInterval(fetchDriverPosition, 4000);
     const ridePollInterval = setInterval(syncRideState, 8000);
@@ -1215,6 +1223,9 @@ export default function LiveTrackingScreen({ navigation, route }) {
     : getCleanBuddyName(rideInfo?.providerId?.usn, 'your Rider'));
 
   const advanceTrackingRatingQueue = (didSubmit = false) => {
+    if (didSubmit && activeRideId && currentReviewee?.id) {
+      AsyncStorage.setItem(`@rated_target_${activeRideId}_${currentReviewee.id}`, 'true').catch(() => {});
+    }
     const remaining = ratingQueue.slice(1);
     if (remaining.length > 0) {
       setRatingQueue(remaining);
@@ -1223,10 +1234,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
     } else {
       if (activeRideId) {
         promptedRatingRideRef.current = activeRideId;
-        AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
-        AsyncStorage.setItem(`@has_rated_${activeRideId}`, 'true').catch(() => {});
+        if (didSubmit) {
+          AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
+          AsyncStorage.setItem(`@has_rated_${activeRideId}`, 'true').catch(() => {});
+        }
       }
-      setHasRated(true);
+      if (didSubmit) setHasRated(true);
       setRatingQueue([]);
       setShowRatingModal(false);
       navigation.navigate('Home');

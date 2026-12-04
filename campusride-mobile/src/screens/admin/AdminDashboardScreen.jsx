@@ -114,6 +114,12 @@ export function AdminDashboardScreen({ navigation }) {
             <Text style={[styles.actionText, { color: '#f59e0b' }]}>🪪 Review Pending KYC</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            style={[styles.actionBtn, { borderColor: '#27C7B5' }]}
+            onPress={() => navigation.navigate('More', { screen: 'AdminCommunity' })}
+          >
+            <Text style={[styles.actionText, { color: '#27C7B5' }]}>🏫 Campus Community</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             style={[styles.actionBtn, { borderColor: '#8b5cf6' }]}
             onPress={() => navigation.navigate('More', { screen: 'AuditLogs' })}
           >

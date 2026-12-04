@@ -8,17 +8,18 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 
 const NAV_ITEMS = [
-  { key: 'Dashboard',   label: 'Dashboard',           icon: '📊', route: 'Dashboard' },
-  { key: 'KYC',         label: 'KYC Verifications',   icon: '🪪', route: 'KYC' },
-  { key: 'Users',       label: 'User Directory',      icon: '👥', route: 'Users' },
-  { key: 'Rides',       label: 'Ride Operations',     icon: '🚗', route: 'Rides' },
-  { key: 'Incidents',   label: 'Safety & Incidents',  icon: '🚨', route: 'Incidents' },
-  { key: 'Broadcast',   label: 'Campus Broadcast',    icon: '📢', route: 'More', subScreen: 'Broadcast' },
-  { key: 'AuditLogs',   label: 'Audit & System Logs', icon: '📜', route: 'More', subScreen: 'AuditLogs' },
-  { key: 'MoreHome',    label: 'Tools & Settings',    icon: '⚙️', route: 'More', subScreen: 'MoreHome' },
+  { key: 'Dashboard',      label: 'Dashboard',           icon: '📊', route: 'Dashboard' },
+  { key: 'KYC',            label: 'KYC Verifications',   icon: '🪪', route: 'KYC' },
+  { key: 'Users',          label: 'User Directory',      icon: '👥', route: 'Users' },
+  { key: 'Rides',          label: 'Ride Operations',     icon: '🚗', route: 'Rides' },
+  { key: 'Incidents',      label: 'Safety & Incidents',  icon: '🚨', route: 'Incidents' },
+  { key: 'AdminCommunity', label: 'Campus Community',    icon: '🏫', route: 'More', subScreen: 'AdminCommunity' },
+  { key: 'Broadcast',      label: 'Campus Broadcast',    icon: '📢', route: 'More', subScreen: 'Broadcast' },
+  { key: 'AuditLogs',      label: 'Audit & System Logs', icon: '📜', route: 'More', subScreen: 'AuditLogs' },
+  { key: 'MoreHome',       label: 'Tools & Settings',    icon: '⚙️', route: 'More', subScreen: 'MoreHome' },
 ];
 
-export function AdminHeader({ title, badge = 'CAMPUS OPERATIONS', subtitle, rightElement }) {
+export function AdminHeader({ title, badge = 'CAMPUS OPERATIONS', subtitle, rightElement, showBack = false, onBack }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = useNavigation();
   const currentRoute = useRoute();
@@ -40,10 +41,21 @@ export function AdminHeader({ title, badge = 'CAMPUS OPERATIONS', subtitle, righ
 
   return (
     <View style={styles.headerContainer}>
-      <View style={styles.leftCol}>
-        {badge ? <Text style={styles.badge}>{badge}</Text> : null}
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+        {showBack ? (
+          <TouchableOpacity
+            onPress={onBack || (() => navigation.goBack())}
+            style={styles.backBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={styles.backArrow}>←</Text>
+          </TouchableOpacity>
+        ) : null}
+        <View style={styles.leftCol}>
+          {badge ? <Text style={styles.badge}>{badge}</Text> : null}
+          <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
+        </View>
       </View>
 
       <View style={styles.rightCol}>
@@ -144,6 +156,21 @@ const styles = StyleSheet.create({
   leftCol: {
     flex: 1,
     paddingRight: 8,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#142536',
+    borderWidth: 1,
+    borderColor: '#223A54',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backArrow: {
+    color: '#27C7B5',
+    fontSize: 18,
+    fontWeight: '900',
   },
   badge: {
     color: '#007F73',

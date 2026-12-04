@@ -513,8 +513,93 @@ export const submitKyc         = (body) => request('/kyc/submit', { method:'POST
 export const getKycStatus      = ()     => request('/kyc/status');
 
 // ── Authenticated Backend Media Uploads (never unsigned direct Cloudinary) ──
-export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility = 'private', incidentId = null, timeoutMs = 30000 } = {}) => {
+export const MEDIA_PUBLIC_ID_REGEX = /^hogo_media\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/;
+export const isMediaPublicId = (val) => typeof val === 'string' && MEDIA_PUBLIC_ID_REGEX.test(val.trim());
+
+const mediaSignedUrlCache = new Map();
+const mediaSignedUrlInFlight = new Map();
+
+export const seedSignedMediaUrlCache = (publicId, resourceType = 'image', url, expiresInSeconds = 180) => {
+  if (!isMediaPublicId(publicId) || !url) return;
+  const rt = resourceType === 'raw' ? 'raw' : 'image';
+  const ttlMs = Math.max(15000, Math.min(140000, (Number(expiresInSeconds) - 30) * 1000));
+  mediaSignedUrlCache.set(`${rt}:${publicId.trim()}`, {
+    url,
+    expiresAtMs: Date.now() + ttlMs,
+  });
+};
+
+export const clearSignedMediaUrlCache = (publicId, resourceType = 'image') => {
+  if (!publicId) return;
+  const rt = resourceType === 'raw' ? 'raw' : 'image';
+  mediaSignedUrlCache.delete(`${rt}:${String(publicId).trim()}`);
+};
+
+export const getMediaSignedUrl = async (publicId, resourceType = 'image', { forceRefresh = false } = {}) => {
+  const cleanId = typeof publicId === 'string' ? publicId.trim() : '';
+  if (!isMediaPublicId(cleanId)) {
+    throw new Error('Invalid media identifier');
+  }
+  const rt = resourceType === 'raw' ? 'raw' : 'image';
+  const cacheKey = `${rt}:${cleanId}`;
+
+  if (!forceRefresh) {
+    const cached = mediaSignedUrlCache.get(cacheKey);
+    if (cached && cached.url && cached.expiresAtMs > Date.now()) {
+      return cached.url;
+    }
+  } else {
+    mediaSignedUrlCache.delete(cacheKey);
+  }
+
+  if (mediaSignedUrlInFlight.has(cacheKey)) {
+    return mediaSignedUrlInFlight.get(cacheKey);
+  }
+
+  const reqPromise = (async () => {
+    const qs = `publicId=${encodeURIComponent(cleanId)}&resourceType=${encodeURIComponent(rt)}`;
+    const data = await request(`/media/signed-url?${qs}`);
+    if (!data?.url) throw new Error('Signed media URL unavailable');
+    seedSignedMediaUrlCache(cleanId, rt, data.url, data.expiresInSeconds || 180);
+    return data.url;
+  })().finally(() => {
+    mediaSignedUrlInFlight.delete(cacheKey);
+  });
+
+  mediaSignedUrlInFlight.set(cacheKey, reqPromise);
+  return reqPromise;
+};
+
+export const resolveMediaRefUrl = async (item, fallbackType = 'image', { forceRefresh = false } = {}) => {
+  if (!item) return null;
+  if (typeof item === 'string') {
+    const clean = item.trim();
+    if (!clean) return null;
+    if (isMediaPublicId(clean)) {
+      return getMediaSignedUrl(clean, fallbackType === 'pdf' || fallbackType === 'raw' ? 'raw' : 'image', { forceRefresh });
+    }
+    if (/^(https?:|file:|content:|data:)/i.test(clean)) return clean;
+    return null;
+  }
+
+  if (typeof item === 'object') {
+    if (typeof item.publicId === 'string' && isMediaPublicId(item.publicId)) {
+      const rt = item.resourceType || ((item.type === 'pdf' || item.fileType === 'pdf' || fallbackType === 'pdf' || fallbackType === 'raw') ? 'raw' : 'image');
+      return getMediaSignedUrl(item.publicId, rt, { forceRefresh });
+    }
+    if (typeof item.uri === 'string' && /^(https?:|file:|content:|data:)/i.test(item.uri)) {
+      return item.uri;
+    }
+    if (typeof item.url === 'string' && /^https?:/i.test(item.url)) {
+      return item.url;
+    }
+  }
+  return null;
+};
+
+export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility = 'private', college = null, incidentId = null, timeoutMs = 30000 } = {}) => {
   if (!uri || typeof uri !== 'string') throw new Error('Invalid media URI provided for upload');
+  if (isMediaPublicId(uri)) return { publicId: uri.trim(), resourceType: type === 'pdf' ? 'raw' : 'image' };
   if (uri.startsWith('http://') || uri.startsWith('https://')) return { url: uri };
 
   let token = await getToken();
@@ -535,6 +620,7 @@ export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility
   const formData = new FormData();
   formData.append('file', { uri, name: filename, type: mimeType });
   if (visibility) formData.append('visibility', visibility);
+  if (college) formData.append('college', college);
   if (incidentId) formData.append('incidentId', incidentId);
 
   const controller = new AbortController();
@@ -548,6 +634,9 @@ export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || `Upload failed (${res.status})`);
+    if (data?.publicId && data?.url) {
+      seedSignedMediaUrlCache(data.publicId, data.resourceType || (type === 'pdf' ? 'raw' : 'image'), data.url, 180);
+    }
     return data;
   } finally {
     clearTimeout(timer);
@@ -555,18 +644,30 @@ export const uploadAuthenticatedMedia = async (uri, { type = 'image', visibility
 };
 
 // ── Community ─────────────────────────────────────────
-export const getCommunityPosts   = (type)        => request('/community' + (type ? `?type=${encodeURIComponent(type)}` : ''));
+export const getCommunityColleges = () => request('/community/colleges');
+export const getCommunityPosts   = (type, college) => {
+  const params = [];
+  if (type) params.push(`type=${encodeURIComponent(type)}`);
+  if (college) params.push(`college=${encodeURIComponent(college)}`);
+  return request('/community' + (params.length ? `?${params.join('&')}` : ''));
+};
 export const createCommunityPost = (body)        => request('/community', { method:'POST', body: JSON.stringify(body) });
 export const toggleCommunityLike = (id)          => request(`/community/${id}/like`, { method:'POST' });
 export const addCommunityReply   = (id, content) => request(`/community/${id}/reply`, { method:'POST', body: JSON.stringify({ content }) });
 export const deleteCommunityPost = (id)          => request(`/community/${id}`, { method:'DELETE' });
 export const deleteCommunityReply = (postId, replyId) => request(`/community/${postId}/reply/${replyId}`, { method:'DELETE' });
 export const joinWalkPost        = (id)          => request(`/community/${id}/join-walk`, { method:'POST' });
-export const getChatMessages     = (college)     => request(`/community/chat/${encodeURIComponent(college)}`);
-export const sendChatMessage     = (message, anonymous = false, fileAttachment = null) =>
+export const getChatMessages     = (college)     => request(college ? `/community/chat/${encodeURIComponent(college)}` : '/community/chat/messages');
+export const sendChatMessage     = (message, anonymous = false, fileAttachment = null, college = null, targetScope = null) =>
   request('/community/chat/messages', {
     method: 'POST',
-    body: JSON.stringify({ message, anonymous, fileAttachment }),
+    body: JSON.stringify({
+      message,
+      anonymous,
+      fileAttachment,
+      ...(college ? { college } : {}),
+      ...(targetScope ? { targetScope } : {}),
+    }),
   });
 export const deleteChatMessage   = (id)          => request(`/community/chat/${id}`, { method:'DELETE' });
 

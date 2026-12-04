@@ -156,15 +156,14 @@ async function canAccessMediaAsset(asset, userId) {
 
   switch (asset.visibility) {
     case 'college': {
-      if (isAdmin && (hasPermission('reports') || hasPermission('users') || hasPermission('verifications'))) {
+      if (isAdmin && (authCtx.isSuperAdmin || hasPermission('reports') || hasPermission('users') || hasPermission('verifications'))) {
         return { allowed: true, authCtx };
       }
       const userCollege = String(liveUser.college || '').trim().toLowerCase();
+      const assetCollege = String(asset.college || '').trim().toLowerCase();
       if (
         liveUser.kycStatus === 'approved' &&
-        Boolean(asset.college) &&
-        Boolean(userCollege) &&
-        userCollege === String(asset.college).trim().toLowerCase()
+        (assetCollege === '__all__' || (Boolean(assetCollege) && Boolean(userCollege) && userCollege === assetCollege))
       ) {
         return { allowed: true, authCtx };
       }
@@ -204,8 +203,9 @@ router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async 
       return res.status(400).json({ message: sig.reason, code: 'INVALID_MEDIA_SIGNATURE' });
     }
 
-    const liveUser = await User.findById(req.user.userId).select('college kycStatus role blocked suspended');
-    if (!liveUser || liveUser.blocked || liveUser.suspended) {
+    const authCtx = await resolveAdminAuthorization(req.user.userId);
+    const liveUser = authCtx?.user;
+    if (!liveUser || !authCtx.isActive) {
       return res.status(403).json({ message: 'Unauthorized account status', code: 'ACCOUNT_RESTRICTED' });
     }
 
@@ -214,7 +214,7 @@ router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async 
       return res.status(400).json({ message: 'Invalid media visibility scope', code: 'INVALID_MEDIA_VISIBILITY' });
     }
 
-    const isAdmin = liveUser.role === 'admin' || req.user.role === 'admin';
+    const isAdmin = Boolean(authCtx.isVerifiedAdmin);
     if (rawVisibility === 'college' && !isAdmin && liveUser.kycStatus !== 'approved') {
       return res.status(403).json({ message: 'Approved KYC required for campus community uploads', code: 'KYC_REQUIRED' });
     }
@@ -229,7 +229,11 @@ router.post('/upload', auth, mediaUploadLimiter, handleMediaUploadSingle, async 
     }
 
     const result = await uploadBufferSignedCloudinary(req.file.buffer, sig, req.user.userId);
-    const normalizedCollege = String(liveUser.college || '').trim().toLowerCase();
+    let normalizedCollege = String(liveUser.college || '').trim().toLowerCase();
+    if (rawVisibility === 'college' && isAdmin && req.body?.college !== undefined && String(req.body.college).trim() !== '') {
+      const requestedCollege = String(req.body.college).trim().toLowerCase();
+      normalizedCollege = (requestedCollege === 'all' || requestedCollege === '__all__') ? '__all__' : requestedCollege;
+    }
 
     await MediaAsset.create({
       publicId: result.publicId,

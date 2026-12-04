@@ -75,8 +75,8 @@ before(async () => {
   }
   const samplePngBuffer = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2d420000000049454e44ae426082', 'hex');
   const sampleSha256 = crypto.createHash('sha256').update(samplePngBuffer).digest('hex');
-  fs.writeFileSync(path.join(kycStorageDir, sampleIdCardName), encryptKycBuffer(samplePngBuffer));
-  fs.writeFileSync(path.join(kycStorageDir, sampleSelfieName), encryptKycBuffer(samplePngBuffer));
+  fs.writeFileSync(path.join(kycStorageDir, sampleIdCardName), encryptKycBuffer(samplePngBuffer, { aad: sampleIdCardName }));
+  fs.writeFileSync(path.join(kycStorageDir, sampleSelfieName), encryptKycBuffer(samplePngBuffer, { aad: sampleSelfieName }));
 
   // 1. Normal User 1 (Provider of test ride)
   normalUser1 = await User.create({
@@ -2267,7 +2267,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   const idFilename = `failclosed_id_${ts}.png`;
   const idRef = `private://kyc_private/${idFilename}`;
   const idDiskPath = path.join(kycStorageDir, idFilename);
-  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA));
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA, { aad: idFilename }));
 
   const ownerUser = await User.create({
     name: 'FailClosed Owner',
@@ -2317,7 +2317,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   assert.ok(signPayload.signedUrl);
 
   // 3. Corrupted disk file (hash mismatch) rejects owner Bearer, admin Bearer, and signed URL
-  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngCorrupt));
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngCorrupt, { aad: idFilename }));
   const corruptOwnerRes = await fetch(`${baseUrl}/api/kyc/document/${ownerId}/collegeIdCard`, {
     headers: { Authorization: `Bearer ${ownerToken}` }
   });
@@ -2333,7 +2333,7 @@ test('KYC FAIL-CLOSED REGISTRY: Enforces KycDocument existence, status, storedRe
   const corruptSignedRes = await fetch(`${baseUrl}${signPayload.signedUrl}`);
   assert.equal(corruptSignedRes.status, 403);
   assert.equal((await corruptSignedRes.json()).code, 'DOCUMENT_HASH_MISMATCH');
-  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA)); // Restore valid bytes
+  fs.writeFileSync(idDiskPath, encryptKycBuffer(pngA, { aad: idFilename })); // Restore valid bytes
 
   // 4. Mismatched storedRef (registry no longer points to fileRef) rejects Bearer & signed access
   await KycDocument.updateOne({ _id: registryDoc._id }, { $set: { storedRef: `private://kyc_private/other_${ts}.png` } });
@@ -4438,7 +4438,7 @@ test('TASK 3: AES-256-GCM at-rest KYC encryption, tamper rejection, key rotation
     const rawDisk = fs.readFileSync(diskPath);
     assert.equal(isEncryptedKycBuffer(rawDisk), true, 'Disk KYC artifact must be encrypted envelope');
     assert.equal(rawDisk.subarray(0, 4).toString('hex') === '89504e47', false, 'Raw PNG magic must not appear on disk');
-    assert.equal(decryptKycBuffer(rawDisk).equals(pngBytes), true);
+    assert.equal(decryptKycBuffer(rawDisk, { aad: storedFilename }).equals(pngBytes), true);
 
     // Authenticated download returns decrypted plaintext PNG
     const dlRes = await fetch(`${baseUrl}/api/kyc/document/${kycUserId}/collegeIdCard`, {
@@ -4526,7 +4526,7 @@ test('TASK 3: AES-256-GCM at-rest KYC encryption, tamper rejection, key rotation
     const rst = restoreKycBackup(backupDir, restoreDir);
     assert.equal(rst.restoredCount, 1);
     assert.equal(rst.verifiedCount, 1);
-    assert.equal(decryptKycBuffer(fs.readFileSync(path.join(restoreDir, 'legacy_plain.png'))).equals(pngBytes), true);
+    assert.equal(decryptKycBuffer(fs.readFileSync(path.join(restoreDir, 'legacy_plain.png')), { aad: 'legacy_plain.png' }).equals(pngBytes), true);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -4537,6 +4537,10 @@ test('TASK 4: Per-account login lockout locks after 5 failures, escalates, and r
   const ts = Date.now() + 404;
   const email = `lockout.test.${ts}@rnsit.ac.in`;
   const password = 'ValidPassword123!';
+  const LoginAttempt = require('../auth/loginAttempt.model');
+  const attackerIp = '203.0.113.10';
+  const victimIp = '198.51.100.25';
+
   const user = await User.create({
     name: 'Lockout Test User',
     email,
@@ -4547,23 +4551,24 @@ test('TASK 4: Per-account login lockout locks after 5 failures, escalates, and r
   });
 
   try {
-    // 4 wrong passwords fail with 400 (not yet locked); 5th wrong triggers 429 ACCOUNT_LOCKED
+    // 4 wrong passwords from attackerIp fail with 400 (not yet locked); 5th triggers 429 ACCOUNT_LOCKED
     for (let i = 1; i <= 4; i++) {
       const badRes = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
         body: JSON.stringify({ email, password: `WrongPass_${i}` }),
       });
       assert.equal(badRes.status, 400);
     }
 
-    const dbBeforeLock = await User.findById(user._id).lean();
-    assert.equal(dbBeforeLock.failedLoginAttempts, 4);
+    const dbBeforeLock = await LoginAttempt.findOne({ email, ip: attackerIp }).lean();
+    assert.ok(dbBeforeLock);
+    assert.equal(dbBeforeLock.failedAttempts, 4);
 
-    // 5th consecutive failure locks the account (429 + Retry-After)
+    // 5th consecutive failure from attackerIp locks ONLY (email + attackerIp) (429 + Retry-After)
     const fifthRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
       body: JSON.stringify({ email, password: 'WrongPass_5' }),
     });
     assert.equal(fifthRes.status, 429);
@@ -4571,55 +4576,64 @@ test('TASK 4: Per-account login lockout locks after 5 failures, escalates, and r
     const fifthBody = await fifthRes.json();
     assert.equal(fifthBody.code, 'ACCOUNT_LOCKED');
 
-    const dbLocked = await User.findById(user._id).lean();
+    const dbLocked = await LoginAttempt.findOne({ email, ip: attackerIp }).lean();
     assert.equal(dbLocked.lockoutCount, 1);
     assert.ok(dbLocked.lockUntil && new Date(dbLocked.lockUntil).getTime() > Date.now() + 14 * 60 * 1000);
 
-    // Even the CORRECT password must be rejected while locked
+    // Even the CORRECT password must be rejected from locked attackerIp
     const correctWhileLocked = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
       body: JSON.stringify({ email, password }),
     });
     assert.equal(correctWhileLocked.status, 429);
     assert.equal((await correctWhileLocked.json()).code, 'ACCOUNT_LOCKED');
 
-    // Simulate first lockout expiration -> trigger 5 more failures -> second lockout escalates (~30 min)
-    await User.updateOne({ _id: user._id }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
+    // Legitimate user logging in from a DIFFERENT IP (victimIp) must NOT be locked out by remote attacker
+    const victimLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': victimIp },
+      body: JSON.stringify({ email, password, forceLogout: true }),
+    });
+    assert.equal(victimLoginRes.status, 200);
+    const victimJson = await victimLoginRes.json();
+    assert.ok(victimJson.token);
+
+    // Simulate first lockout expiration on attackerIp -> trigger 5 more failures -> second lockout escalates (~30 min)
+    await LoginAttempt.updateOne({ email, ip: attackerIp }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
     for (let i = 1; i <= 4; i++) {
       const r = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
         body: JSON.stringify({ email, password: `WrongSecond_${i}` }),
       });
       assert.equal(r.status, 400);
     }
     const secondLockRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
       body: JSON.stringify({ email, password: 'WrongSecond_5' }),
     });
     assert.equal(secondLockRes.status, 429);
-    const dbEscalated = await User.findById(user._id).lean();
+    const dbEscalated = await LoginAttempt.findOne({ email, ip: attackerIp }).lean();
     assert.equal(dbEscalated.lockoutCount, 2);
     assert.ok(new Date(dbEscalated.lockUntil).getTime() > Date.now() + 28 * 60 * 1000);
 
-    // After expiry, valid password succeeds and resets failedLoginAttempts, lockUntil, lockoutCount
-    await User.updateOne({ _id: user._id }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
+    // After expiry, valid password succeeds from attackerIp and clears LoginAttempt record
+    await LoginAttempt.updateOne({ email, ip: attackerIp }, { $set: { lockUntil: new Date(Date.now() - 1000) } });
     const okRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': attackerIp },
+      body: JSON.stringify({ email, password, forceLogout: true }),
     });
     assert.equal(okRes.status, 200);
     const okJson = await okRes.json();
     assert.ok(okJson.token);
 
-    const dbReset = await User.findById(user._id).lean();
-    assert.equal(dbReset.failedLoginAttempts, 0);
-    assert.equal(dbReset.lockUntil, null);
-    assert.equal(dbReset.lockoutCount, 0);
+    const dbReset = await LoginAttempt.findOne({ email, ip: attackerIp }).lean();
+    assert.equal(dbReset, null);
   } finally {
+    await LoginAttempt.deleteMany({ email });
     await User.deleteOne({ _id: user._id });
   }
 });
@@ -5719,5 +5733,508 @@ test('VERSION 23 PRODUCT REGRESSIONS: Single active ride limit, 3h started-ride 
     if (createdBookingIds.length > 0) await Booking.deleteMany({ _id: { $in: createdBookingIds } });
     if (createdRideIds.length > 0) await Ride.deleteMany({ _id: { $in: createdRideIds } });
     if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
+  }
+});
+
+test('HARDENING 1 (Refresh Token Isolation): Device A force-logged-out by Device B gets 401 INVALID_REFRESH_TOKEN without invalidating Device B session', async () => {
+  const bcrypt = require('bcryptjs');
+  const RefreshToken = require('../auth/refreshToken.model');
+  const ts = Date.now() + 911;
+  const email = `refresh_iso_${ts}@rnsit.ac.in`;
+  const password = 'StrongUser@123';
+  const user = await User.create({
+    name: 'Refresh Iso Student',
+    email,
+    phone: `96555${String(ts).slice(-5)}`,
+    password: await bcrypt.hash(password, 4),
+    role: 'seeker',
+    college: 'RNS Institute of Technology (RNSIT)',
+  });
+
+  try {
+    // 1. Login on Device A
+    const loginARes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, deviceId: 'device_A_1' }),
+    });
+    assert.equal(loginARes.status, 200);
+    const loginA = await loginARes.json();
+    assert.ok(loginA.token && loginA.refreshToken);
+
+    // 2. Login on Device B with forceLogout: true (revokes Device A's refresh token with revokedAt set, usedAt null)
+    const loginBRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, deviceId: 'device_B_2', forceLogout: true }),
+    });
+    assert.equal(loginBRes.status, 200);
+    const loginB = await loginBRes.json();
+    assert.ok(loginB.token && loginB.refreshToken);
+
+    const beforeSeed = (await User.findById(user._id).lean()).currentSessionSeed;
+
+    // 3. Refresh with A's old revoked refresh token -> 401 INVALID_REFRESH_TOKEN, and B's seed is untouched
+    const refreshARes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: loginA.refreshToken }),
+    });
+    assert.equal(refreshARes.status, 401);
+    const refreshABody = await refreshARes.json();
+    assert.equal(refreshABody.code, 'INVALID_REFRESH_TOKEN');
+
+    const afterSeed = (await User.findById(user._id).lean()).currentSessionSeed;
+    assert.equal(afterSeed, beforeSeed, 'Revoked old token must NOT wipe active Device B sessionSeed');
+
+    // 4. Device B access token & refresh token remain valid (200)
+    const meBRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${loginB.token}` },
+    });
+    assert.equal(meBRes.status, 200);
+
+    const refreshBRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: loginB.refreshToken }),
+    });
+    assert.equal(refreshBRes.status, 200);
+    const rotatedB = await refreshBRes.json();
+    assert.ok(rotatedB.token && rotatedB.refreshToken);
+
+    // 5. Reusing an already-ROTATED token (usedAt set, Device B's old refresh token) DOES trigger family revocation (401 REFRESH_TOKEN_REUSED)
+    const reuseRotatedBRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: loginB.refreshToken }),
+    });
+    assert.equal(reuseRotatedBRes.status, 401);
+    assert.equal((await reuseRotatedBRes.json()).code, 'REFRESH_TOKEN_REUSED');
+  } finally {
+    await RefreshToken.deleteMany({ userId: user._id });
+    await User.deleteOne({ _id: user._id });
+  }
+});
+
+test('HARDENING 2 (KYC Authorization): /api/kyc/document and /signed-url require verified Admin with verifications permission (blocks bare role=admin & scoped reports admin)', async () => {
+  const path = require('path');
+  const fs = require('fs');
+  const bcrypt = require('bcryptjs');
+  const Admin = require('../admin/admin.model');
+  const KycDocument = require('../kyc/kycDocument.model');
+  const { encryptKycBuffer } = require('../utils/kycCrypto');
+  const { KYC_STORAGE_DIR } = require('../kyc/kyc.controller');
+  const ts = Date.now() + 912;
+  const createdUsers = [];
+  const createdAdmins = [];
+  const createdFiles = [];
+  const createdDocIds = [];
+
+  try {
+    fs.mkdirSync(KYC_STORAGE_DIR, { recursive: true });
+    const filename = `kyc_test_aad_${ts}.png`;
+    const fullPath = path.join(KYC_STORAGE_DIR, filename);
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const sha256 = crypto.createHash('sha256').update(pngBytes).digest('hex');
+    fs.writeFileSync(fullPath, encryptKycBuffer(pngBytes, { aad: filename }));
+    createdFiles.push(fullPath);
+
+    const mkUserWithSession = async (tag, { role = 'seeker', perms = null, disabled = false } = {}) => {
+      const seed = crypto.randomBytes(16).toString('hex');
+      const u = await User.create({
+        name: `KYC ${tag}`,
+        email: `kyc_${tag}_${ts}@rnsit.ac.in`,
+        phone: `9666${createdUsers.length}${String(ts).slice(-5)}`,
+        password: await bcrypt.hash('UserPass@123', 4),
+        role,
+        college: 'RNS Institute of Technology (RNSIT)',
+        currentSessionSeed: seed,
+        isLoggedIn: true,
+        kycDocuments: role === 'seeker' ? { collegeIdCard: `private://kyc_private/${filename}` } : undefined,
+      });
+      createdUsers.push(u._id);
+      if (role === 'seeker') {
+        const kd = await KycDocument.create({
+          docId: crypto.randomUUID(),
+          ownerId: u._id,
+          docType: 'collegeIdCard',
+          storedRef: `private://kyc_private/${filename}`,
+          filename,
+          sha256,
+          mime: 'image/png',
+          size: pngBytes.length,
+          status: 'attached',
+        });
+        createdDocIds.push(kd._id);
+      }
+      if (perms !== null) {
+        const adm = await Admin.create({
+          userId: u._id,
+          email: u.email,
+          role: 'admin',
+          permissions: perms,
+          disabled,
+        });
+        createdAdmins.push(adm._id);
+      }
+      const token = jwt.sign(
+        { userId: u._id.toString(), role: u.role, sessionSeed: seed },
+        process.env.JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: '1h' }
+      );
+      return { user: u, token };
+    };
+
+    const owner = await mkUserWithSession('owner');
+    const bareRoleAdmin = await mkUserWithSession('bare_admin', { role: 'admin', perms: null });
+    const reportsOnlyAdmin = await mkUserWithSession('rep_admin', { role: 'admin', perms: ['reports'] });
+    const disabledKycAdmin = await mkUserWithSession('dis_kyc_adm', { role: 'admin', perms: ['verifications'], disabled: true });
+    const verificationsAdmin = await mkUserWithSession('verif_adm', { role: 'admin', perms: ['verifications'] });
+
+    const docUrl = `${baseUrl}/api/kyc/document/${owner.user._id}/collegeIdCard`;
+    const signedUrlEndpoint = `${baseUrl}/api/kyc/document/${owner.user._id}/collegeIdCard/signed-url`;
+
+    // Bare User.role === 'admin' (no Admin record), reports-only admin, and disabled admin must get 403
+    for (const denied of [bareRoleAdmin, reportsOnlyAdmin, disabledKycAdmin]) {
+      const docRes = await fetch(docUrl, { headers: { Authorization: `Bearer ${denied.token}` } });
+      assert.equal(docRes.status, 403);
+      const signRes = await fetch(signedUrlEndpoint, { headers: { Authorization: `Bearer ${denied.token}` } });
+      assert.equal(signRes.status, 403);
+    }
+
+    // Owner and verified verifications admin get 200 on both /document and /signed-url
+    for (const allowed of [owner, verificationsAdmin]) {
+      const signRes = await fetch(signedUrlEndpoint, { headers: { Authorization: `Bearer ${allowed.token}` } });
+      assert.equal(signRes.status, 200);
+      const docRes = await fetch(docUrl, { headers: { Authorization: `Bearer ${allowed.token}` } });
+      assert.equal(docRes.status, 200);
+    }
+  } finally {
+    for (const f of createdFiles) {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    }
+    if (createdDocIds.length > 0) await KycDocument.deleteMany({ _id: { $in: createdDocIds } });
+    if (createdAdmins.length > 0) await Admin.deleteMany({ _id: { $in: createdAdmins } });
+    if (createdUsers.length > 0) await User.deleteMany({ _id: { $in: createdUsers } });
+  }
+});
+
+test('HARDENING 4 & 5: create_admin rejects --password CLI flag & generates unique phone; kycCrypto enforces AAD binding; Render config fails closed outside production', async () => {
+  const path = require('path');
+  const { execFile } = require('child_process');
+  const { promisify } = require('util');
+  const execFileAsync = promisify(execFile);
+  const Admin = require('../admin/admin.model');
+  const { encryptKycBuffer, decryptKycBuffer, KYC_CIPHER_VERSION } = require('../utils/kycCrypto');
+  const { validateProductionSecurityConfig } = require('../server');
+
+  // 1. kycCrypto AAD binding: swapped filename (AAD) must fail decryption
+  const secret = Buffer.from('sensitive-kyc-image-payload');
+  const cipher = encryptKycBuffer(secret, { aad: 'doc_front.enc' });
+  assert.equal(cipher[0], KYC_CIPHER_VERSION);
+  assert.deepEqual(decryptKycBuffer(cipher, { aad: 'doc_front.enc' }), secret);
+  assert.throws(
+    () => decryptKycBuffer(cipher, { aad: 'doc_swapped.enc' }),
+    (err) => err && err.code === 'DOCUMENT_DECRYPT_FAILED'
+  );
+
+  // 2. Render startup guard rejects non-production NODE_ENV when PORT=10000 or RENDER=true
+  assert.throws(
+    () => validateProductionSecurityConfig({ NODE_ENV: 'development', RENDER: 'true' }),
+    /Render deployment environment detected/i
+  );
+  assert.throws(
+    () => validateProductionSecurityConfig({ NODE_ENV: 'staging', PORT: '10000' }),
+    /Render deployment environment detected/i
+  );
+
+  // 3. create_admin CLI rejects --password flag
+  const scriptPath = path.join(__dirname, '..', 'scripts', 'create_admin.js');
+  const ts = Date.now() + 913;
+  const adminEmail = `cli_admin_${ts}@hogo.company`;
+
+  await assert.rejects(
+    () => execFileAsync(process.execPath, [scriptPath, '--email', adminEmail, '--password', 'LeakedInPs123!'], {
+      cwd: path.join(__dirname, '..'),
+    }),
+    (err) => Boolean(err && /--password CLI flag has been removed/i.test((err.stderr || '') + (err.message || '')))
+  );
+
+  // 4. create_admin CLI works cleanly via ADMIN_PASSWORD env var and generates unique placeholder phone
+  try {
+    const dbUri = process.env.MONGODB_URI || process.env.MONGO_URI || `mongodb://localhost:27017/${mongoose.connection.name || 'freewheels'}`;
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [scriptPath, '--email', adminEmail, '--name', 'CLI Admin'],
+      {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, MONGODB_URI: dbUri, ADMIN_PASSWORD: 'StrongAdminCliPassword@123' },
+      }
+    );
+    const parsedOut = JSON.parse(stdout);
+    assert.equal(parsedOut.email, adminEmail);
+    assert.match(String(parsedOut.phone || ''), /^999\d{7}$/);
+    const createdU = await User.findOne({ email: adminEmail }).lean();
+    assert.ok(createdU && createdU.role === 'admin');
+    assert.match(String(createdU.phone || ''), /^999\d{7}$/);
+    const createdAdm = await Admin.findOne({ userId: createdU._id }).lean();
+    assert.ok(createdAdm && createdAdm.disabled === false);
+  } finally {
+    const u = await User.findOne({ email: adminEmail }).select('_id').lean();
+    if (u) {
+      await Admin.deleteMany({ userId: u._id });
+      await User.deleteOne({ _id: u._id });
+    }
+  }
+});
+
+test('HARDENING 3 & FEATURE: Media publicId permanent storage, multi-college admin community (all/specific/anonymous), dropped seeker rating, and providerLocation ETA', async () => {
+  const bcrypt = require('bcryptjs');
+  const Admin = require('../admin/admin.model');
+  const CommunityPost = require('../community/community.model');
+  const ChatMsg = require('../community/chatmsg.model');
+  const MediaAsset = require('../media/mediaAsset.model');
+  const mediaRouter = require('../media/media.routes');
+  const Ride = require('../rides/rides.model');
+  const Booking = require('../bookings/bookings.model');
+  const Tracking = require('../tracking/tracking.model');
+
+  const ts = Date.now() + 914;
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const createdUserIds = [];
+  const createdAdminIds = [];
+  const createdPublicIds = [];
+  const createdPostIds = [];
+  const createdMsgIds = [];
+  const createdRideIds = [];
+  const createdBookingIds = [];
+
+  const mkSessionUser = async (tag, { role = 'seeker', college = 'RNS Institute of Technology', kycStatus = 'approved', makeAdmin = false } = {}) => {
+    const seed = crypto.randomBytes(16).toString('hex');
+    const u = await User.create({
+      name: `Feat ${tag}`,
+      email: `feat_${tag}_${ts}@college.edu`,
+      phone: `9677${createdUserIds.length}${String(ts).slice(-5)}`,
+      password: await bcrypt.hash('Pass@1234', 4),
+      role,
+      college,
+      kycStatus,
+      usn: `1RN22CS${String(createdUserIds.length).padStart(2, '0')}`,
+      currentSessionSeed: seed,
+      isLoggedIn: true,
+    });
+    createdUserIds.push(u._id);
+    if (makeAdmin) {
+      const adm = await Admin.create({
+        userId: u._id,
+        email: u.email,
+        role: 'superadmin',
+        permissions: ['verifications', 'users', 'reports', 'rides', 'settings'],
+        disabled: false,
+      });
+      createdAdminIds.push(adm._id);
+    }
+    const token = jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: seed },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h' }
+    );
+    return { user: u, token };
+  };
+
+  mediaRouter.setMediaUploaderForTesting(async (opts) => ({
+    publicId: opts.publicId,
+    resourceType: opts.resourceType,
+    type: 'authenticated',
+    url: `https://res.cloudinary.com/demo/${opts.resourceType}/authenticated/s--short--/${opts.publicId}`,
+    expiresAt: new Date(opts.expiresAtSec * 1000).toISOString(),
+  }));
+  mediaRouter.setSignedUrlGeneratorForTesting(({ publicId, resourceType, expiresAtSec }) =>
+    `https://res.cloudinary.com/demo/${resourceType}/authenticated/s--fresh-${expiresAtSec}--/${publicId}`
+  );
+
+  try {
+    const [adminU, rnsStudent, bmsStudent, provU] = await Promise.all([
+      mkSessionUser('adm', { role: 'admin', college: 'HQ', makeAdmin: true }),
+      mkSessionUser('rns', { role: 'seeker', college: 'RNS Institute of Technology' }),
+      mkSessionUser('bms', { role: 'seeker', college: 'BMS College of Engineering' }),
+      mkSessionUser('prov', { role: 'provider', college: 'RNS Institute of Technology' }),
+    ]);
+
+    // 1. Upload global college media as verified admin -> get publicId + resourceType + preview url
+    const f = new FormData();
+    f.append('file', new Blob([pngBytes], { type: 'image/png' }), 'notice.png');
+    f.append('visibility', 'college');
+    f.append('college', '__all__');
+    const upRes = await fetch(`${baseUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminU.token}` },
+      body: f,
+    });
+    assert.equal(upRes.status, 201);
+    const upJson = await upRes.json();
+    createdPublicIds.push(upJson.publicId);
+    assert.ok(upJson.publicId && upJson.resourceType === 'image');
+
+    // 2. Reject storing expiring signed URL directly in community post
+    const badPostRes = await fetch(`${baseUrl}/api/community`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminU.token}` },
+      body: JSON.stringify({
+        content: 'Bad expiring url post',
+        type: 'alert',
+        targetScope: 'all',
+        attachments: [{ url: upJson.url, type: 'image', name: 'notice.png' }],
+      }),
+    });
+    assert.equal(badPostRes.status, 400);
+    assert.equal((await badPostRes.json()).code, 'EXPIRING_MEDIA_URL_FORBIDDEN');
+
+    // 3. Valid admin anonymous all-colleges post storing ONLY permanent publicId + resourceType (never expiring url)
+    const allPostRes = await fetch(`${baseUrl}/api/community`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminU.token}` },
+      body: JSON.stringify({
+        content: `Campus Safety Broadcast ${ts}`,
+        type: 'alert',
+        anonymous: true,
+        targetScope: 'all',
+        attachments: [{ publicId: upJson.publicId, resourceType: upJson.resourceType, type: 'image', name: 'notice.png' }],
+      }),
+    });
+    assert.equal(allPostRes.status, 201);
+    const allPost = await allPostRes.json();
+    createdPostIds.push(allPost._id);
+    assert.equal(allPost.college, '__all__');
+    assert.equal(allPost.anonymous, true);
+    assert.equal(allPost.attachments[0].publicId, upJson.publicId);
+    assert.equal(allPost.attachments[0].url, undefined);
+
+    // 4. Verified admin posts to SPECIFIC college (BMS College of Engineering) and sends __all__ anonymous chat
+    const bmsPostRes = await fetch(`${baseUrl}/api/community`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminU.token}` },
+      body: JSON.stringify({
+        content: `BMS Only Update ${ts}`,
+        type: 'general',
+        college: 'BMS College of Engineering',
+      }),
+    });
+    assert.equal(bmsPostRes.status, 201);
+    const bmsPost = await bmsPostRes.json();
+    createdPostIds.push(bmsPost._id);
+
+    const allChatRes = await fetch(`${baseUrl}/api/community/chat/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminU.token}` },
+      body: JSON.stringify({
+        message: `Global Admin Chat ${ts}`,
+        anonymous: true,
+        targetScope: 'all',
+      }),
+    });
+    assert.equal(allChatRes.status, 201);
+    const allChat = await allChatRes.json();
+    createdMsgIds.push(allChat._id);
+    assert.equal(allChat.college, '__all__');
+    assert.equal(allChat.senderName, 'Anonymous');
+
+    // 5. RNS student sees __all__ broadcast (with author masked to Anonymous) AND NOT BMS-specific post, and can sign __all__ image URL
+    const rnsFeedRes = await fetch(`${baseUrl}/api/community`, {
+      headers: { Authorization: `Bearer ${rnsStudent.token}` },
+    });
+    assert.equal(rnsFeedRes.status, 200);
+    const rnsFeed = await rnsFeedRes.json();
+    const visibleBroadcast = rnsFeed.find((p) => String(p._id) === String(allPost._id));
+    assert.ok(visibleBroadcast);
+    assert.equal(visibleBroadcast.author.name, 'Anonymous');
+    assert.equal(rnsFeed.some((p) => String(p._id) === String(bmsPost._id)), false);
+
+    const rnsSignRes = await fetch(`${baseUrl}/api/media/signed-url?publicId=${encodeURIComponent(upJson.publicId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${rnsStudent.token}` },
+    });
+    assert.equal(rnsSignRes.status, 200);
+
+    // 6. Admin can inspect ANY college feed & get colleges list
+    const adminCollegesRes = await fetch(`${baseUrl}/api/community/colleges`, {
+      headers: { Authorization: `Bearer ${adminU.token}` },
+    });
+    assert.equal(adminCollegesRes.status, 200);
+    const adminColsJson = await adminCollegesRes.json();
+    assert.ok(adminColsJson.colleges.some((c) => c.key === 'bms college of engineering'));
+
+    const adminBmsView = await fetch(`${baseUrl}/api/community?college=${encodeURIComponent('BMS College of Engineering')}`, {
+      headers: { Authorization: `Bearer ${adminU.token}` },
+    });
+    assert.equal(adminBmsView.status, 200);
+    assert.ok((await adminBmsView.json()).some((p) => String(p._id) === String(bmsPost._id)));
+
+    // 7. Dropped seeker stop yields pending rating before ride completes AND active booking exposes pre-arrival providerLocation
+    const ride = await Ride.create({
+      providerId: provU.user._id,
+      college: 'RNS Institute of Technology',
+      pickup: { address: 'Campus Gate', coordinates: [77.5, 12.9] },
+      drop: { address: 'Metro Station', coordinates: [77.55, 12.95] },
+      date: '2026-12-04',
+      time: '10:00',
+      seatsAvailable: 2,
+      costPerSeat: 30,
+      status: 'in-progress',
+    });
+    createdRideIds.push(ride._id);
+
+    const activeBooking = await Booking.create({
+      rideId: ride._id,
+      seekerId: bmsStudent.user._id,
+      status: 'accepted',
+      stopStatus: 'waiting',
+      seats: 1,
+      fare: 30,
+      pickup: { address: 'Junction A', coordinates: [77.52, 12.92] },
+    });
+    const droppedBooking = await Booking.create({
+      rideId: ride._id,
+      seekerId: rnsStudent.user._id,
+      status: 'accepted',
+      stopStatus: 'dropped',
+      seats: 1,
+      fare: 30,
+      droppedAt: new Date(),
+    });
+    createdBookingIds.push(activeBooking._id, droppedBooking._id);
+
+    await Tracking.create({
+      rideId: ride._id,
+      providerId: provU.user._id,
+      status: 'active',
+      locations: [{ lat: 12.911, lng: 77.511, time: new Date() }],
+    });
+
+    const myBookingsRes = await fetch(`${baseUrl}/api/booking/my`, {
+      headers: { Authorization: `Bearer ${bmsStudent.token}` },
+    });
+    assert.equal(myBookingsRes.status, 200);
+    const myBookings = await myBookingsRes.json();
+    const activeB = myBookings.find((b) => String(b._id) === String(activeBooking._id));
+    assert.equal(activeB.rideId.providerLocation.lat, 12.911);
+    assert.equal(activeB.rideId.providerLocation.lng, 77.511);
+
+    const pendingRatingsRes = await fetch(`${baseUrl}/api/ratings/pending`, {
+      headers: { Authorization: `Bearer ${rnsStudent.token}` },
+    });
+    assert.equal(pendingRatingsRes.status, 200);
+    const pendingJson = await pendingRatingsRes.json();
+    assert.ok(pendingJson.pendingRatings.some((r) => String(r.rideId) === String(ride._id)));
+  } finally {
+    await Tracking.deleteMany({ rideId: { $in: createdRideIds } });
+    if (createdBookingIds.length > 0) await Booking.deleteMany({ _id: { $in: createdBookingIds } });
+    if (createdRideIds.length > 0) await Ride.deleteMany({ _id: { $in: createdRideIds } });
+    if (createdMsgIds.length > 0) await ChatMsg.deleteMany({ _id: { $in: createdMsgIds } });
+    if (createdPostIds.length > 0) await CommunityPost.deleteMany({ _id: { $in: createdPostIds } });
+    if (createdPublicIds.length > 0) await MediaAsset.deleteMany({ publicId: { $in: createdPublicIds } });
+    if (createdAdminIds.length > 0) await Admin.deleteMany({ _id: { $in: createdAdminIds } });
+    if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
+    mediaRouter.setMediaUploaderForTesting(null);
+    mediaRouter.setSignedUrlGeneratorForTesting(null);
   }
 });

@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   ActivityIndicator, Alert as RNAlert, Linking, Modal,
   Animated, Easing, Dimensions, Platform, RefreshControl,
-  DeviceEventEmitter,
+  DeviceEventEmitter, AppState,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,7 +14,7 @@ import { RatingModal, PRERIDE_CHECKLIST_ITEMS } from './ExtraScreens';
 import LiveMapView from '../components/LiveMapView';
 import FloatingChatBot from '../components/FloatingChatBot';
 import CancelReasonModal from '../components/CancelReasonModal';
-import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications, syncCollegeChatUnread, resolveCollegeChatLastSeen } from '../hooks/useSocket';
+import { subscribeToCommunityUnread, getCommunityUnreadCount, subscribeToNotifications, syncCollegeChatUnread, resolveCollegeChatLastSeen, getSharedSocket } from '../hooks/useSocket';
 import { Btn } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
@@ -66,6 +66,7 @@ export default function DashboardScreen({ navigation }) {
   const [showSeekerCancelModal, setShowSeekerCancelModal] = useState(false);
   const [cancellingTrip, setCancellingTrip] = useState(false);
   const [tripRole,   setTripRole]   = useState('driver'); // 'driver' | 'rider'
+  const [pickupEta,  setPickupEta]  = useState(null); // { etaMins, distKm, isLiveGps }
   const [loading,    setLoading]    = useState(false);
 
   // Per-user Testing popup & Onboarding Tour states
@@ -83,6 +84,11 @@ export default function DashboardScreen({ navigation }) {
   const dismissedRatingKeysRef = useRef(new Set());
   const promptedRatingRideRef = useRef(null);
   const lastActiveTripIdRef = useRef(null);
+  const isRatingModalOpenRef = useRef(false);
+
+  useEffect(() => {
+    isRatingModalOpenRef.current = showRatingModal;
+  }, [showRatingModal]);
 
   useEffect(() => {
     const unsub = subscribeToCommunityUnread((cnt) => {
@@ -402,6 +408,7 @@ export default function DashboardScreen({ navigation }) {
   }, [activeTrip]);
 
   const fetchPendingRatingsFromServer = useCallback(async () => {
+    if (isRatingModalOpenRef.current) return false;
     try {
       const res = await api.getPendingRatings();
       const serverList = Array.isArray(res?.pendingRatings) ? res.pendingRatings : [];
@@ -638,10 +645,12 @@ export default function DashboardScreen({ navigation }) {
 
       setActiveTrip(null);
       setActiveBookingId(null);
+      setPickupEta(null);
+      fetchPendingRatingsFromServer();
     } catch (err) {
       console.log('Error loading active trip:', err);
     }
-  }, []);
+  }, [fetchPendingRatingsFromServer]);
 
   useEffect(() => {
     fetchActiveTrip();
@@ -716,7 +725,16 @@ export default function DashboardScreen({ navigation }) {
         fetchActiveTrip();
       }
     });
-    const unsubFocus = navigation?.addListener ? navigation.addListener('focus', fetchActiveTrip) : () => {};
+    const unsubFocus = navigation?.addListener ? navigation.addListener('focus', () => {
+      fetchActiveTrip();
+      fetchPendingRatingsFromServer();
+    }) : () => {};
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        fetchActiveTrip();
+        fetchPendingRatingsFromServer();
+      }
+    });
     const subTripUpdated = DeviceEventEmitter.addListener('ACTIVE_TRIP_UPDATED', fetchActiveTrip);
     const subBookingChanged = DeviceEventEmitter.addListener('BOOKING_STATUS_CHANGED', fetchActiveTrip);
     const subChecklistSync = DeviceEventEmitter.addListener('CHECKLIST_COMPLETED', (payload) => {
@@ -734,15 +752,124 @@ export default function DashboardScreen({ navigation }) {
       }
     });
 
+    fetchPendingRatingsFromServer();
+
     return () => {
       clearInterval(interval);
       unsubSocket();
       unsubFocus();
+      appStateSub?.remove?.();
       subTripUpdated.remove();
       subBookingChanged.remove();
       subChecklistSync.remove();
     };
-  }, [fetchActiveTrip, user?.college, user?._id, user?.userId, user?.id, navigation]);
+  }, [fetchActiveTrip, fetchPendingRatingsFromServer, user?.college, user?._id, user?.userId, user?.id, navigation]);
+
+  // Live pre-arrival pickup ETA & socket tracking updates for seeker waiting for rider
+  useEffect(() => {
+    const rideId = activeTrip?._id || activeTrip?.id;
+    const isWaitingSeeker = Boolean(
+      tripRole === 'rider' &&
+      rideId &&
+      !activeTrip?.riderReachedSeeker &&
+      activeTrip?.myStopStatus !== 'picked_up' &&
+      activeTrip?.myStopStatus !== 'dropped' &&
+      activeTrip?.status !== 'completed' &&
+      activeTrip?.status !== 'cancelled'
+    );
+    if (!isWaitingSeeker) {
+      setPickupEta(null);
+      return;
+    }
+
+    const extractPt = (loc) => {
+      if (!loc) return null;
+      if (loc.lat != null && loc.lng != null) {
+        const lat = Number(loc.lat), lng = Number(loc.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+      }
+      if (loc.latitude != null && loc.longitude != null) {
+        const lat = Number(loc.latitude), lng = Number(loc.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+      }
+      if (Array.isArray(loc.coordinates) && loc.coordinates.length >= 2) {
+        const c0 = Number(loc.coordinates[0]), c1 = Number(loc.coordinates[1]);
+        if (Number.isFinite(c0) && Number.isFinite(c1)) {
+          return c0 > 50 ? { lat: c1, lng: c0 } : { lat: c0, lng: c1 };
+        }
+      }
+      return null;
+    };
+
+    const driverPt = extractPt(activeTrip?.providerLocation) || extractPt(activeTrip?.pickup);
+    const seekerPickupPt = extractPt(activeTrip?.pickupLocation) || extractPt(activeTrip?.pickup);
+    const isLiveGps = activeTrip?.providerLocation?.source === 'tracking';
+
+    let mounted = true;
+    if (driverPt && seekerPickupPt) {
+      const distKm = haversineDistanceKm(driverPt.lat, driverPt.lng, seekerPickupPt.lat, seekerPickupPt.lng);
+      if (Number.isFinite(distKm)) {
+        const estMins = distKm < 0.08 ? 1 : Math.max(1, Math.round((distKm / 22) * 60));
+        setPickupEta({ etaMins: estMins, distKm, isLiveGps });
+      }
+      api.getOptimalRoute(driverPt.lat, driverPt.lng, seekerPickupPt.lat, seekerPickupPt.lng)
+        .then((routeData) => {
+          if (!mounted || !routeData) return;
+          const rDist = Number(routeData.distanceKm);
+          const rMins = Number(routeData.durationMin);
+          if (Number.isFinite(rMins) && rMins > 0) {
+            setPickupEta({
+              etaMins: Math.max(1, Math.round(rMins)),
+              distKm: Number.isFinite(rDist) ? rDist : distKm,
+              isLiveGps,
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+    const socket = getSharedSocket(user?._id || user?.id || user?.userId, user?.role);
+    const joinRoom = () => {
+      try { socket?.emit('join-ride', String(rideId)); } catch {}
+    };
+    const onLoc = (payload) => {
+      if (payload?.rideId && String(payload.rideId) !== String(rideId)) return;
+      const lat = Number(payload?.latitude ?? payload?.lat);
+      const lng = Number(payload?.longitude ?? payload?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      setActiveTrip((prev) => prev ? ({
+        ...prev,
+        providerLocation: { lat, lng, time: Date.now(), source: 'tracking' },
+      }) : prev);
+    };
+
+    if (socket) {
+      if (socket.connected) joinRoom();
+      socket.on('connect', joinRoom);
+      socket.on('locationUpdate', onLoc);
+    }
+
+    return () => {
+      mounted = false;
+      if (socket) {
+        socket.off('connect', joinRoom);
+        socket.off('locationUpdate', onLoc);
+      }
+    };
+  }, [
+    tripRole,
+    activeTrip?._id,
+    activeTrip?.id,
+    activeTrip?.riderReachedSeeker,
+    activeTrip?.myStopStatus,
+    activeTrip?.status,
+    activeTrip?.providerLocation?.lat,
+    activeTrip?.providerLocation?.lng,
+    user?._id,
+    user?.id,
+    user?.userId,
+    user?.role,
+  ]);
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
@@ -1525,10 +1652,51 @@ export default function DashboardScreen({ navigation }) {
                           })()}
                         </View>
                       ) : (
-                        <View style={{ backgroundColor: isDark ? '#121824' : '#f1f5f9', borderRadius: radius.md, padding: 12, alignItems: 'center' }}>
-                          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 12, textAlign: 'center' }}>
-                            ⏳ Waiting for driver to arrive at pickup spot...
+                        <View style={{
+                          backgroundColor: isDark ? '#121D2D' : '#ecfdf5',
+                          borderRadius: radius.md,
+                          borderWidth: 1,
+                          borderColor: isDark ? 'rgba(39,199,181,0.35)' : '#a7f3d0',
+                          padding: 12,
+                          gap: 8,
+                        }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <Text style={{ color: isDark ? '#27C7B5' : '#007F73', fontSize: 12.5, fontWeight: '800', flex: 1 }}>
+                              🛵 Rider on the way to your pickup
+                            </Text>
+                            {pickupEta?.etaMins ? (
+                              <View style={{
+                                backgroundColor: isDark ? 'rgba(39,199,181,0.18)' : '#007F73',
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                                borderRadius: 99,
+                              }}>
+                                <Text style={{ color: isDark ? '#27C7B5' : '#ffffff', fontSize: 11.5, fontWeight: '900' }}>
+                                  ~{pickupEta.etaMins} min away
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text style={{ color: isDark ? colors.text2 : '#334155', fontSize: 12 }}>
+                            {pickupEta
+                              ? `${pickupEta.distKm < 0.25 ? '📍 Rider is nearby (<250m)' : `📍 ${pickupEta.distKm.toFixed(1)} km away`} · ${pickupEta.isLiveGps ? 'Live GPS updating' : 'Estimated arrival to pickup'}`
+                              : '⏳ Waiting for rider to start heading to your pickup spot...'}
                           </Text>
+                          <TouchableOpacity
+                            style={{
+                              backgroundColor: colors.accent,
+                              borderRadius: radius.sm,
+                              paddingVertical: 9,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                            onPress={() => navigation.navigate('LiveTracking', { rideId: activeTrip._id || activeTrip.id })}
+                            activeOpacity={0.85}
+                          >
+                            <Text style={{ color: '#000000', fontSize: 12.5, fontWeight: '900' }}>
+                              🗺️ View Live Rider Map & ETA →
+                            </Text>
+                          </TouchableOpacity>
                         </View>
                       )}
                     </View>
@@ -1811,18 +1979,22 @@ export default function DashboardScreen({ navigation }) {
             const doneRideId = currentRatingTask?.rideId || activeTrip?._id || activeTrip?.id;
             if (doneRideId) {
               promptedRatingRideRef.current = String(doneRideId);
-              AsyncStorage.setItem(`@has_rated_${doneRideId}`, 'true').catch(() => {});
-              AsyncStorage.setItem(`@has_rated_ride_${doneRideId}`, 'true').catch(() => {});
+              if (didSubmit) {
+                AsyncStorage.setItem(`@has_rated_${doneRideId}`, 'true').catch(() => {});
+                AsyncStorage.setItem(`@has_rated_ride_${doneRideId}`, 'true').catch(() => {});
+              }
             }
-            setHasRated(true);
+            if (didSubmit) setHasRated(true);
             setRatingQueue([]);
             setShowRatingModal(false);
-            setActiveTrip(null);
+            if (activeTrip?.status === 'completed') {
+              setActiveTrip(null);
+            }
           }
         };
         return (
           <RatingModal
-            visible={showRatingModal && Boolean(currentRatingTask?.rideId)}
+            visible={showRatingModal && Boolean(currentRatingTask?.rideId) && !showBetaDisclaimer && !showOnboardingPopup}
             rideId={currentRatingTask?.rideId}
             targetUser={currentRatingTask?.targetUser}
             targetRole={currentRatingTask?.targetRole || (tripRole === 'rider' ? 'driver' : 'buddy')}

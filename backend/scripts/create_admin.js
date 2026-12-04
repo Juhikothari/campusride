@@ -1,8 +1,8 @@
 // backend/scripts/create_admin.js
 // CLI utility to provision an administrator account out-of-band (never via public HTTP API).
 // Usage:
-//   node scripts/create_admin.js --email admin@hogo.company --name "Hogo Admin" [--role admin|superadmin] [--permissions users,rides,reports] [--dry-run]
-//   (Password is prompted cleanly when --password is omitted; never logged.)
+//   node scripts/create_admin.js --email admin@hogo.company --name "Hogo Admin" [--phone 9876543210] [--role admin|superadmin] [--permissions users,rides,reports] [--dry-run]
+//   (Password MUST be provided via interactive prompt or ADMIN_PASSWORD environment variable; --password CLI flag is disallowed.)
 
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
@@ -16,7 +16,7 @@ try {
 
 const User = require('../users/users.model');
 const Admin = require('../admin/admin.model');
-const { BCRYPT_COST, validatePasswordPolicy } = require('../utils/commonPasswords');
+const { validatePasswordPolicy } = require('../utils/commonPasswords');
 
 const ALL_ADMIN_PERMISSIONS = [
   'users',
@@ -75,11 +75,20 @@ function promptQuestion(query, { silent = false } = {}) {
   });
 }
 
+async function generateUniquePlaceholderPhone() {
+  for (let i = 0; i < 15; i++) {
+    const candidate = `999${crypto.randomInt(1000000, 9999999)}`;
+    const exists = await User.exists({ phone: candidate });
+    if (!exists) return candidate;
+  }
+  return `99${String(Date.now()).slice(-8)}`;
+}
+
 async function createAdminAccount({
   email,
   password,
   name = 'Hogo Administrator',
-  phone = '9000000000',
+  phone = null,
   role = 'admin',
   permissions = null,
   dryRun = false,
@@ -114,11 +123,16 @@ async function createAdminAccount({
 
   let shouldCloseDb = false;
   if (mongoose.connection.readyState !== 1) {
-    const uri = process.env.MONGODB_URI;
+    const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
     if (!uri) {
-      throw new Error('MONGODB_URI is required to run create_admin.');
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('MONGODB_URI is required to run create_admin in production.');
+      }
+      const connectDB = require('../config/db');
+      await connectDB();
+    } else {
+      await mongoose.connect(uri);
     }
-    await mongoose.connect(uri);
     shouldCloseDb = true;
   }
 
@@ -128,11 +142,27 @@ async function createAdminAccount({
       throw new Error(`A user with email ${cleanEmail} already exists.`);
     }
 
+    let resolvedPhone = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
+    if (resolvedPhone && !/^[6-9]\d{9}$/.test(resolvedPhone.replace(/^\+91/, ''))) {
+      throw new Error('Provided phone number must be a valid 10-digit Indian mobile number.');
+    }
+    if (!resolvedPhone) {
+      resolvedPhone = dryRun
+        ? `999${crypto.randomInt(1000000, 9999999)}`
+        : await generateUniquePlaceholderPhone();
+    } else {
+      const phoneTaken = await User.exists({ phone: resolvedPhone });
+      if (phoneTaken) {
+        throw new Error(`An account with phone ${resolvedPhone} already exists.`);
+      }
+    }
+
     if (dryRun) {
       return {
         dryRun: true,
         email: cleanEmail,
         name: String(name || 'Hogo Administrator').trim(),
+        phone: resolvedPhone,
         adminRole: normalizedRole,
         permissions: resolvedPermissions,
       };
@@ -145,7 +175,7 @@ async function createAdminAccount({
     const user = await User.create({
       name: String(name || 'Hogo Administrator').trim(),
       email: cleanEmail,
-      phone: String(phone || '9000000000').trim(),
+      phone: resolvedPhone,
       password: hashedPassword,
       role: 'admin',
       kycStatus: 'approved',
@@ -166,6 +196,7 @@ async function createAdminAccount({
       userId: String(user._id),
       adminId: String(adminRecord._id),
       email: user.email,
+      phone: user.phone,
       adminRole: adminRecord.role,
       permissions: adminRecord.permissions,
     };
@@ -179,10 +210,17 @@ async function createAdminAccount({
 if (require.main === module) {
   (async () => {
     const args = parseCliArgs(process.argv.slice(2));
+    if (Object.prototype.hasOwnProperty.call(args, 'password')) {
+      throw new Error('--password CLI flag has been removed to prevent shell history leakage. Use ADMIN_PASSWORD env var or interactive prompt.');
+    }
+
     const email = args.email || (await promptQuestion('Admin email: '));
-    const password = args.password || (await promptQuestion('Admin password (min 10 chars): ', { silent: true }));
+    const envPassword = typeof process.env.ADMIN_PASSWORD === 'string' && process.env.ADMIN_PASSWORD
+      ? process.env.ADMIN_PASSWORD
+      : null;
+    const password = envPassword || (await promptQuestion('Admin password (min 10 chars): ', { silent: true }));
     const name = args.name || 'Hogo Administrator';
-    const phone = args.phone || '9000000000';
+    const phone = typeof args.phone === 'string' && args.phone.trim() ? args.phone.trim() : null;
     const role = args.role || 'admin';
     const permissions = typeof args.permissions === 'string'
       ? args.permissions.split(',').map((p) => p.trim()).filter(Boolean)
@@ -208,6 +246,7 @@ if (require.main === module) {
 
 module.exports = {
   createAdminAccount,
+  parseCliArgs,
   ALL_ADMIN_PERMISSIONS,
   DEFAULT_ADMIN_PERMISSIONS,
 };

@@ -1,22 +1,32 @@
 ﻿// campusride-mobile/src/services/cloudinary.js
 // Authenticated backend media upload service with automatic retry and exponential backoff.
-// Never uses hardcoded Cloudinary cloud names, unsigned presets, or client-side Cloudinary secrets.
+// Stores permanent publicId + resourceType references; never persists short-lived signed URLs.
 
 import * as api from './api';
 
-export async function uploadMediaWithRetry(uri, options = {}) {
-  const { maxRetries = 3, type = 'image', visibility = 'private', incidentId = null, registrationDocType = null, onProgress } = options;
+export async function uploadMediaAssetWithRetry(uri, options = {}) {
+  const {
+    maxRetries = 3,
+    type = 'image',
+    visibility = 'private',
+    college = null,
+    incidentId = null,
+    registrationDocType = null,
+    onProgress,
+  } = options;
 
   if (!uri || typeof uri !== 'string') {
     throw new Error('Invalid file URI provided for upload');
   }
 
-  // Already a private KYC ref or remote signed URL
   if (uri.startsWith('private://kyc_private/')) {
-    return uri;
+    return { publicId: uri, resourceType: 'image', url: '' };
+  }
+  if (api.isMediaPublicId(uri)) {
+    return { publicId: uri.trim(), resourceType: type === 'pdf' ? 'raw' : 'image', url: '' };
   }
   if (uri.startsWith('http://') || uri.startsWith('https://')) {
-    return uri;
+    return { publicId: '', resourceType: type === 'pdf' ? 'raw' : 'image', url: uri };
   }
 
   let lastError = null;
@@ -28,16 +38,23 @@ export async function uploadMediaWithRetry(uri, options = {}) {
       if (registrationDocType) {
         const res = await api.uploadRegistrationKycDocument(uri, registrationDocType);
         if (onProgress) onProgress({ attempt, maxRetries, status: 'success' });
-        return res;
+        return { publicId: res, resourceType: 'image', url: '' };
       }
 
-      const data = await api.uploadAuthenticatedMedia(uri, { type, visibility, incidentId, timeoutMs: 25000 });
-      if (data?.url) {
+      const data = await api.uploadAuthenticatedMedia(uri, { type, visibility, college, incidentId, timeoutMs: 25000 });
+      if (data?.publicId) {
         if (onProgress) onProgress({ attempt, maxRetries, status: 'success' });
-        return data.url;
+        return {
+          publicId: data.publicId,
+          resourceType: data.resourceType || (type === 'pdf' ? 'raw' : 'image'),
+          url: data.url || '',
+          expiresAt: data.expiresAt || '',
+          mime: data.mime,
+          size: data.size,
+        };
       }
 
-      throw new Error('Media upload response missing signed URL');
+      throw new Error('Media upload response missing publicId');
     } catch (err) {
       lastError = err;
       console.warn(`Authenticated media upload attempt ${attempt}/${maxRetries} failed:`, err.message);
@@ -56,7 +73,12 @@ export async function uploadMediaWithRetry(uri, options = {}) {
   throw finalError;
 }
 
-// Backwards-compatible alias for existing callers (Community, Support, Incidents, Profile)
+export async function uploadMediaWithRetry(uri, options = {}) {
+  const asset = await uploadMediaAssetWithRetry(uri, options);
+  if (options?.returnAsset) return asset;
+  return asset.publicId || asset.url;
+}
+
 export const uploadToCloudinaryWithRetry = uploadMediaWithRetry;
 
 export default uploadMediaWithRetry;

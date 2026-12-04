@@ -8,10 +8,13 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AuthProvider } from './src/context/AuthContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import AppNavigator from './src/navigation/AppNavigator';
+import BrandedSplashScreen from './src/components/BrandedSplashScreen';
 import { addNotificationListener, initNotificationService } from './src/services/notificationService';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export const navigationRef = createNavigationContainerRef();
 
@@ -318,19 +321,39 @@ const customLightTheme = {
 
 function MainApp() {
   const { isDark, colors } = useTheme();
+  const { initDone } = useAuth();
+  const [minDelayDone, setMinDelayDone] = useState(false);
+  const [splashFadingOut, setSplashFadingOut] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+
+  useEffect(() => {
+    const t = setTimeout(() => setMinDelayDone(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (initDone && minDelayDone && showSplash && !splashFadingOut) {
+      setSplashFadingOut(true);
+      const t = setTimeout(() => setShowSplash(false), 280);
+      return () => clearTimeout(t);
+    }
+  }, [initDone, minDelayDone, showSplash, splashFadingOut]);
 
   return (
-    <NavigationContainer ref={navigationRef} theme={isDark ? customDarkTheme : customLightTheme}>
-      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.bg} translucent={false} />
-      <AppNavigator />
-      <AppNotificationBanner />
-    </NavigationContainer>
+    <View style={{ flex: 1, backgroundColor: isDark ? '#0B1623' : '#F4F7FA' }}>
+      <NavigationContainer ref={navigationRef} theme={isDark ? customDarkTheme : customLightTheme}>
+        <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.bg} translucent={false} />
+        <AppNavigator />
+        <AppNotificationBanner />
+      </NavigationContainer>
+      {showSplash && <BrandedSplashScreen fadingOut={splashFadingOut} />}
+    </View>
   );
 }
 
 export default function App() {
   useEffect(() => {
-    // Hide native splash screen immediately on mount
+    // Hand off seamlessly from OS native splash to animated BrandedSplashScreen
     SplashScreen.hideAsync().catch(() => {});
     // Initialize system notification permissions and Android channels
     initNotificationService().catch(() => {});

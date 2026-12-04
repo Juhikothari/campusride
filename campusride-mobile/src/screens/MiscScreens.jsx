@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { uploadToCloudinaryWithRetry } from '../services/cloudinary';
+import { uploadMediaAssetWithRetry } from '../services/cloudinary';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Btn, Alert, Badge } from '../components/UI';
@@ -1646,8 +1646,17 @@ export function IncidentReportScreen({ navigation }) {
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
       setUploadingEvidence(true);
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: 'image', visibility: 'incident' });
-      setEvidenceFiles(prev => [...prev.slice(0, 4), { name: asset.fileName || `evidence_${Date.now()}.jpg`, type: 'image', url }]);
+      const uploaded = await uploadMediaAssetWithRetry(asset.uri, { type: 'image', visibility: 'incident' });
+      setEvidenceFiles(prev => [
+        ...prev.slice(0, 4),
+        {
+          name: asset.fileName || `evidence_${Date.now()}.jpg`,
+          type: 'image',
+          publicId: uploaded.publicId,
+          resourceType: uploaded.resourceType || 'image',
+          url: uploaded.url || '',
+        },
+      ]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach image.');
     } finally {
@@ -1662,8 +1671,17 @@ export function IncidentReportScreen({ navigation }) {
       const asset = res.assets[0];
       setUploadingEvidence(true);
       const isImg = (asset.mimeType || '').startsWith('image/');
-      const url = await uploadToCloudinaryWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'incident' });
-      setEvidenceFiles(prev => [...prev.slice(0, 4), { name: asset.name || `evidence_${Date.now()}`, type: isImg ? 'image' : 'file', url }]);
+      const uploaded = await uploadMediaAssetWithRetry(asset.uri, { type: isImg ? 'image' : 'pdf', visibility: 'incident' });
+      setEvidenceFiles(prev => [
+        ...prev.slice(0, 4),
+        {
+          name: asset.name || `evidence_${Date.now()}`,
+          type: isImg ? 'image' : 'file',
+          publicId: uploaded.publicId,
+          resourceType: uploaded.resourceType || (isImg ? 'image' : 'raw'),
+          url: uploaded.url || '',
+        },
+      ]);
     } catch (e) {
       RNAlert.alert('Upload Failed', e.message || 'Could not attach file.');
     } finally {
@@ -1694,7 +1712,7 @@ export function IncidentReportScreen({ navigation }) {
         type: incidentType,
         description: description.trim(),
         subject: `${incidentSegment === 'passenger' ? 'Passenger Incident' : 'Rider / Road Incident'}: ${incidentType}`,
-        evidence: evidenceFiles.map(f => f.url),
+        evidence: evidenceFiles.map(f => f.publicId || f.url).filter(Boolean),
       });
       setSuccess(true);
       setEvidenceFiles([]);

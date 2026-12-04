@@ -504,11 +504,59 @@ exports.getMyBookings = async (req, res) => {
       })
       .sort({ createdAt: -1 });
 
+    const activeRideIds = [];
+    bookings.forEach((b) => {
+      const rStatus = b.rideId?.status;
+      if (b.rideId?._id && (rStatus === 'active' || rStatus === 'in-progress')) {
+        activeRideIds.push(b.rideId._id);
+      }
+    });
+
+    const latestLocByRideId = new Map();
+    if (activeRideIds.length > 0) {
+      try {
+        const Tracking = require('../tracking/tracking.model');
+        const trackingDocs = await Tracking.find({ rideId: { $in: activeRideIds } })
+          .select('rideId locations updatedAt')
+          .lean();
+        trackingDocs.forEach((doc) => {
+          const locs = Array.isArray(doc.locations) ? doc.locations : [];
+          const last = locs.length > 0 ? locs[locs.length - 1] : null;
+          if (last && Number.isFinite(Number(last.lat)) && Number.isFinite(Number(last.lng))) {
+            latestLocByRideId.set(String(doc.rideId), {
+              lat: Number(last.lat),
+              lng: Number(last.lng),
+              time: last.time || doc.updatedAt || null,
+              source: 'tracking',
+            });
+          }
+        });
+      } catch {}
+    }
+
     // Filter out orphaned bookings whose ride document no longer exists, and apply privacy masking
     const sanitized = bookings
       .filter(b => b.rideId && typeof b.rideId === 'object' && b.rideId._id && (b.rideId.pickup || b.rideId.drop))
       .map(b => {
         const bObj = b.toObject();
+        const rIdStr = String(bObj.rideId._id);
+        const tracked = latestLocByRideId.get(rIdStr);
+        if (tracked) {
+          bObj.rideId.providerLocation = tracked;
+        } else if (
+          Array.isArray(bObj.rideId.pickup?.coordinates) &&
+          bObj.rideId.pickup.coordinates.length >= 2
+        ) {
+          const [c0, c1] = bObj.rideId.pickup.coordinates.map(Number);
+          if (Number.isFinite(c0) && Number.isFinite(c1)) {
+            bObj.rideId.providerLocation = {
+              lat: c0 > 50 ? c1 : c0,
+              lng: c0 > 50 ? c0 : c1,
+              time: null,
+              source: 'ride_pickup',
+            };
+          }
+        }
         if (b.status !== 'accepted') {
           if (bObj.rideId && typeof bObj.rideId === 'object') {
             bObj.rideId.vehicleNumber = null;

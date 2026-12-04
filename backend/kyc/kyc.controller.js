@@ -9,6 +9,7 @@ const { validateVehicleNumber } = require('../utils/vehicle');
 const User = require('../users/users.model');
 const KycDocument = require('./kycDocument.model');
 const { encryptKycBuffer, decryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
+const { resolveAdminAuthorization, hasAdminPermission } = require('../admin/admin.middleware');
 const { sendServerError } = require('../utils/sanitize');
 
 // Private storage directory outside public web root with persistent mount support
@@ -136,7 +137,7 @@ async function savePrivateKycFile(buffer, sig, ownerId, docType, initialStatus =
     throw new Error('Invalid destination storage path');
   }
 
-  const encryptedBuffer = encryptKycBuffer(buffer);
+  const encryptedBuffer = encryptKycBuffer(buffer, { aad: filename });
   fs.writeFileSync(filePath, encryptedBuffer, { mode: 0o600 });
   if (!fs.existsSync(filePath)) {
     throw new Error('Failed to verify persisted KYC file on disk');
@@ -286,7 +287,7 @@ async function validateAndBindDocument(dataUriOrKey, ownerId, docType, reqIp) {
     let plainBuffer = diskBuffer;
     if (isEncryptedKycBuffer(diskBuffer)) {
       try {
-        plainBuffer = decryptKycBuffer(diskBuffer);
+        plainBuffer = decryptKycBuffer(diskBuffer, { aad: docRecord.filename || path.basename(safeCheck.filePath) });
       } catch {
         return { valid: false, statusCode: 403, code: 'DOCUMENT_DECRYPT_FAILED', reason: 'Stored document failed decryption authentication.' };
       }
@@ -705,13 +706,17 @@ exports.getSignedDocumentUrl = async (req, res) => {
       return res.status(400).json({ message: 'Invalid document type' });
     }
 
-    const requester = await User.findById(requesterId).select('role blocked suspended currentSessionSeed');
-    if (!requester || requester.blocked || requester.suspended) {
+    const authCtx = await resolveAdminAuthorization(requesterId);
+    const requester = authCtx?.user;
+    if (!requester || !authCtx.isActive) {
       return res.status(403).json({ message: 'Account is restricted or inactive' });
     }
 
     const isOwner = requesterId.toString() === userId.toString();
-    const isAdmin = requester.role === 'admin';
+    const isAdmin = Boolean(
+      authCtx.isVerifiedAdmin &&
+      (authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'verifications'))
+    );
     if (!isOwner && !isAdmin) {
       return res.status(403).json({ message: 'Access denied: You are not authorized to request signed links for this document.' });
     }
@@ -805,13 +810,17 @@ exports.getDocumentImage = async (req, res) => {
       }
     }
 
-    const requester = await User.findById(requesterId).select('role blocked suspended');
-    if (!requester || requester.blocked || requester.suspended) {
+    const authCtx = await resolveAdminAuthorization(requesterId);
+    const requester = authCtx?.user;
+    if (!requester || !authCtx.isActive) {
       return res.status(403).json({ message: 'Account is restricted or inactive' });
     }
 
     const isOwner = requesterId.toString() === userId.toString();
-    const isReqAdmin = requester.role === 'admin';
+    const isReqAdmin = Boolean(
+      authCtx.isVerifiedAdmin &&
+      (authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'verifications'))
+    );
 
     if (!isOwner && !isReqAdmin) {
       return res.status(403).json({ message: 'Access denied: You are not authorized to access this document.' });
@@ -901,7 +910,7 @@ exports.getDocumentImage = async (req, res) => {
 
       let buffer;
       try {
-        buffer = decryptKycBuffer(rawDiskBuffer);
+        buffer = decryptKycBuffer(rawDiskBuffer, { aad: docRecord.filename || path.basename(safeCheck.filePath) });
       } catch {
         return res.status(403).json({
           message: 'Document access denied: Ciphertext decryption or authentication failed',
@@ -963,13 +972,17 @@ exports.deleteDocument = async (req, res) => {
       return res.status(400).json({ message: 'Invalid document type' });
     }
 
-    const requester = await User.findById(requesterId).select('role blocked suspended');
-    if (!requester || requester.blocked || requester.suspended) {
+    const authCtx = await resolveAdminAuthorization(requesterId);
+    const requester = authCtx?.user;
+    if (!requester || !authCtx.isActive) {
       return res.status(403).json({ message: 'Account is restricted' });
     }
 
     const isOwner = requesterId.toString() === userId.toString();
-    const isAdmin = requester.role === 'admin';
+    const isAdmin = Boolean(
+      authCtx.isVerifiedAdmin &&
+      (authCtx.isSuperAdmin || hasAdminPermission(authCtx, 'verifications'))
+    );
     if (!isOwner && !isAdmin) {
       return res.status(403).json({ message: 'Access denied: You cannot delete this document.' });
     }
@@ -1257,3 +1270,4 @@ exports.releaseFailedRegistrationDocuments = async (claimedItems = [], ownerId) 
 exports.cleanupExpiredStagingKycUploads = cleanupExpiredStagingKycUploads;
 exports.validateImageSignature = validateImageSignature;
 exports.validateMediaSignature = validateMediaSignature;
+exports.KYC_STORAGE_DIR = KYC_STORAGE_DIR;

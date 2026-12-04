@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiClient } from '../../services/api';
 import { AdminHeader } from '../../components/admin/AdminHeader';
 import SteelDustbin from '../../components/SteelDustbin';
+import SignedMediaImage from '../../components/SignedMediaImage';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -270,8 +271,8 @@ export function AdminUsersScreen({ navigation }) {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 }}>
                   {selectedUser?.selfieUrl || selectedUser?.profilePhoto ? (
                     <TouchableOpacity onPress={() => openDoc('Profile Photo', selectedUser.selfieUrl || selectedUser.profilePhoto)}>
-                      <Image
-                        source={{ uri: selectedUser.selfieUrl || selectedUser.profilePhoto }}
+                      <SignedMediaImage
+                        media={selectedUser.selfieUrl || selectedUser.profilePhoto}
                         style={styles.avatarImg}
                         resizeMode="cover"
                       />
@@ -389,8 +390,8 @@ export function AdminUsersScreen({ navigation }) {
                       style={styles.docImgWrap}
                       activeOpacity={0.85}
                     >
-                      <Image
-                        source={{ uri: selectedUser.selfieUrl || selectedUser.profilePhoto }}
+                      <SignedMediaImage
+                        media={selectedUser.selfieUrl || selectedUser.profilePhoto}
                         style={styles.docThumbnail}
                         resizeMode="cover"
                       />
@@ -611,10 +612,11 @@ export function AdminUsersScreen({ navigation }) {
               </View>
               <View style={styles.previewBody}>
                 {previewDoc?.uri ? (
-                  <Image
-                    source={{ uri: previewDoc.uri }}
+                  <SignedMediaImage
+                    media={previewDoc.uri}
                     style={styles.fullPreviewImg}
                     resizeMode="contain"
+                    placeholderBg="#000000"
                   />
                 ) : null}
               </View>

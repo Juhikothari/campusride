@@ -882,6 +882,33 @@ exports.getRide = async (req, res) => {
       });
     }
 
+    if (rideObj.status === 'active' || rideObj.status === 'in-progress') {
+      try {
+        const Tracking = require('../tracking/tracking.model');
+        const trk = await Tracking.findOne({ rideId: ride._id }).select('locations updatedAt').lean();
+        const locs = Array.isArray(trk?.locations) ? trk.locations : [];
+        const last = locs.length > 0 ? locs[locs.length - 1] : null;
+        if (last && Number.isFinite(Number(last.lat)) && Number.isFinite(Number(last.lng))) {
+          rideObj.providerLocation = {
+            lat: Number(last.lat),
+            lng: Number(last.lng),
+            time: last.time || trk.updatedAt || null,
+            source: 'tracking',
+          };
+        } else if (Array.isArray(rideObj.pickup?.coordinates) && rideObj.pickup.coordinates.length >= 2) {
+          const [c0, c1] = rideObj.pickup.coordinates.map(Number);
+          if (Number.isFinite(c0) && Number.isFinite(c1)) {
+            rideObj.providerLocation = {
+              lat: c0 > 50 ? c1 : c0,
+              lng: c0 > 50 ? c0 : c1,
+              time: null,
+              source: 'ride_pickup',
+            };
+          }
+        }
+      } catch {}
+    }
+
     res.json(rideObj);
   } catch (error) {
     sendServerError(res, error);
