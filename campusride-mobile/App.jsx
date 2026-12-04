@@ -323,29 +323,38 @@ function MainApp() {
   const { isDark, colors } = useTheme();
   const { initDone } = useAuth();
   const [minDelayDone, setMinDelayDone] = useState(false);
+  const [maxTimeoutDone, setMaxTimeoutDone] = useState(false);
   const [splashFadingOut, setSplashFadingOut] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const t = setTimeout(() => setMinDelayDone(true), 1200);
-    return () => clearTimeout(t);
+    const tMin = setTimeout(() => setMinDelayDone(true), 1200);
+    const tMax = setTimeout(() => setMaxTimeoutDone(true), 3500);
+    return () => {
+      clearTimeout(tMin);
+      clearTimeout(tMax);
+    };
   }, []);
 
+  const authReady = Boolean(initDone || maxTimeoutDone);
+
   useEffect(() => {
-    if (initDone && minDelayDone && showSplash && !splashFadingOut) {
+    if (authReady && minDelayDone && showSplash && !splashFadingOut) {
       setSplashFadingOut(true);
       const t = setTimeout(() => setShowSplash(false), 280);
       return () => clearTimeout(t);
     }
-  }, [initDone, minDelayDone, showSplash, splashFadingOut]);
+  }, [authReady, minDelayDone, showSplash, splashFadingOut]);
 
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? '#0B1623' : '#F4F7FA' }}>
-      <NavigationContainer ref={navigationRef} theme={isDark ? customDarkTheme : customLightTheme}>
-        <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.bg} translucent={false} />
-        <AppNavigator />
-        <AppNotificationBanner />
-      </NavigationContainer>
+      <StatusBar style={showSplash ? 'light' : (isDark ? 'light' : 'dark')} backgroundColor={showSplash ? '#0B1623' : colors.bg} translucent={false} />
+      {authReady ? (
+        <NavigationContainer ref={navigationRef} theme={isDark ? customDarkTheme : customLightTheme}>
+          <AppNavigator />
+          <AppNotificationBanner />
+        </NavigationContainer>
+      ) : null}
       {showSplash && <BrandedSplashScreen fadingOut={splashFadingOut} />}
     </View>
   );

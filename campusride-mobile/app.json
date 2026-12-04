@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B1623"
+      "backgroundColor": "#F4F7FA"
     },
     "assetBundlePatterns": [
       "**/*"

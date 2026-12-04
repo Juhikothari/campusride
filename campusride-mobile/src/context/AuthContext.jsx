@@ -278,23 +278,8 @@ export function AuthProvider({ children }) {
     }
   }, [user?._id, user?.id, accountRestriction, user?.suspended, user?.blocked, user?.isBlocked]);
 
-  if (!initDone) {
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontSize: 44, marginBottom: 12 }}>🚗</Text>
-        <Text style={{ color: colors.accent, fontSize: 28, fontWeight: '900', letterSpacing: 2 }}>
-          HO<Text style={{ color: colors.text }}>GO</Text>
-        </Text>
-        <Text style={{ color: colors.text3, fontSize: 13, marginTop: 4, fontWeight: '600', letterSpacing: 0.5 }}>
-          Find Your Match
-        </Text>
-        <ActivityIndicator color={colors.accent} size="small" style={{ marginTop: 28 }} />
-      </View>
-    );
-  }
-
   return (
-    <AuthContext.Provider value={{ user, accountRestriction, loading, loginUser, registerUser, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, accountRestriction, loading, initDone, loginUser, registerUser, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

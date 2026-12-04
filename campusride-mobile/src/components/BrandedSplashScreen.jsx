@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Image, Animated, Easing, StyleSheet } from 'react-native';
 
+const HOGO_LOGO = require('../../assets/hogo-logo.png');
+
 export default function BrandedSplashScreen({ fadingOut = false }) {
   const logoScale = useRef(new Animated.Value(0.84)).current;
   const logoOpacity = useRef(new Animated.Value(0)).current;
@@ -26,14 +28,14 @@ export default function BrandedSplashScreen({ fadingOut = false }) {
       ]),
       Animated.timing(textOpacity, {
         toValue: 1,
-        duration: 280,
+        duration: 260,
         useNativeDriver: true,
       }),
     ]).start();
 
     Animated.timing(barWidth, {
       toValue: 1,
-      duration: 1150,
+      duration: 1100,
       easing: Easing.inOut(Easing.ease),
       useNativeDriver: false,
     }).start();
@@ -43,7 +45,7 @@ export default function BrandedSplashScreen({ fadingOut = false }) {
     if (fadingOut) {
       Animated.timing(containerOpacity, {
         toValue: 0,
-        duration: 260,
+        duration: 240,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }).start();
@@ -56,7 +58,10 @@ export default function BrandedSplashScreen({ fadingOut = false }) {
   });
 
   return (
-    <Animated.View style={[styles.container, { opacity: containerOpacity }]} pointerEvents="auto">
+    <Animated.View
+      style={[styles.container, { opacity: containerOpacity }]}
+      pointerEvents={fadingOut ? 'none' : 'auto'}
+    >
       <View style={styles.glowOuter}>
         <Animated.View
           style={[
@@ -68,7 +73,7 @@ export default function BrandedSplashScreen({ fadingOut = false }) {
           ]}
         >
           <Image
-            source={require('../../assets/hogo-logo.png')}
+            source={HOGO_LOGO}
             style={styles.logo}
             resizeMode="contain"
           />
@@ -102,30 +107,31 @@ const styles = StyleSheet.create({
     width: 148,
     height: 148,
     borderRadius: 74,
-    backgroundColor: 'rgba(39, 199, 181, 0.10)',
+    backgroundColor: 'rgba(39, 199, 181, 0.12)',
     borderWidth: 1.5,
-    borderColor: 'rgba(39, 199, 181, 0.28)',
+    borderColor: 'rgba(39, 199, 181, 0.32)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 24,
   },
   logoBadge: {
-    width: 114,
-    height: 114,
-    borderRadius: 30,
-    backgroundColor: '#142536',
-    borderWidth: 1.5,
-    borderColor: '#27C7B5',
+    width: 112,
+    height: 112,
+    borderRadius: 28,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2.5,
+    borderColor: '#007F73',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     shadowColor: '#27C7B5',
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.35,
     shadowRadius: 18,
     elevation: 10,
   },
   logo: {
-    width: 82,
-    height: 82,
+    width: 94,
+    height: 94,
   },
   textWrap: {
     alignItems: 'center',
