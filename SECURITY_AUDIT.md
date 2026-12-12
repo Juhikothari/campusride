@@ -78,7 +78,7 @@ This comprehensive security audit and remediation was executed across the backen
   2. `render.yaml` documented `MONGO_URI` while backend source code checked `MONGODB_URI`.
   3. Server started listening before the database connection was verified.
 - **Remediation:**
-  1. Standardized canonical environment variable as `MONGODB_URI` across `db.js`, `server.js`, and `render.yaml` (retaining `MONGO_URI` as secondary fallback).
+  1. Standardized exclusively on `MONGODB_URI` across `db.js`, `server.js`, `create_admin.js`, and `render.yaml` (removed legacy `MONGO_URI` alias and fail startup with a clear error if `MONGO_URI` is set without `MONGODB_URI`).
   2. Implemented fail-closed validation: in production (`NODE_ENV === 'production'`), missing URI or malformed URI (must match `^mongodb(\+srv)?:\/\/`) exits process immediately (`process.exit(1)`).
   3. Configured production connection pooling (`maxPoolSize: 50`, `minPoolSize: 5`, `serverSelectionTimeoutMS: 5000`).
   4. Sanitized MongoDB connection strings in logs, masking database credentials (`//***:***@`).

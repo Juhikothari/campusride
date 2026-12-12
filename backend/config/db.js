@@ -23,7 +23,15 @@ const connectDB = async () => {
   }
 
   const isProd = process.env.NODE_ENV === 'production';
-  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
+  if (process.env.MONGO_URI && !process.env.MONGODB_URI) {
+    const legacyErr = new Error('FATAL: MONGO_URI is no longer supported when MONGODB_URI is unset. Configure MONGODB_URI instead.');
+    console.error(legacyErr.message);
+    if (isProd) {
+      process.exit(1);
+    }
+    throw legacyErr;
+  }
+  const uri = process.env.MONGODB_URI;
 
   if (isProd) {
     if (!uri) {

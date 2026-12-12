@@ -498,9 +498,6 @@ export function AdminCommunityScreen({ navigation }) {
                       {item.college === '__all__' ? '🌐 ALL COLLEGES' : `🏫 ${String(item.college || '').toUpperCase()}`}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <TouchableOpacity onPress={() => setReactionTargetMsg(item)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                        <Text style={{ color: '#cbd5e1', fontSize: 13 }}>☺</Text>
-                      </TouchableOpacity>
                       <TouchableOpacity onPress={() => handleDeleteMessage(item._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                         <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '800' }}>🗑️</Text>
                       </TouchableOpacity>

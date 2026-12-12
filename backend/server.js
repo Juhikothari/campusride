@@ -1124,6 +1124,9 @@ app.use((err, req, res, next) => {
 });
 
 const validateProductionSecurityConfig = (env = process.env) => {
+  if (env.MONGO_URI && !env.MONGODB_URI) {
+    throw new Error('FATAL: MONGO_URI is no longer supported when MONGODB_URI is unset. Set MONGODB_URI instead.');
+  }
   const isRenderDeployment = Boolean(
     String(env.RENDER || '').toLowerCase() === 'true' ||
     env.RENDER_SERVICE_ID ||

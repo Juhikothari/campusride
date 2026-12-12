@@ -1262,7 +1262,7 @@ function CollegeChatTab({ user }) {
                       setShowEmojiPicker(false);
                       setReactionTargetMsg(item);
                     }}
-                    delayLongPress={280}
+                    delayLongPress={220}
                     style={[
                       styles.msgBubble,
                       { maxWidth: '92%' },
@@ -1322,26 +1322,6 @@ function CollegeChatTab({ user }) {
                         {timeStr}
                       </Text>
                     ) : null}
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setShowEmojiPicker(false);
-                      setReactionTargetMsg(item);
-                    }}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: 13,
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
-                      borderWidth: 1,
-                      borderColor: isDark ? '#223A54' : '#e2e8f0',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: 4,
-                    }}
-                  >
-                    <Text style={{ fontSize: 13 }}>☺</Text>
                   </TouchableOpacity>
                   </View>
 
@@ -1593,39 +1573,39 @@ function CollegeChatTab({ user }) {
                 <Text style={{ fontSize: 16, fontWeight: '700', color: isDark ? '#e2e8f0' : '#334155' }}>☺+</Text>
               </TouchableOpacity>
 
-              {/* More Actions (Delete / Close) */}
-              <TouchableOpacity
-                onPress={() => {
-                  const target = reactionTargetMsg;
-                  setReactionTargetMsg(null);
-                  setShowEmojiPicker(false);
-                  if (!target) return;
-                  const canDelete = String(target.senderId) === String(myId) || user?.role === 'admin';
-                  if (!canDelete) return;
-                  RNAlert.alert('Message Options', 'Delete this chat message for everyone?', [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: () => {
-                        socketRef.current?.emit('delete-community-message', { messageId: target._id });
-                        deleteChatMessage(target._id).catch(() => {});
-                        setMessages(prev => prev.filter(m => String(m._id) !== String(target._id)));
+              {/* Delete button ONLY for own / admin-moderated messages (no 3 dots on incoming messages) */}
+              {(String(reactionTargetMsg?.senderId) === String(myId) || user?.role === 'admin') ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    const target = reactionTargetMsg;
+                    setReactionTargetMsg(null);
+                    setShowEmojiPicker(false);
+                    if (!target) return;
+                    RNAlert.alert('Message Options', 'Delete this chat message for everyone?', [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: () => {
+                          socketRef.current?.emit('delete-community-message', { messageId: target._id });
+                          deleteChatMessage(target._id).catch(() => {});
+                          setMessages(prev => prev.filter(m => String(m._id) !== String(target._id)));
+                        },
                       },
-                    },
-                  ]);
-                }}
-                style={{
-                  width: 34,
-                  height: 36,
-                  borderRadius: 18,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                accessibilityLabel="Message options"
-              >
-                <Text style={{ fontSize: 18, fontWeight: '800', color: isDark ? '#cbd5e1' : '#475569' }}>⋯</Text>
-              </TouchableOpacity>
+                    ]);
+                  }}
+                  style={{
+                    width: 34,
+                    height: 36,
+                    borderRadius: 18,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  accessibilityLabel="Delete message"
+                >
+                  <Text style={{ fontSize: 16 }}>🗑️</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             {/* Extended Emoji Tray */}

@@ -11,8 +11,12 @@ const BASE = `${API_BASE}/api`;
 
 const SECURE_TOKEN_KEY = 'cr_token_sec';
 const SECURE_REFRESH_TOKEN_KEY = 'cr_refresh_token_sec';
+const SECURE_USER_KEY = 'cr_user_sec';
+const LEGACY_PLAINTEXT_CREDENTIAL_KEYS = ['cr_token', 'cr_refresh_token', 'token', 'refreshToken'];
+const LEGACY_PLAINTEXT_USER_KEYS = ['cr_user', '@user'];
 let webMemoryToken = '';
 let webMemoryRefreshToken = '';
+let webMemoryUser = '';
 const restrictionListeners = new Set();
 const sessionExpiredListeners = new Set();
 let refreshInFlightPromise = null;
@@ -39,29 +43,65 @@ export const emitAccountRestriction = (payload) => {
   });
 };
 
+// ── Legacy AsyncStorage Credential & PII Purge (called once at startup before any auth call) ──
+async function purgeSingleAsyncStorageKey(key, emitOnFailure = false) {
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch (_) {}
+
+  let stillPresent = false;
+  try {
+    stillPresent = (await AsyncStorage.getItem(key)) !== null;
+  } catch (_) {
+    stillPresent = true;
+  }
+
+  if (!stillPresent) return true;
+
+  // Retry removal once
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch (_) {}
+
+  try {
+    stillPresent = (await AsyncStorage.getItem(key)) !== null;
+  } catch (_) {
+    stillPresent = true;
+  }
+
+  if (stillPresent) {
+    console.warn(`[Security] Failed to purge legacy AsyncStorage key "${key}".`);
+    if (emitOnFailure) {
+      emitSessionExpired();
+    }
+    return false;
+  }
+  return true;
+}
+
+export const purgeLegacyPlaintextCredentials = async () => {
+  let allCredentialsClean = true;
+  for (const key of LEGACY_PLAINTEXT_CREDENTIAL_KEYS) {
+    const clean = await purgeSingleAsyncStorageKey(key, true);
+    if (!clean) allCredentialsClean = false;
+  }
+  for (const key of LEGACY_PLAINTEXT_USER_KEYS) {
+    await purgeSingleAsyncStorageKey(key, false);
+  }
+  return allCredentialsClean;
+};
+
 // ── Token / User helpers (Strict Hardware-backed SecureStore for credentials) ──────────────
 export const getToken = async () => {
   if (Platform.OS === 'web') {
     return webMemoryToken || (typeof window !== 'undefined' ? sessionStorage.getItem(SECURE_TOKEN_KEY) : '') || '';
   }
 
-  // Native iOS & Android: Strictly hardware-backed SecureStore
+  // Native iOS & Android: Strictly hardware-backed SecureStore (no AsyncStorage fallback or migration)
   const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
   if (!isAvailable) {
     throw new Error('[Security] Hardware keystore / SecureStore is unavailable on this device.');
   }
-
-  // Purge any legacy unencrypted tokens from AsyncStorage
-  try {
-    const legacy = await AsyncStorage.getItem('cr_token');
-    if (legacy) {
-      await SecureStore.setItemAsync(SECURE_TOKEN_KEY, legacy, {
-        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
-      });
-      await AsyncStorage.removeItem('cr_token');
-      return legacy;
-    }
-  } catch (_) {}
 
   return (await SecureStore.getItemAsync(SECURE_TOKEN_KEY)) || '';
 };
@@ -84,11 +124,6 @@ export const setToken = async (t) => {
   await SecureStore.setItemAsync(SECURE_TOKEN_KEY, t, {
     keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
   });
-
-  // Permanently purge any plaintext AsyncStorage token
-  try {
-    await AsyncStorage.removeItem('cr_token');
-  } catch (_) {}
 };
 
 export const removeToken = async () => {
@@ -103,11 +138,6 @@ export const removeToken = async () => {
     if (isAvailable) {
       await SecureStore.deleteItemAsync(SECURE_TOKEN_KEY);
     }
-  } catch (_) {}
-
-  // Ensure legacy token is purged
-  try {
-    await AsyncStorage.removeItem('cr_token');
   } catch (_) {}
 };
 
@@ -208,12 +238,70 @@ export const refreshSessionOnce = async () => {
   return refreshInFlightPromise;
 };
 
-export const getUser     = async () => {
-  const raw = await AsyncStorage.getItem('cr_user');
-  return raw ? JSON.parse(raw) : null;
+export const sanitizeNonSensitiveUser = (u) => {
+  if (!u || typeof u !== 'object') return null;
+  const rawId = u._id || u.id || u.userId || '';
+  if (!rawId && !u.role) return null;
+  return {
+    ...(u._id ? { _id: String(u._id) } : {}),
+    id: String(rawId || ''),
+    name: typeof u.name === 'string' ? u.name : '',
+    role: typeof u.role === 'string' ? u.role : 'seeker',
+    kycStatus: typeof u.kycStatus === 'string' ? u.kycStatus : 'none',
+  };
 };
-export const setUser     = (u)  => AsyncStorage.setItem('cr_user', JSON.stringify(u));
-export const removeUser  = ()   => AsyncStorage.removeItem('cr_user');
+
+export const getUser = async () => {
+  if (Platform.OS === 'web') {
+    const raw = webMemoryUser || (typeof window !== 'undefined' ? sessionStorage.getItem(SECURE_USER_KEY) : '');
+    if (!raw) return null;
+    try { return sanitizeNonSensitiveUser(JSON.parse(raw)); } catch { return null; }
+  }
+  const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+  if (!isAvailable) return null;
+  const raw = await SecureStore.getItemAsync(SECURE_USER_KEY).catch(() => null);
+  if (!raw) return null;
+  try { return sanitizeNonSensitiveUser(JSON.parse(raw)); } catch { return null; }
+};
+
+export const setUser = async (u) => {
+  const safeUser = sanitizeNonSensitiveUser(u);
+  if (!safeUser) return removeUser();
+  const payload = JSON.stringify(safeUser);
+
+  // Always ensure legacy PII user cache is deleted from AsyncStorage
+  for (const key of LEGACY_PLAINTEXT_USER_KEYS) {
+    try { await AsyncStorage.removeItem(key); } catch (_) {}
+  }
+
+  if (Platform.OS === 'web') {
+    webMemoryUser = payload;
+    if (typeof window !== 'undefined') sessionStorage.setItem(SECURE_USER_KEY, payload);
+    return;
+  }
+  const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+  if (!isAvailable) return;
+  await SecureStore.setItemAsync(SECURE_USER_KEY, payload, {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+  });
+};
+
+export const removeUser = async () => {
+  for (const key of LEGACY_PLAINTEXT_USER_KEYS) {
+    try { await AsyncStorage.removeItem(key); } catch (_) {}
+  }
+  if (Platform.OS === 'web') {
+    webMemoryUser = '';
+    if (typeof window !== 'undefined') sessionStorage.removeItem(SECURE_USER_KEY);
+    return;
+  }
+  try {
+    const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+    if (isAvailable) {
+      await SecureStore.deleteItemAsync(SECURE_USER_KEY);
+    }
+  } catch (_) {}
+};
 
 const AUTH_SKIP_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/reset-password-otp', '/auth/reset-password'];
 

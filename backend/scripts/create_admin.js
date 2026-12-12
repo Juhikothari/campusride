@@ -123,7 +123,10 @@ async function createAdminAccount({
 
   let shouldCloseDb = false;
   if (mongoose.connection.readyState !== 1) {
-    const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
+    if (process.env.MONGO_URI && !process.env.MONGODB_URI) {
+      throw new Error('MONGO_URI is no longer supported when MONGODB_URI is unset. Set MONGODB_URI instead.');
+    }
+    const uri = process.env.MONGODB_URI;
     if (!uri) {
       if (process.env.NODE_ENV === 'production') {
         throw new Error('MONGODB_URI is required to run create_admin in production.');

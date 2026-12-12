@@ -5971,7 +5971,7 @@ test('HARDENING 4 & 5: create_admin rejects --password CLI flag & generates uniq
 
   // 4. create_admin CLI works cleanly via ADMIN_PASSWORD env var and generates unique placeholder phone
   try {
-    const dbUri = process.env.MONGODB_URI || process.env.MONGO_URI || `mongodb://localhost:27017/${mongoose.connection.name || 'freewheels'}`;
+    const dbUri = process.env.MONGODB_URI || `mongodb://localhost:27017/${mongoose.connection.name || 'freewheels'}`;
     const { stdout } = await execFileAsync(
       process.execPath,
       [scriptPath, '--email', adminEmail, '--name', 'CLI Admin'],
@@ -6741,4 +6741,219 @@ test('VERSION 24 — PRODUCT REGRESSIONS: Rating snooze/skip lifecycle, College 
     if (rideId) await Ride.deleteOne({ _id: rideId });
     await User.deleteMany({ _id: { $in: [seekerU._id, providerU._id, otherCollegeU._id] } });
   }
+});
+
+test('VERSION 25 — MONGO_URI ALIAS REMOVED: server.js, db.js & create_admin.js fail startup when MONGO_URI is set without MONGODB_URI', async () => {
+  const { execFile } = require('child_process');
+  const { promisify } = require('util');
+  const execFileAsync = promisify(execFile);
+  const { validateProductionSecurityConfig } = require('../server');
+
+  // 1. In-process startup validation rejects MONGO_URI without MONGODB_URI
+  assert.throws(
+    () => validateProductionSecurityConfig({
+      NODE_ENV: 'development',
+      MONGO_URI: 'mongodb://127.0.0.1:27017/legacy',
+    }),
+    /MONGO_URI is no longer supported/i
+  );
+
+  // Explicit MONGODB_URI is accepted
+  assert.doesNotThrow(() => validateProductionSecurityConfig({
+    NODE_ENV: 'development',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/campusride',
+  }));
+
+  // 2. Spawning server.js with MONGO_URI and no MONGODB_URI fails startup with clear message
+  const backendDir = path.join(__dirname, '..');
+  const cleanEnv = { ...process.env, NODE_ENV: 'development', PORT: '0' };
+  delete cleanEnv.MONGODB_URI;
+  cleanEnv.MONGO_URI = 'mongodb://127.0.0.1:27017/legacy';
+
+  await assert.rejects(
+    () => execFileAsync(process.execPath, [path.join(backendDir, 'server.js')], {
+      cwd: backendDir,
+      env: cleanEnv,
+      timeout: 10000,
+    }),
+    (err) => Boolean(err && /MONGO_URI is no longer supported/i.test((err.stderr || '') + (err.stdout || '') + (err.message || '')))
+  );
+
+  // 3. Spawning create_admin.js with MONGO_URI and no MONGODB_URI rejects cleanly
+  const scriptPath = path.join(backendDir, 'scripts', 'create_admin.js');
+  await assert.rejects(
+    () => execFileAsync(
+      process.execPath,
+      [scriptPath, '--email', `mongo_uri_reject_${Date.now()}@hogo.company`, '--name', 'Reject Admin', '--dry-run'],
+      {
+        cwd: backendDir,
+        env: { ...cleanEnv, ADMIN_PASSWORD: 'StrongAdminCliPassword@123' },
+        timeout: 10000,
+      }
+    ),
+    (err) => Boolean(err && /MONGO_URI is no longer supported/i.test((err.stderr || '') + (err.stdout || '') + (err.message || '')))
+  );
+});
+
+test('VERSION 25 — MOBILE STORAGE & UI HARDENING: purgeLegacyPlaintextCredentials, SecureStore non-PII cr_user, and CommunityScreen UI cleanup', async () => {
+  const vm = require('vm');
+  const mobileRoot = path.join(__dirname, '..', '..', 'campusride-mobile');
+  const apiSrc = fs.readFileSync(path.join(mobileRoot, 'src', 'services', 'api.js'), 'utf8');
+
+  function loadApiSandbox({ stuckKeys = new Set(), failFirstRemoveKeys = new Set() } = {}) {
+    const asyncMap = new Map();
+    const secureMap = new Map();
+    const firstAttemptSeen = new Set();
+    const warnings = [];
+
+    const mockAsyncStorage = {
+      async getItem(k) { return asyncMap.has(k) ? asyncMap.get(k) : null; },
+      async setItem(k, v) { asyncMap.set(k, String(v)); },
+      async removeItem(k) {
+        if (stuckKeys.has(k)) return; // simulates persistent delete failure
+        if (failFirstRemoveKeys.has(k) && !firstAttemptSeen.has(k)) {
+          firstAttemptSeen.add(k);
+          return; // fails once, succeeds on retry
+        }
+        asyncMap.delete(k);
+      },
+    };
+    const mockSecureStore = {
+      AFTER_FIRST_UNLOCK: 0,
+      async isAvailableAsync() { return true; },
+      async getItemAsync(k) { return secureMap.has(k) ? secureMap.get(k) : null; },
+      async setItemAsync(k, v) { secureMap.set(k, String(v)); },
+      async deleteItemAsync(k) { secureMap.delete(k); },
+    };
+
+    const transformed = apiSrc
+      .replace(/import\s+AsyncStorage\s+from\s+['"][^'"]+['"];/, 'const AsyncStorage = __mocks.AsyncStorage;')
+      .replace(/import\s+\*\s+as\s+SecureStore\s+from\s+['"][^'"]+['"];/, 'const SecureStore = __mocks.SecureStore;')
+      .replace(/import\s+\{\s*Platform\s*\}\s+from\s+['"][^'"]+['"];/, 'const { Platform } = __mocks.ReactNative;')
+      .replace(/^export\s+const\s+([A-Za-z0-9_]+)\s*=/gm, 'const $1 = exports.$1 =')
+      .replace(/^export\s+let\s+([A-Za-z0-9_]+)\s*=/gm, 'let $1 = exports.$1 =');
+
+    const exportsObj = {};
+    const fn = new vm.Script(
+      `(function(exports, __mocks, console, fetch, AbortController, URLSearchParams, Buffer, setTimeout, clearTimeout, atob) {\n${transformed}\n})`,
+      { filename: 'api.js' }
+    ).runInThisContext();
+
+    fn(
+      exportsObj,
+      {
+        AsyncStorage: mockAsyncStorage,
+        SecureStore: mockSecureStore,
+        ReactNative: { Platform: { OS: 'android' } },
+      },
+      {
+        log: () => {},
+        warn: (...a) => warnings.push(a.map(String).join(' ')),
+        error: () => {},
+      },
+      global.fetch,
+      AbortController,
+      URLSearchParams,
+      Buffer,
+      setTimeout,
+      clearTimeout,
+      global.atob
+    );
+
+    return { api: exportsObj, asyncMap, secureMap, warnings };
+  }
+
+  // 1. getToken does NOT migrate legacy cr_token from AsyncStorage into SecureStore
+  {
+    const { api, asyncMap, secureMap } = loadApiSandbox();
+    asyncMap.set('cr_token', 'legacy-jwt-do-not-migrate');
+    const tok = await api.getToken();
+    assert.equal(tok, '');
+    assert.equal(secureMap.has('cr_token_sec'), false, 'Legacy AsyncStorage token must not be migrated to SecureStore');
+  }
+
+  // 2. purgeLegacyPlaintextCredentials wipes all 4 credential keys + legacy cr_user unconditionally (and retries once)
+  {
+    const { api, asyncMap, secureMap, warnings } = loadApiSandbox({
+      failFirstRemoveKeys: new Set(['cr_token']),
+    });
+    let expiredEvents = 0;
+    api.subscribeSessionExpired(() => { expiredEvents++; });
+
+    asyncMap.set('cr_token', 'tok-1');
+    asyncMap.set('cr_refresh_token', 'tok-2');
+    asyncMap.set('token', 'tok-3');
+    asyncMap.set('refreshToken', 'tok-4');
+    asyncMap.set('cr_user', JSON.stringify({ email: 'pii@example.edu', phone: '9876543210' }));
+    asyncMap.set('@user', JSON.stringify({ email: 'pii2@example.edu' }));
+
+    const ok = await api.purgeLegacyPlaintextCredentials();
+    assert.equal(ok, true);
+    assert.equal(asyncMap.size, 0);
+    assert.equal(secureMap.has('cr_token_sec'), false);
+    assert.equal(expiredEvents, 0);
+    assert.equal(warnings.length, 0);
+  }
+
+  // 3. Persistent delete failure triggers emitSessionExpired() + console.warn without leaking token values
+  {
+    const secretVal = 'SECRET_JWT_SHOULD_NEVER_APPEAR_IN_LOGS_9988';
+    const { api, asyncMap, warnings } = loadApiSandbox({
+      stuckKeys: new Set(['cr_refresh_token']),
+    });
+    let expiredEvents = 0;
+    api.subscribeSessionExpired(() => { expiredEvents++; });
+    asyncMap.set('cr_refresh_token', secretVal);
+
+    const ok = await api.purgeLegacyPlaintextCredentials();
+    assert.equal(ok, false);
+    assert.equal(expiredEvents, 1);
+    assert.ok(warnings.some((w) => w.includes('cr_refresh_token')));
+    assert.equal(warnings.some((w) => w.includes(secretVal)), false, 'Token value must never be logged');
+  }
+
+  // 4. setUser stores ONLY non-sensitive { _id, id, name, role, kycStatus } in SecureStore and deletes AsyncStorage cr_user
+  {
+    const { api, asyncMap, secureMap } = loadApiSandbox();
+    asyncMap.set('cr_user', '{"legacy":true}');
+    await api.setUser({
+      _id: 'u123',
+      id: 'u123',
+      name: 'Juhi K',
+      role: 'both',
+      kycStatus: 'approved',
+      email: 'juhi@rnsit.ac.in',
+      phone: '9876543210',
+      emergencyContact: '9988776655',
+      usn: '1RN22AI051',
+    });
+
+    assert.equal(asyncMap.has('cr_user'), false, 'Legacy AsyncStorage cr_user must be deleted');
+    const saved = await api.getUser();
+    assert.deepEqual(saved, {
+      _id: 'u123',
+      id: 'u123',
+      name: 'Juhi K',
+      role: 'both',
+      kycStatus: 'approved',
+    });
+    const rawStored = secureMap.get('cr_user_sec') || '';
+    assert.equal(rawStored.includes('email'), false);
+    assert.equal(rawStored.includes('9876543210'), false);
+    assert.equal(rawStored.includes('9988776655'), false);
+    assert.equal(rawStored.includes('1RN22AI051'), false);
+  }
+
+  // 5. Startup ordering & Community UI checks (smile icon + 3-dots removed)
+  const authCtxSrc = fs.readFileSync(path.join(mobileRoot, 'src', 'context', 'AuthContext.jsx'), 'utf8');
+  const purgeIdx = authCtxSrc.indexOf('purgeLegacyPlaintextCredentials');
+  const getTokIdx = authCtxSrc.indexOf('api.getToken()');
+  assert.ok(purgeIdx > 0 && getTokIdx > purgeIdx, 'AuthContext must run purgeLegacyPlaintextCredentials before api.getToken()');
+
+  const appSrc = fs.readFileSync(path.join(mobileRoot, 'App.jsx'), 'utf8');
+  assert.equal(/AsyncStorage\.getItem\(['"]cr_user['"]\)/.test(appSrc), false);
+
+  const communitySrc = fs.readFileSync(path.join(mobileRoot, 'src', 'screens', 'CommunityScreen.jsx'), 'utf8');
+  assert.equal(communitySrc.includes('>☺</Text>'), false, 'Inline smile reaction button beside messages must be removed');
+  assert.equal(communitySrc.includes('>⋯</Text>'), false, 'Three dots button on chat reaction bar must be removed');
 });

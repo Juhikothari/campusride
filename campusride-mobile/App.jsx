@@ -10,6 +10,7 @@ import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+import * as api from './src/services/api';
 import AppNavigator from './src/navigation/AppNavigator';
 import BrandedSplashScreen from './src/components/BrandedSplashScreen';
 import { addNotificationListener, initNotificationService } from './src/services/notificationService';
@@ -190,8 +191,7 @@ function AppNotificationBanner() {
   useEffect(() => {
     const unsub = addNotificationListener(async (notif) => {
       try {
-        const userRaw = (await AsyncStorage.getItem('cr_user')) || (await AsyncStorage.getItem('@user'));
-        const storedUser = userRaw ? JSON.parse(userRaw) : null;
+        const storedUser = await api.getUser().catch(() => null);
         const myId = storedUser?._id || storedUser?.id || storedUser?.userId;
         const targetId = notif?.data?.recipientId || notif?.data?.userId;
         if (myId && targetId && String(targetId) !== String(myId)) {

@@ -188,6 +188,13 @@ export function AuthProvider({ children }) {
 
     (async () => {
       try {
+        // Purge any legacy plaintext credentials/PII from AsyncStorage BEFORE any auth call
+        const purgeOk = await api.purgeLegacyPlaintextCredentials().catch(() => false);
+        if (!purgeOk) {
+          if (isMounted) setUserState(null);
+          return;
+        }
+
         const [token, cachedUser, cachedRestrictionRaw] = await Promise.all([
           api.getToken().catch(() => ''),
           api.getUser().catch(() => null),
