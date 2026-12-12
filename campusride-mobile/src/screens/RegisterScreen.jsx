@@ -10,7 +10,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
 import { Input, Btn, Alert, TogglePill } from '../components/UI';
 import { colors, spacing, radius } from '../theme';
-import { INDIAN_COLLEGES } from '../data/colleges';
+import { INDIAN_COLLEGES, searchLocalColleges } from '../data/colleges';
 import ImageEditorModal from '../components/ImageEditorModal';
 import * as api from '../services/api';
 
@@ -93,20 +93,15 @@ export default function RegisterScreen({ navigation }) {
     return () => { active = false; };
   }, [showCollegeModal, collegeSearch]);
 
-  // Filtered colleges (backend search results or local search fallback + Always available "Others" option)
+  // Filtered colleges (backend search results or full AISHE + curated local search fallback + "Other")
   const filteredColleges = useMemo(() => {
     let list = [];
     if (remoteColleges && remoteColleges.length > 0) {
       list = [...remoteColleges];
-    } else if (!collegeSearch.trim()) {
-      list = [...INDIAN_COLLEGES];
+    } else if (Array.isArray(remoteColleges) && collegeSearch.trim()) {
+      list = searchLocalColleges(collegeSearch, 120);
     } else {
-      const q = collegeSearch.toLowerCase();
-      list = INDIAN_COLLEGES.filter(c =>
-        c.name.toLowerCase().includes(q) ||
-        c.short.toLowerCase().includes(q) ||
-        c.city.toLowerCase().includes(q)
-      );
+      list = searchLocalColleges(collegeSearch, 120);
     }
     // Clean "Other" option so user can select it anytime without yellow highlight
     const otherOption = {

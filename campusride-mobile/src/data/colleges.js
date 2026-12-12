@@ -3179,3 +3179,61 @@ export const INDIAN_COLLEGES = [
     "city": "Bengaluru"
   }
 ];
+
+const AISHE_TUPLES = require('./aishe_colleges.json');
+
+export function searchLocalColleges(query = '', limit = 120) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) {
+    return INDIAN_COLLEGES.slice(0, limit);
+  }
+  const exactOrPrefix = [];
+  const contains = [];
+  const seen = new Set();
+
+  const pushMatch = (item) => {
+    const key = `${item.name.toLowerCase()}||${String(item.city || '').toLowerCase()}||${String(item.state || '').toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const nLower = item.name.toLowerCase();
+    if (nLower.startsWith(q) || (item.short && item.short.toLowerCase() === q)) {
+      exactOrPrefix.push(item);
+    } else {
+      contains.push(item);
+    }
+  };
+
+  for (let i = 0; i < INDIAN_COLLEGES.length; i++) {
+    const c = INDIAN_COLLEGES[i];
+    if (
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.short && c.short.toLowerCase().includes(q)) ||
+      (c.city && c.city.toLowerCase().includes(q))
+    ) {
+      pushMatch(c);
+      if (exactOrPrefix.length >= limit) break;
+    }
+  }
+
+  if (exactOrPrefix.length < limit) {
+    for (let i = 0; i < AISHE_TUPLES.length; i++) {
+      const tuple = AISHE_TUPLES[i];
+      if (!Array.isArray(tuple) || !tuple[0]) continue;
+      const name = String(tuple[0]);
+      const city = String(tuple[1] || '');
+      const state = String(tuple[2] || '');
+      if (
+        name.toLowerCase().includes(q) ||
+        city.toLowerCase().includes(q) ||
+        state.toLowerCase().includes(q)
+      ) {
+        pushMatch({ name, short: '', city, state });
+        if (exactOrPrefix.length >= limit) break;
+      }
+    }
+  }
+
+  return exactOrPrefix.length >= limit
+    ? exactOrPrefix.slice(0, limit)
+    : exactOrPrefix.concat(contains.slice(0, limit - exactOrPrefix.length));
+}

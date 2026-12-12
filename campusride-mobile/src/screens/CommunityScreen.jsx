@@ -13,7 +13,7 @@ import { useTheme } from '../context/ThemeContext';
 import TopHeader from '../components/TopHeader';
 import CropView from '../components/CropView';
 import { DarkScope } from '../theme/themed';
-import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage } from '../services/api';
+import { getCommunityPosts, createCommunityPost, toggleCommunityLike, addCommunityReply, deleteCommunityPost, deleteCommunityReply, getChatMessages, sendChatMessage, deleteChatMessage, reactToChatMessage } from '../services/api';
 import { uploadMediaAssetWithRetry } from '../services/cloudinary';
 import SignedMediaImage, { openSignedMediaDocument } from '../components/SignedMediaImage';
 import { getSharedSocket, resetCommunityUnreadCount, subscribeToTabUnreadCounts, resetTabUnread, syncCollegeChatUnread, resolveCollegeChatLastSeen } from '../hooks/useSocket';
@@ -965,6 +965,13 @@ function PostsTab({ user }) {
   );
 }
 
+const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😆', '😮', '😢', '🙏'];
+const EXTENDED_REACTION_EMOJIS = [
+  '😂', '🔥', '👏', '💯', '🙌', '🥳', '🤩', '😎',
+  '🤔', '👀', '💜', '💚', '🎉', '🚀', '✨', '🚗',
+  '🎓', '☕', '🤝', '🫡', '🥹', '🤯', '⚡', '✅',
+];
+
 // ── College Chat Tab ──────────────────────────────────────────────
 function CollegeChatTab({ user }) {
   const sitcomLounge = getCollegeSitcomLounge(user?.college);
@@ -974,6 +981,8 @@ function CollegeChatTab({ user }) {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [loading,  setLoading]  = useState(true);
   const [anonymous,setAnonymous]= useState(false);
+  const [reactionTargetMsg, setReactionTargetMsg] = useState(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [androidPadding, setAndroidPadding] = useState(0);
@@ -1042,6 +1051,17 @@ function CollegeChatTab({ user }) {
     const onDeleted = ({ messageId }) => {
       setMessages(prev => prev.filter(m => String(m._id) !== String(messageId)));
     };
+    const onReaction = ({ messageId, reactions }) => {
+      if (!messageId) return;
+      setMessages(prev => prev.map(m => {
+        if (String(m._id) !== String(messageId)) return m;
+        const normalized = (Array.isArray(reactions) ? reactions : []).map(r => ({
+          ...r,
+          reactedByMe: Array.isArray(r.userIds) ? r.userIds.includes(String(uid)) : Boolean(r.reactedByMe),
+        }));
+        return { ...m, reactions: normalized };
+      }));
+    };
 
     if (socket.connected) {
       joinRoom();
@@ -1050,12 +1070,14 @@ function CollegeChatTab({ user }) {
     socket.on('authenticated', onAuthenticated);
     socket.on('receive-community-message', onReceive);
     socket.on('community-message-deleted', onDeleted);
+    socket.on('community-message-reaction', onReaction);
 
     return () => {
       socket.off('connect', joinRoom);
       socket.off('authenticated', onAuthenticated);
       socket.off('receive-community-message', onReceive);
       socket.off('community-message-deleted', onDeleted);
+      socket.off('community-message-reaction', onReaction);
     };
   }, [user?.college, user?._id, user?.userId, user?.role]);
 
@@ -1150,6 +1172,39 @@ function CollegeChatTab({ user }) {
     }
   };
 
+  const handleReact = async (messageId, emoji) => {
+    if (!messageId || !emoji) return;
+    setReactionTargetMsg(null);
+    setShowEmojiPicker(false);
+    // Optimistic reaction toggle
+    setMessages(prev => prev.map(m => {
+      if (String(m._id) !== String(messageId)) return m;
+      const list = Array.isArray(m.reactions) ? [...m.reactions] : [];
+      const idx = list.findIndex(r => r.emoji === emoji);
+      if (idx >= 0) {
+        const cur = list[idx];
+        if (cur.reactedByMe) {
+          const nextCnt = Math.max(0, (cur.count || 1) - 1);
+          if (nextCnt === 0) list.splice(idx, 1);
+          else list[idx] = { ...cur, count: nextCnt, reactedByMe: false };
+        } else {
+          list[idx] = { ...cur, count: (cur.count || 0) + 1, reactedByMe: true };
+        }
+      } else {
+        list.push({ emoji, count: 1, reactedByMe: true });
+      }
+      return { ...m, reactions: list };
+    }));
+    try {
+      const res = await reactToChatMessage(messageId, emoji);
+      if (Array.isArray(res?.reactions)) {
+        setMessages(prev => prev.map(m => (
+          String(m._id) === String(messageId) ? { ...m, reactions: res.reactions } : m
+        )));
+      }
+    } catch {}
+  };
+
   const myId = user?._id || user?.userId;
 
   return (
@@ -1199,23 +1254,18 @@ function CollegeChatTab({ user }) {
                     </View>
                   )}
                   <View style={[styles.msgRow, isMe && styles.msgRowMe]}>
+                  <View style={{ maxWidth: '84%', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
+                  <View style={{ flexDirection: isMe ? 'row-reverse' : 'row', alignItems: 'flex-end', gap: 6 }}>
                   <TouchableOpacity
                     activeOpacity={0.85}
                     onLongPress={() => {
-                      if (isMe) {
-                        RNAlert.alert(
-                          'Delete Message',
-                          'Do you want to delete this message for everyone in college chat?',
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            { text: 'Delete', style: 'destructive', onPress: () => deleteMsg(item._id) }
-                          ]
-                        );
-                      }
+                      setShowEmojiPicker(false);
+                      setReactionTargetMsg(item);
                     }}
-                    delayLongPress={400}
+                    delayLongPress={280}
                     style={[
                       styles.msgBubble,
+                      { maxWidth: '92%' },
                       isMe ? styles.msgBubbleMe : { backgroundColor: isDark ? colors.surface2 : '#f1f5f9', borderColor: isDark ? colors.border : '#e2e8f0', borderWidth: 1 }
                     ]}
                   >
@@ -1273,6 +1323,70 @@ function CollegeChatTab({ user }) {
                       </Text>
                     ) : null}
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowEmojiPicker(false);
+                      setReactionTargetMsg(item);
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
+                      borderWidth: 1,
+                      borderColor: isDark ? '#223A54' : '#e2e8f0',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13 }}>☺</Text>
+                  </TouchableOpacity>
+                  </View>
+
+                  {Array.isArray(item.reactions) && item.reactions.length > 0 && (
+                    <View style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: 5,
+                      marginTop: 4,
+                      justifyContent: isMe ? 'flex-end' : 'flex-start',
+                    }}>
+                      {item.reactions.map((r) => (
+                        <TouchableOpacity
+                          key={r.emoji}
+                          onPress={() => handleReact(item._id, r.emoji)}
+                          activeOpacity={0.75}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 99,
+                            backgroundColor: r.reactedByMe
+                              ? 'rgba(39,199,181,0.18)'
+                              : (isDark ? '#142536' : '#ffffff'),
+                            borderWidth: 1,
+                            borderColor: r.reactedByMe
+                              ? '#27C7B5'
+                              : (isDark ? '#223A54' : '#cbd5e1'),
+                          }}
+                        >
+                          <Text style={{ fontSize: 13 }}>{r.emoji}</Text>
+                          <Text style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: r.reactedByMe ? '#27C7B5' : (isDark ? '#cbd5e1' : '#334155'),
+                          }}>
+                            {r.count}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                  </View>
                 </View>
                 </View>
               );
@@ -1372,6 +1486,183 @@ function CollegeChatTab({ user }) {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Floating Message Reaction Bar & Extended Emoji Picker */}
+      <Modal
+        visible={Boolean(reactionTargetMsg)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setReactionTargetMsg(null);
+          setShowEmojiPicker(false);
+        }}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => {
+            setReactionTargetMsg(null);
+            setShowEmojiPicker(false);
+          }}
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(2, 6, 23, 0.58)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            paddingHorizontal: 20,
+          }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={() => {}}
+            style={{ width: '100%', maxWidth: 360, alignItems: 'center' }}
+          >
+            {/* Message Preview Card */}
+            {reactionTargetMsg && (
+              <View style={{
+                width: '100%',
+                backgroundColor: isDark ? '#142536' : '#ffffff',
+                borderRadius: 14,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                marginBottom: 12,
+                borderWidth: 1,
+                borderColor: isDark ? '#223A54' : '#cbd5e1',
+              }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accent, marginBottom: 2 }}>
+                  {reactionTargetMsg.anonymous ? '🎭 Anonymous' : (reactionTargetMsg.senderName || 'Student')}
+                </Text>
+                <Text numberOfLines={2} style={{ fontSize: 13.5, color: isDark ? '#F8FAFC' : '#102A43' }}>
+                  {reactionTargetMsg.message || (reactionTargetMsg.fileAttachment?.name ? `📄 ${reactionTargetMsg.fileAttachment.name}` : 'Message')}
+                </Text>
+              </View>
+            )}
+
+            {/* Quick Reaction Pill Bar */}
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: isDark ? '#1e293b' : '#ffffff',
+              borderRadius: 28,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderWidth: 1,
+              borderColor: isDark ? '#334155' : '#e2e8f0',
+              shadowColor: '#000',
+              shadowOpacity: 0.22,
+              shadowRadius: 10,
+              elevation: 8,
+              gap: 4,
+            }}>
+              {QUICK_REACTION_EMOJIS.map((em) => {
+                const alreadyReacted = Array.isArray(reactionTargetMsg?.reactions) &&
+                  reactionTargetMsg.reactions.some(r => r.emoji === em && r.reactedByMe);
+                return (
+                  <TouchableOpacity
+                    key={em}
+                    onPress={() => handleReact(reactionTargetMsg?._id, em)}
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: alreadyReacted ? 'rgba(39,199,181,0.22)' : 'transparent',
+                    }}
+                  >
+                    <Text style={{ fontSize: 22 }}>{em}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              {/* Extended Emoji Picker Toggle (+) */}
+              <TouchableOpacity
+                onPress={() => setShowEmojiPicker(prev => !prev)}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: showEmojiPicker
+                    ? 'rgba(39,199,181,0.22)'
+                    : (isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9'),
+                }}
+                accessibilityLabel="More emojis"
+              >
+                <Text style={{ fontSize: 16, fontWeight: '700', color: isDark ? '#e2e8f0' : '#334155' }}>☺+</Text>
+              </TouchableOpacity>
+
+              {/* More Actions (Delete / Close) */}
+              <TouchableOpacity
+                onPress={() => {
+                  const target = reactionTargetMsg;
+                  setReactionTargetMsg(null);
+                  setShowEmojiPicker(false);
+                  if (!target) return;
+                  const canDelete = String(target.senderId) === String(myId) || user?.role === 'admin';
+                  if (!canDelete) return;
+                  RNAlert.alert('Message Options', 'Delete this chat message for everyone?', [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () => {
+                        socketRef.current?.emit('delete-community-message', { messageId: target._id });
+                        deleteChatMessage(target._id).catch(() => {});
+                        setMessages(prev => prev.filter(m => String(m._id) !== String(target._id)));
+                      },
+                    },
+                  ]);
+                }}
+                style={{
+                  width: 34,
+                  height: 36,
+                  borderRadius: 18,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                accessibilityLabel="Message options"
+              >
+                <Text style={{ fontSize: 18, fontWeight: '800', color: isDark ? '#cbd5e1' : '#475569' }}>⋯</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Extended Emoji Tray */}
+            {showEmojiPicker && (
+              <View style={{
+                marginTop: 10,
+                backgroundColor: isDark ? '#142536' : '#ffffff',
+                borderRadius: 16,
+                padding: 12,
+                borderWidth: 1,
+                borderColor: isDark ? '#223A54' : '#cbd5e1',
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: 8,
+              }}>
+                {EXTENDED_REACTION_EMOJIS.map((em) => (
+                  <TouchableOpacity
+                    key={em}
+                    onPress={() => handleReact(reactionTargetMsg?._id, em)}
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f8fafc',
+                    }}
+                  >
+                    <Text style={{ fontSize: 22 }}>{em}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

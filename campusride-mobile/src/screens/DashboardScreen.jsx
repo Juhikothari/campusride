@@ -85,6 +85,8 @@ export default function DashboardScreen({ navigation }) {
   const promptedRatingRideRef = useRef(null);
   const lastActiveTripIdRef = useRef(null);
   const isRatingModalOpenRef = useRef(false);
+  const hasCheckedInitialRatingsRef = useRef(false);
+  const lastPendingCheckAtRef = useRef(0);
 
   useEffect(() => {
     isRatingModalOpenRef.current = showRatingModal;
@@ -407,23 +409,53 @@ export default function DashboardScreen({ navigation }) {
     return list;
   }, [activeTrip]);
 
+  const shouldSuppressRatingLocally = useCallback(async (rideId, targetId) => {
+    if (!rideId) return true;
+    const key = `${rideId}:${targetId || '*'}`;
+    if (dismissedRatingKeysRef.current.has(key) || api.isRatingDismissedInSession(rideId, targetId)) {
+      return true;
+    }
+    try {
+      const raw = await AsyncStorage.getItem(`@rating_prompt_${rideId}_${targetId || 'all'}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.action === 'skip' || (parsed?.count || 0) >= 2) return true;
+        if (parsed?.action === 'later' && parsed?.snoozedUntil && parsed.snoozedUntil > Date.now()) {
+          return true;
+        }
+      }
+      const [targetDone, rideDone, rideRated] = await Promise.all([
+        targetId ? AsyncStorage.getItem(`@rated_target_${rideId}_${targetId}`).catch(() => null) : null,
+        AsyncStorage.getItem(`@has_rated_ride_${rideId}`).catch(() => null),
+        AsyncStorage.getItem(`@has_rated_${rideId}`).catch(() => null),
+      ]);
+      if (targetDone === 'true' || rideDone === 'true' || rideRated === 'true') return true;
+    } catch {}
+    return false;
+  }, []);
+
   const fetchPendingRatingsFromServer = useCallback(async () => {
     if (isRatingModalOpenRef.current) return false;
     try {
       const res = await api.getPendingRatings();
       const serverList = Array.isArray(res?.pendingRatings) ? res.pendingRatings : [];
-      const unseenThisLaunch = serverList.filter(item => {
-        const key = `${item.rideId}:${item.targetId}`;
-        return !dismissedRatingKeysRef.current.has(key);
-      });
+      const unseenThisLaunch = [];
+      for (const item of serverList) {
+        if (promptedRatingRideRef.current && String(promptedRatingRideRef.current) === String(item.rideId)) {
+          continue;
+        }
+        const suppressed = await shouldSuppressRatingLocally(item.rideId, item.targetId);
+        if (!suppressed) unseenThisLaunch.push(item);
+      }
       if (unseenThisLaunch.length > 0) {
+        promptedRatingRideRef.current = String(unseenThisLaunch[0].rideId);
         setRatingQueue(unseenThisLaunch);
         setShowRatingModal(true);
         return true;
       }
     } catch {}
     return false;
-  }, []);
+  }, [shouldSuppressRatingLocally]);
 
   const enqueueRatingTargets = useCallback(async ({ rideId, role, passengers = [], provider = null }) => {
     if (!rideId) return;
@@ -460,13 +492,7 @@ export default function DashboardScreen({ navigation }) {
 
     const pending = [];
     for (const c of candidates) {
-      if (dismissedRatingKeysRef.current.has(`${rideId}:${c.targetId}`)) continue;
-      const [targetDone, rideDone, rideRated] = await Promise.all([
-        AsyncStorage.getItem(`@rated_target_${rideId}_${c.targetId}`).catch(() => null),
-        AsyncStorage.getItem(`@has_rated_ride_${rideId}`).catch(() => null),
-        AsyncStorage.getItem(`@has_rated_${rideId}`).catch(() => null),
-      ]);
-      if (targetDone !== 'true' && rideDone !== 'true' && rideRated !== 'true') {
+      if (!(await shouldSuppressRatingLocally(rideId, c.targetId))) {
         pending.push(c);
       }
     }
@@ -475,7 +501,7 @@ export default function DashboardScreen({ navigation }) {
       setRatingQueue(pending);
       setShowRatingModal(true);
     }
-  }, []);
+  }, [shouldSuppressRatingLocally]);
 
   // Show RatingModal ONCE right when the active ride finishes (never loops on dismissal or historical rides)
   useEffect(() => {
@@ -646,11 +672,10 @@ export default function DashboardScreen({ navigation }) {
       setActiveTrip(null);
       setActiveBookingId(null);
       setPickupEta(null);
-      fetchPendingRatingsFromServer();
     } catch (err) {
       console.log('Error loading active trip:', err);
     }
-  }, [fetchPendingRatingsFromServer]);
+  }, []);
 
   useEffect(() => {
     fetchActiveTrip();
@@ -727,12 +752,15 @@ export default function DashboardScreen({ navigation }) {
     });
     const unsubFocus = navigation?.addListener ? navigation.addListener('focus', () => {
       fetchActiveTrip();
-      fetchPendingRatingsFromServer();
     }) : () => {};
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         fetchActiveTrip();
-        fetchPendingRatingsFromServer();
+        // Check once on returning to foreground only if >= 12 hours elapsed (for next-day "Later" reminders)
+        if (Date.now() - lastPendingCheckAtRef.current > 12 * 60 * 60 * 1000) {
+          lastPendingCheckAtRef.current = Date.now();
+          fetchPendingRatingsFromServer();
+        }
       }
     });
     const subTripUpdated = DeviceEventEmitter.addListener('ACTIVE_TRIP_UPDATED', fetchActiveTrip);
@@ -752,7 +780,11 @@ export default function DashboardScreen({ navigation }) {
       }
     });
 
-    fetchPendingRatingsFromServer();
+    if (!hasCheckedInitialRatingsRef.current) {
+      hasCheckedInitialRatingsRef.current = true;
+      lastPendingCheckAtRef.current = Date.now();
+      fetchPendingRatingsFromServer();
+    }
 
     return () => {
       clearInterval(interval);
@@ -1964,12 +1996,43 @@ export default function DashboardScreen({ navigation }) {
       {/* Post-Ride Rating Modal (supports single Seeker or multi-Seeker sequential queue for Provider) */}
       {(() => {
         const currentRatingTask = ratingQueue[0] || null;
-        const advanceQueue = (didSubmit) => {
-          if (currentRatingTask?.rideId && currentRatingTask?.targetId) {
-            dismissedRatingKeysRef.current.add(`${currentRatingTask.rideId}:${currentRatingTask.targetId}`);
-            if (didSubmit) {
-              AsyncStorage.setItem(`@rated_target_${currentRatingTask.rideId}_${currentRatingTask.targetId}`, 'true').catch(() => {});
+        const persistPromptChoice = async (task, choiceMode) => {
+          const rId = task?.rideId || activeTrip?._id || activeTrip?.id;
+          const tId = task?.targetId || task?.targetUser?._id || task?.targetUser?.userId;
+          if (!rId) return;
+          dismissedRatingKeysRef.current.add(`${rId}:${tId || '*'}`);
+          api.markRatingDismissedInSession(rId, tId);
+          const localKey = `@rating_prompt_${rId}_${tId || 'all'}`;
+          if (choiceMode === 'submitted' || choiceMode === 'skip') {
+            AsyncStorage.setItem(`@rated_target_${rId}_${tId || 'all'}`, 'true').catch(() => {});
+            AsyncStorage.setItem(localKey, JSON.stringify({ action: 'skip', count: 2 })).catch(() => {});
+            if (choiceMode === 'skip' && tId) {
+              api.recordRatingPromptAction({ rideId: rId, reviewedUser: tId, action: 'skip' }).catch(() => {});
             }
+          } else if (choiceMode === 'later') {
+            try {
+              const raw = await AsyncStorage.getItem(localKey);
+              const prev = raw ? JSON.parse(raw) : null;
+              const alreadyRemindedOnce = Boolean(task?.isNextDayReminder || (prev?.count || 0) >= 1);
+              if (alreadyRemindedOnce) {
+                await AsyncStorage.setItem(localKey, JSON.stringify({ action: 'skip', count: 2 }));
+              } else {
+                await AsyncStorage.setItem(
+                  localKey,
+                  JSON.stringify({ action: 'later', count: 1, snoozedUntil: Date.now() + 24 * 60 * 60 * 1000 })
+                );
+              }
+            } catch {}
+            if (tId) {
+              api.recordRatingPromptAction({ rideId: rId, reviewedUser: tId, action: 'later' }).catch(() => {});
+            }
+          }
+        };
+
+        const advanceQueue = (choiceMode = 'later') => {
+          const resolvedMode = choiceMode === true ? 'submitted' : (choiceMode || 'later');
+          if (currentRatingTask) {
+            persistPromptChoice(currentRatingTask, resolvedMode);
           }
           const remaining = ratingQueue.slice(1);
           if (remaining.length > 0) {
@@ -1979,12 +2042,12 @@ export default function DashboardScreen({ navigation }) {
             const doneRideId = currentRatingTask?.rideId || activeTrip?._id || activeTrip?.id;
             if (doneRideId) {
               promptedRatingRideRef.current = String(doneRideId);
-              if (didSubmit) {
+              if (resolvedMode === 'submitted' || resolvedMode === 'skip') {
                 AsyncStorage.setItem(`@has_rated_${doneRideId}`, 'true').catch(() => {});
                 AsyncStorage.setItem(`@has_rated_ride_${doneRideId}`, 'true').catch(() => {});
               }
             }
-            if (didSubmit) setHasRated(true);
+            setHasRated(true);
             setRatingQueue([]);
             setShowRatingModal(false);
             if (activeTrip?.status === 'completed') {
@@ -1999,8 +2062,10 @@ export default function DashboardScreen({ navigation }) {
             targetUser={currentRatingTask?.targetUser}
             targetRole={currentRatingTask?.targetRole || (tripRole === 'rider' ? 'driver' : 'buddy')}
             buddyLabel={currentRatingTask?.buddyLabel}
-            onClose={() => advanceQueue(false)}
-            onSubmitted={() => advanceQueue(true)}
+            onClose={() => advanceQueue('later')}
+            onLater={() => advanceQueue('later')}
+            onSkip={() => advanceQueue('skip')}
+            onSubmitted={() => advanceQueue('submitted')}
           />
         );
       })()}

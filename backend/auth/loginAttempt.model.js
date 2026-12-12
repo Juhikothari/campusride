@@ -7,9 +7,11 @@ const loginAttemptSchema = new mongoose.Schema(
     failedAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
     lockoutCount: { type: Number, default: 0 },
+    windowStartedAt: { type: Date, default: Date.now },
+    passwordResetRequired: { type: Boolean, default: false },
     expiresAt: {
       type: Date,
-      default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      default: () => new Date(Date.now() + 24 * 60 * 60 * 1000),
     },
   },
   { timestamps: true }

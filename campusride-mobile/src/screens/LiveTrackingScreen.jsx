@@ -1222,9 +1222,41 @@ export default function LiveTrackingScreen({ navigation, route }) {
     ? getCleanBuddyName(rideInfo?.passengers?.[0]?.seeker?.usn, 'Buddy')
     : getCleanBuddyName(rideInfo?.providerId?.usn, 'your Rider'));
 
-  const advanceTrackingRatingQueue = (didSubmit = false) => {
-    if (didSubmit && activeRideId && currentReviewee?.id) {
-      AsyncStorage.setItem(`@rated_target_${activeRideId}_${currentReviewee.id}`, 'true').catch(() => {});
+  const persistTrackingPromptChoice = async (rideIdStr, targetIdStr, choiceMode) => {
+    if (!rideIdStr) return;
+    api.markRatingDismissedInSession(rideIdStr, targetIdStr);
+    const localKey = `@rating_prompt_${rideIdStr}_${targetIdStr || 'all'}`;
+    if (choiceMode === 'skip' || choiceMode === 'submitted') {
+      AsyncStorage.setItem(`@rated_target_${rideIdStr}_${targetIdStr || 'all'}`, 'true').catch(() => {});
+      AsyncStorage.setItem(localKey, JSON.stringify({ action: 'skip', count: 2 })).catch(() => {});
+      if (choiceMode === 'skip' && targetIdStr) {
+        api.recordRatingPromptAction({ rideId: rideIdStr, reviewedUser: targetIdStr, action: 'skip' }).catch(() => {});
+      }
+    } else if (choiceMode === 'later') {
+      try {
+        const raw = await AsyncStorage.getItem(localKey);
+        const prev = raw ? JSON.parse(raw) : null;
+        const nextCount = (prev?.count || 0) + 1;
+        if (nextCount >= 2) {
+          await AsyncStorage.setItem(localKey, JSON.stringify({ action: 'skip', count: nextCount }));
+        } else {
+          await AsyncStorage.setItem(
+            localKey,
+            JSON.stringify({ action: 'later', count: 1, snoozedUntil: Date.now() + 24 * 60 * 60 * 1000 })
+          );
+        }
+      } catch {}
+      if (targetIdStr) {
+        api.recordRatingPromptAction({ rideId: rideIdStr, reviewedUser: targetIdStr, action: 'later' }).catch(() => {});
+      }
+    }
+  };
+
+  const advanceTrackingRatingQueue = (choiceMode = 'later') => {
+    const didSubmit = choiceMode === true || choiceMode === 'submitted';
+    const resolvedMode = didSubmit ? 'submitted' : (choiceMode === 'skip' ? 'skip' : 'later');
+    if (activeRideId) {
+      persistTrackingPromptChoice(activeRideId, targetRevieweeId, resolvedMode);
     }
     const remaining = ratingQueue.slice(1);
     if (remaining.length > 0) {
@@ -1234,12 +1266,12 @@ export default function LiveTrackingScreen({ navigation, route }) {
     } else {
       if (activeRideId) {
         promptedRatingRideRef.current = activeRideId;
-        if (didSubmit) {
+        if (resolvedMode === 'submitted' || resolvedMode === 'skip') {
           AsyncStorage.setItem(`@has_rated_ride_${activeRideId}`, 'true').catch(() => {});
           AsyncStorage.setItem(`@has_rated_${activeRideId}`, 'true').catch(() => {});
         }
       }
-      if (didSubmit) setHasRated(true);
+      setHasRated(true);
       setRatingQueue([]);
       setShowRatingModal(false);
       navigation.navigate('Home');
@@ -1271,12 +1303,16 @@ export default function LiveTrackingScreen({ navigation, route }) {
       }
     } finally {
       setSubmittingRating(false);
-      advanceTrackingRatingQueue(submittedOk);
+      advanceTrackingRatingQueue(submittedOk ? 'submitted' : 'later');
     }
   };
 
+  const handleLaterRating = () => {
+    advanceTrackingRatingQueue('later');
+  };
+
   const handleSkipRating = () => {
-    advanceTrackingRatingQueue(false);
+    advanceTrackingRatingQueue('skip');
   };
 
   const handleCompleteRide = () => {
@@ -2174,12 +2210,34 @@ export default function LiveTrackingScreen({ navigation, route }) {
               style={{ marginTop: 14 }}
             />
 
-            <TouchableOpacity
-              onPress={handleSkipRating}
-              style={{ paddingVertical: 12, alignItems: 'center' }}
-            >
-              <Text style={{ color: colors.text3, fontSize: 13, fontWeight: '600' }}>Skip for now</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <TouchableOpacity
+                onPress={handleLaterRating}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: '#223A54',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#27C7B5', fontSize: 13.5, fontWeight: '700' }}>Later</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSkipRating}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: '#223A54',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: colors.text3, fontSize: 13.5, fontWeight: '700' }}>Skip</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

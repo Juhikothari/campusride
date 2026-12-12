@@ -482,11 +482,107 @@ const register = async (req, res) => {
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const BASE_LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes initial lockout
 const MAX_LOGIN_LOCKOUT_MS = 24 * 60 * 60 * 1000; // Cap escalation at 24 hours
+const LOGIN_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000; // 24h TTL on LoginAttempt documents
+const GLOBAL_EMAIL_FAILURE_WINDOW_MS = 60 * 60 * 1000; // 1-hour sliding window across all IPs
+const MAX_GLOBAL_EMAIL_FAILURES_PER_HOUR = 30;
+const GLOBAL_IP_KEY = '__global__';
+const PASSWORD_RESET_REQUIRED_MSG = 'Sign-in is temporarily restricted due to repeated failed attempts. Please reset your password via OTP to continue.';
+const ACCOUNT_LOCKED_MSG = 'Too many failed sign-in attempts from this network. Please wait before trying again or reset your password.';
 const LoginAttempt = require('./loginAttempt.model');
 
 function getClientIp(req) {
   const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
   return String(rawIp).replace(/^::ffff:/, '').trim() || 'unknown';
+}
+
+async function recordFailedLoginAndRespond(res, { cleanLoginEmail, clientIp, attemptDoc, globalDoc, now }) {
+  const expiresAt = new Date(now.getTime() + LOGIN_ATTEMPT_TTL_MS);
+
+  // 1. Track per-(email + IP) failures symmetrically for both known and unknown emails
+  let failedIpDoc;
+  if (attemptDoc?.lockUntil && new Date(attemptDoc.lockUntil).getTime() <= now.getTime()) {
+    failedIpDoc = await LoginAttempt.findOneAndUpdate(
+      { email: cleanLoginEmail, ip: clientIp },
+      { $set: { failedAttempts: 1, lockUntil: null, expiresAt } },
+      { upsert: true, returnDocument: 'after' }
+    );
+  } else {
+    failedIpDoc = await LoginAttempt.findOneAndUpdate(
+      { email: cleanLoginEmail, ip: clientIp },
+      {
+        $inc: { failedAttempts: 1 },
+        $set: { expiresAt },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+  }
+
+  // 2. Track global email-only failures across ALL IPs within 1 hour
+  const globalWindowExpired = !globalDoc || !globalDoc.windowStartedAt ||
+    (now.getTime() - new Date(globalDoc.windowStartedAt).getTime()) > GLOBAL_EMAIL_FAILURE_WINDOW_MS;
+
+  let failedGlobalDoc;
+  if (globalWindowExpired) {
+    failedGlobalDoc = await LoginAttempt.findOneAndUpdate(
+      { email: cleanLoginEmail, ip: GLOBAL_IP_KEY },
+      {
+        $set: {
+          failedAttempts: 1,
+          windowStartedAt: now,
+          passwordResetRequired: Boolean(globalDoc?.passwordResetRequired),
+          expiresAt,
+        },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+  } else {
+    failedGlobalDoc = await LoginAttempt.findOneAndUpdate(
+      { email: cleanLoginEmail, ip: GLOBAL_IP_KEY },
+      {
+        $inc: { failedAttempts: 1 },
+        $set: { expiresAt },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+  }
+
+  if (failedGlobalDoc && failedGlobalDoc.failedAttempts >= MAX_GLOBAL_EMAIL_FAILURES_PER_HOUR) {
+    await LoginAttempt.updateOne(
+      { email: cleanLoginEmail, ip: GLOBAL_IP_KEY },
+      { $set: { passwordResetRequired: true, expiresAt } }
+    );
+    return res.status(429).json({
+      code: 'PASSWORD_RESET_REQUIRED',
+      message: PASSWORD_RESET_REQUIRED_MSG,
+    });
+  }
+
+  if (failedIpDoc && failedIpDoc.failedAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    const nextLockoutCount = (failedIpDoc.lockoutCount || 0) + 1;
+    const lockDurationMs = Math.min(
+      BASE_LOGIN_LOCKOUT_MS * Math.pow(2, nextLockoutCount - 1),
+      MAX_LOGIN_LOCKOUT_MS
+    );
+    const lockUntilDate = new Date(now.getTime() + lockDurationMs);
+    await LoginAttempt.updateOne(
+      { email: cleanLoginEmail, ip: clientIp },
+      {
+        $set: {
+          lockUntil: lockUntilDate,
+          failedAttempts: 0,
+          lockoutCount: nextLockoutCount,
+          expiresAt,
+        },
+      }
+    );
+    res.set('Retry-After', String(Math.ceil(lockDurationMs / 1000)));
+    return res.status(429).json({
+      code: 'ACCOUNT_LOCKED',
+      message: ACCOUNT_LOCKED_MSG,
+    });
+  }
+
+  return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
 }
 
 // ── Login ─────────────────────────────────────────────────────────
@@ -500,72 +596,40 @@ const login = async (req, res) => {
     const clientIp = getClientIp(req);
     const now = new Date();
 
+    const [attemptDoc, globalDoc] = await Promise.all([
+      LoginAttempt.findOne({ email: cleanLoginEmail, ip: clientIp }),
+      LoginAttempt.findOne({ email: cleanLoginEmail, ip: GLOBAL_IP_KEY }),
+    ]);
+
+    if (globalDoc?.passwordResetRequired) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      return res.status(429).json({
+        code: 'PASSWORD_RESET_REQUIRED',
+        message: PASSWORD_RESET_REQUIRED_MSG,
+      });
+    }
+
     // Keyed strictly on (email + IP) so a remote attacker cannot lock out a victim's account from another IP
-    const attemptDoc = await LoginAttempt.findOne({ email: cleanLoginEmail, ip: clientIp });
     if (attemptDoc?.lockUntil && new Date(attemptDoc.lockUntil).getTime() > now.getTime()) {
       const remainingSeconds = Math.max(1, Math.ceil((new Date(attemptDoc.lockUntil).getTime() - now.getTime()) / 1000));
       res.set('Retry-After', String(remainingSeconds));
       return res.status(429).json({
         code: 'ACCOUNT_LOCKED',
-        message: 'Too many failed sign-in attempts from this network. Please wait before trying again or reset your password.'
+        message: ACCOUNT_LOCKED_MSG,
       });
     }
 
     const safeLoginEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({ email: { $regex: new RegExp(`^${safeLoginEmail}$`, 'i') } });
     if (!user) {
-      // Timing parity with real bcrypt verification so unknown emails cannot be enumerated
+      // Timing parity + identical failure recording so unknown emails cannot be enumerated via lockout behavior
       await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
-      return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
+      return recordFailedLoginAndRespond(res, { cleanLoginEmail, clientIp, attemptDoc, globalDoc, now });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      let failedDoc;
-      if (attemptDoc?.lockUntil && new Date(attemptDoc.lockUntil).getTime() <= now.getTime()) {
-        // Previous lockout window elapsed: reset counter to 1 for this fresh failure
-        failedDoc = await LoginAttempt.findOneAndUpdate(
-          { email: cleanLoginEmail, ip: clientIp },
-          { $set: { failedAttempts: 1, lockUntil: null, expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } },
-          { upsert: true, returnDocument: 'after' }
-        );
-      } else {
-        failedDoc = await LoginAttempt.findOneAndUpdate(
-          { email: cleanLoginEmail, ip: clientIp },
-          {
-            $inc: { failedAttempts: 1 },
-            $set: { expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
-          },
-          { upsert: true, returnDocument: 'after' }
-        );
-      }
-
-      if (failedDoc && failedDoc.failedAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
-        const nextLockoutCount = (failedDoc.lockoutCount || 0) + 1;
-        const lockDurationMs = Math.min(
-          BASE_LOGIN_LOCKOUT_MS * Math.pow(2, nextLockoutCount - 1),
-          MAX_LOGIN_LOCKOUT_MS
-        );
-        const lockUntilDate = new Date(Date.now() + lockDurationMs);
-        await LoginAttempt.updateOne(
-          { email: cleanLoginEmail, ip: clientIp },
-          {
-            $set: {
-              lockUntil: lockUntilDate,
-              failedAttempts: 0,
-              lockoutCount: nextLockoutCount,
-              expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-            },
-          }
-        );
-        res.set('Retry-After', String(Math.ceil(lockDurationMs / 1000)));
-        return res.status(429).json({
-          code: 'ACCOUNT_LOCKED',
-          message: 'Too many failed sign-in attempts from this network. Please wait before trying again or reset your password.'
-        });
-      }
-
-      return res.status(400).json({ message: GENERIC_LOGIN_ERROR });
+      return recordFailedLoginAndRespond(res, { cleanLoginEmail, clientIp, attemptDoc, globalDoc, now });
     }
 
     if (user.blocked || user.isBlocked) {
@@ -849,6 +913,7 @@ const resetPasswordWithToken = async (req, res) => {
     user.lockUntil = null;
     user.lockoutCount = 0;
     await user.save();
+    await LoginAttempt.deleteMany({ email: user.email.trim().toLowerCase() });
     await revokeAllUserRefreshTokens(user._id, 'password_reset');
     if (typeof global.disconnectUserSockets === 'function') {
       global.disconnectUserSockets(user._id, 'password_reset');

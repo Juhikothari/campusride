@@ -1752,12 +1752,15 @@ test('KYC UPLOAD NEGATIVE CASES: Multipart upload rejects missing docType and fo
 });
 
 test('AUTH & SOCKET HARDENING: Login safely handles regex metacharacters and Socket.IO join-ride blocks non-participants', async () => {
+  const LoginAttempt = require('../auth/loginAttempt.model');
+  await LoginAttempt.deleteMany({ email: '(a+)+@example.com' });
   const redosLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: '(a+)+@example.com', password: 'wrongpassword' }),
   });
   assert.equal(redosLogin.status, 400);
+  await LoginAttempt.deleteMany({ email: '(a+)+@example.com' });
 
   // Verify Socket.IO join-ride blocks User 2 (non-participant on testRide)
   const freshUser2 = await User.findById(normalUser2._id);
@@ -4476,16 +4479,22 @@ test('TASK 3: AES-256-GCM at-rest KYC encryption, tamper rejection, key rotation
     await User.deleteOne({ _id: kycUserId });
   }
 
-  // 5. Key rotation: previous key decrypts legacy envelope; active key encrypts new ones
+  // 5. Key rotation: previous key decrypts rotated envelope; active key encrypts new ones
   const keyV1 = crypto.randomBytes(32).toString('base64');
   const keyV2 = crypto.randomBytes(32).toString('base64');
-  const legacyCipher = encryptKycBuffer(pngBytes, { KYC_ENCRYPTION_KEY: keyV1, KYC_ENCRYPTION_KEY_ID: '1' });
+  const legacyCipher = encryptKycBuffer(pngBytes, {
+    aad: 'key_rotation_test.png',
+    env: { KYC_ENCRYPTION_KEY: keyV1, KYC_ENCRYPTION_KEY_ID: '1' },
+  });
   assert.equal(legacyCipher[1], 1);
   const rotatedDecrypt = decryptKycBuffer(legacyCipher, {
-    KYC_ENCRYPTION_KEY: keyV2,
-    KYC_ENCRYPTION_KEY_ID: '2',
-    KYC_ENCRYPTION_KEY_PREVIOUS: keyV1,
-    KYC_ENCRYPTION_KEY_PREVIOUS_ID: '1',
+    aad: 'key_rotation_test.png',
+    env: {
+      KYC_ENCRYPTION_KEY: keyV2,
+      KYC_ENCRYPTION_KEY_ID: '2',
+      KYC_ENCRYPTION_KEY_PREVIOUS: keyV1,
+      KYC_ENCRYPTION_KEY_PREVIOUS_ID: '1',
+    },
   });
   assert.equal(rotatedDecrypt.equals(pngBytes), true);
 
@@ -6236,5 +6245,500 @@ test('HARDENING 3 & FEATURE: Media publicId permanent storage, multi-college adm
     if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
     mediaRouter.setMediaUploaderForTesting(null);
     mediaRouter.setSignedUrlGeneratorForTesting(null);
+  }
+});
+
+test('VERSION 24 — MEDIA EXPIRY & STREAM ACL: private_download_url includes expires_at and GET /api/media/file enforces ownership', async () => {
+  const mediaRouter = require('../media/media.routes');
+  const MediaAsset = require('../media/mediaAsset.model');
+  const bcrypt = require('bcryptjs');
+
+  const prevCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const prevApiKey = process.env.CLOUDINARY_API_KEY;
+  const prevApiSecret = process.env.CLOUDINARY_API_SECRET;
+  const prevFetch = global.fetch;
+
+  const createdUserIds = [];
+  const createdPublicIds = [];
+
+  try {
+    process.env.CLOUDINARY_CLOUD_NAME = 'hogo-test-cloud';
+    process.env.CLOUDINARY_API_KEY = '123456789012345';
+    process.env.CLOUDINARY_API_SECRET = 'test_cloudinary_secret_value_abc';
+    mediaRouter.setSignedUrlGeneratorForTesting(null);
+
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const expiresAtSec = beforeSec + 180;
+    const generatedUrl = mediaRouter.buildSignedMediaUrl({
+      publicId: 'hogo_media/testowner/test_expiry_img',
+      resourceType: 'image',
+      mimeType: 'image/png',
+      expiresAtSec,
+    });
+    const parsedUrl = new URL(generatedUrl);
+    assert.ok(parsedUrl.pathname.includes('/download'), `Expected Cloudinary private download endpoint, got ${generatedUrl}`);
+    assert.equal(parsedUrl.searchParams.get('type'), 'authenticated');
+    assert.ok(parsedUrl.searchParams.get('signature'), 'Signed URL must include signature');
+    const expParam = Number(parsedUrl.searchParams.get('expires_at'));
+    assert.equal(expParam, expiresAtSec, `Expected exact expires_at parameter, got ${parsedUrl.searchParams.get('expires_at')}`);
+
+    const ts = Date.now() + 301;
+    const hash = await bcrypt.hash('TestPass#2026!', 12);
+    const [ownerUser, otherUser] = await User.create([
+      {
+        name: 'Media Owner A',
+        email: `v24_owner_${ts}@collegeA.edu`,
+        password: hash,
+        phone: `9101${String(ts).slice(-6)}`,
+        college: 'College A',
+        role: 'seeker',
+        kycStatus: 'approved',
+        isLoggedIn: true,
+        currentSessionSeed: 'seed-v24-a',
+      },
+      {
+        name: 'Media Stranger B',
+        email: `v24_other_${ts}@collegeB.edu`,
+        password: hash,
+        phone: `9102${String(ts).slice(-6)}`,
+        college: 'College B',
+        role: 'seeker',
+        kycStatus: 'approved',
+        isLoggedIn: true,
+        currentSessionSeed: 'seed-v24-b',
+      },
+    ]);
+    createdUserIds.push(ownerUser._id, otherUser._id);
+
+    const signTok = (u, seed) => jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: seed, college: u.college },
+      process.env.JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+    const ownerToken = signTok(ownerUser, 'seed-v24-a');
+    const otherToken = signTok(otherUser, 'seed-v24-b');
+
+    const privatePubId = `hogo_media/test${ts}/doc_${ts}`;
+    createdPublicIds.push(privatePubId);
+    await MediaAsset.create({
+      publicId: privatePubId,
+      ownerId: ownerUser._id,
+      resourceType: 'image',
+      mimeType: 'image/png',
+      visibility: 'private',
+      college: 'college a',
+    });
+
+    const fakePngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+    global.fetch = async (url, opts) => {
+      if (String(url).startsWith('https://api.cloudinary.com/')) {
+        return new Response(fakePngBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      return prevFetch(url, opts);
+    };
+
+    const unauthRes = await fetch(`${baseUrl}/api/media/file?publicId=${encodeURIComponent(privatePubId)}&resourceType=image`);
+    assert.equal(unauthRes.status, 401);
+
+    const crossUserRes = await fetch(`${baseUrl}/api/media/file?publicId=${encodeURIComponent(privatePubId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${otherToken}` },
+    });
+    assert.equal(crossUserRes.status, 403);
+
+    const ownerStreamRes = await fetch(`${baseUrl}/api/media/file?publicId=${encodeURIComponent(privatePubId)}&resourceType=image`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(ownerStreamRes.status, 200);
+    assert.equal(ownerStreamRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(ownerStreamRes.headers.get('content-type'), 'image/png');
+    const returnedBuf = Buffer.from(await ownerStreamRes.arrayBuffer());
+    assert.deepEqual(returnedBuf, fakePngBytes);
+  } finally {
+    global.fetch = prevFetch;
+    if (prevCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = prevCloudName;
+    if (prevApiKey === undefined) delete process.env.CLOUDINARY_API_KEY;
+    else process.env.CLOUDINARY_API_KEY = prevApiKey;
+    if (prevApiSecret === undefined) delete process.env.CLOUDINARY_API_SECRET;
+    else process.env.CLOUDINARY_API_SECRET = prevApiSecret;
+    mediaRouter.setSignedUrlGeneratorForTesting(null);
+    if (createdPublicIds.length > 0) await MediaAsset.deleteMany({ publicId: { $in: createdPublicIds } });
+    if (createdUserIds.length > 0) await User.deleteMany({ _id: { $in: createdUserIds } });
+  }
+});
+
+test('VERSION 24 — LOGIN ANTI-ENUMERATION & GLOBAL OTP-RESET THRESHOLD: unknown emails record LoginAttempt identically, 24h TTL, and 30 global failures require OTP reset', async () => {
+  const LoginAttempt = require('../auth/loginAttempt.model');
+  const bcrypt = require('bcryptjs');
+
+  const ts = Date.now() + 402;
+  const unknownEmail = `nonexistent_${ts}@example.edu`;
+  const targetEmail = `global_lock_${ts}@example.edu`;
+  let createdUserId = null;
+
+  try {
+    // 1. Unknown email: 4 wrong attempts -> 400 "Invalid email or password", 5th -> 429 ACCOUNT_LOCKED
+    for (let i = 1; i <= 4; i++) {
+      const r = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: unknownEmail, password: 'WrongPassword123!' }),
+      });
+      assert.equal(r.status, 400);
+      const j = await r.json();
+      assert.equal(j.message, 'Invalid email or password');
+    }
+
+    const r5 = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail, password: 'WrongPassword123!' }),
+    });
+    assert.equal(r5.status, 429);
+    const j5 = await r5.json();
+    assert.equal(j5.code, 'ACCOUNT_LOCKED');
+
+    const unknownRecords = await LoginAttempt.find({ email: unknownEmail });
+    const perIpRec = unknownRecords.find((d) => d.ip !== '__global__');
+    const globalRec = unknownRecords.find((d) => d.ip === '__global__');
+    assert.ok(perIpRec && perIpRec.lockoutCount === 1 && perIpRec.lockUntil > new Date(), 'Unknown email must persist per-IP lockout in LoginAttempt');
+    assert.ok(globalRec && globalRec.failedAttempts === 5, 'Unknown email must persist global LoginAttempt');
+    const ttlHours = (new Date(perIpRec.expiresAt).getTime() - Date.now()) / (60 * 60 * 1000);
+    assert.ok(ttlHours > 23 && ttlHours <= 24.1, `Expected 24h TTL on LoginAttempt, got ${ttlHours}h`);
+
+    // 2. Global 30-failure threshold within 1 hour requires OTP password reset
+    const correctPass = 'ValidSecret#2026';
+    const u = await User.create({
+      name: 'Global Lock User',
+      email: targetEmail,
+      password: await bcrypt.hash(correctPass, 12),
+      phone: `9103${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'seeker',
+    });
+    createdUserId = u._id;
+
+    // Seed 29 failures from other IPs inside the 1h global counter
+    await LoginAttempt.create({
+      email: targetEmail,
+      ip: '__global__',
+      failedAttempts: 29,
+      windowStartedAt: new Date(),
+      lastFailedAt: new Date(),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+
+    // 30th failure from current IP triggers PASSWORD_RESET_REQUIRED
+    const triggerRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: targetEmail, password: 'WrongPassword!123' }),
+    });
+    assert.equal(triggerRes.status, 429);
+    const triggerJson = await triggerRes.json();
+    assert.equal(triggerJson.code, 'PASSWORD_RESET_REQUIRED');
+
+    // Clear per-IP counter so ONLY global passwordResetRequired remains — even valid password is blocked until OTP reset
+    await LoginAttempt.deleteMany({ email: targetEmail, ip: { $ne: '__global__' } });
+    const blockedRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: targetEmail, password: correctPass }),
+    });
+    assert.equal(blockedRes.status, 429);
+    assert.equal((await blockedRes.json()).code, 'PASSWORD_RESET_REQUIRED');
+  } finally {
+    await LoginAttempt.deleteMany({ email: { $in: [unknownEmail, targetEmail] } });
+    if (createdUserId) await User.deleteOne({ _id: createdUserId });
+  }
+});
+
+test('VERSION 24 — KYC CRYPTO MANDATORY AAD & LEGACY V1 GUARD: refuses un-AAD encrypt and blocks V1 unless KYC_ALLOW_LEGACY_V1=true', async () => {
+  const os = require('os');
+  const bcrypt = require('bcryptjs');
+  const { encryptKycBuffer, decryptKycBuffer, KYC_CIPHER_VERSION_LEGACY } = require('../utils/kycCrypto');
+  const { encryptExistingKycFiles } = require('../scripts/encrypt_existing_kyc');
+  const kycCtrl = require('../kyc/kyc.controller');
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+  // 1. encryptKycBuffer throws if AAD is missing
+  assert.throws(
+    () => encryptKycBuffer(pngBytes),
+    /AAD is required/i
+  );
+
+  // 2. Construct genuine V1 (version byte 0x01) ciphertext without AAD
+  const keyB64 = process.env.KYC_ENCRYPTION_KEY;
+  const keyBuf = keyB64 && Buffer.from(keyB64, 'base64').length === 32
+    ? Buffer.from(keyB64, 'base64')
+    : Buffer.from(crypto.createHash('sha256').update('campusride-dev-test-kyc-encryption-key').digest());
+
+  const makeV1Buffer = (plain, keyId = 1) => {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', keyBuf, iv);
+    const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return Buffer.concat([Buffer.from([KYC_CIPHER_VERSION_LEGACY, keyId & 0xff]), iv, tag, enc]);
+  };
+
+  const v1Buf = makeV1Buffer(pngBytes);
+  // Default env (KYC_ALLOW_LEGACY_V1 unset/false) must reject V1
+  assert.throws(
+    () => decryptKycBuffer(v1Buf, { aad: 'legacy_v1_test.png', env: { KYC_ENCRYPTION_KEY: keyBuf.toString('base64') } }),
+    /Legacy un-bound KYC cipher version 0x01 is disallowed/i
+  );
+  // Explicit opt-in allows V1
+  const v1Ok = decryptKycBuffer(v1Buf, {
+    aad: 'legacy_v1_test.png',
+    env: { KYC_ENCRYPTION_KEY: keyBuf.toString('base64'), KYC_ALLOW_LEGACY_V1: 'true' },
+  });
+  assert.deepEqual(v1Ok, pngBytes);
+
+  // 3. HTTP getDocumentImage blocks V1 by default, and encrypt_existing_kyc upgrades V1 -> V2
+  const ts = Date.now() + 503;
+  const filename = `id_v1_${ts}.png`;
+  const idRef = `private://kyc_private/${filename}`;
+  const u = await User.create({
+    name: 'V1 Upgrade User',
+    email: `v1_kyc_${ts}@rnsit.ac.in`,
+    password: await bcrypt.hash('ValidKycPass#2026', 12),
+    phone: `9104${String(ts).slice(-6)}`,
+    college: 'RNS Institute of Technology',
+    role: 'seeker',
+    kycStatus: 'pending',
+    kycDocuments: { collegeIdCard: idRef },
+    isLoggedIn: true,
+    currentSessionSeed: 'seed-v1-kyc',
+  });
+  const diskPath = path.join(kycCtrl.KYC_STORAGE_DIR, filename);
+  const sha = crypto.createHash('sha256').update(pngBytes).digest('hex');
+
+  try {
+    fs.writeFileSync(diskPath, v1Buf);
+    await KycDocument.create({
+      docId: crypto.randomUUID(),
+      ownerId: u._id,
+      docType: 'collegeIdCard',
+      storedRef: idRef,
+      filename,
+      mime: 'image/png',
+      size: pngBytes.length,
+      sha256: sha,
+      documentVersion: 1,
+      status: 'attached',
+      attachedAt: new Date(),
+    });
+
+    const tok = jwt.sign(
+      { userId: u._id.toString(), role: u.role, sessionSeed: 'seed-v1-kyc' },
+      process.env.JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
+    const blockedRes = await fetch(`${baseUrl}/api/kyc/document/${u._id}/collegeIdCard`, {
+      headers: { Authorization: `Bearer ${tok}` },
+    });
+    assert.equal(blockedRes.status, 403);
+    assert.equal((await blockedRes.json()).code, 'DOCUMENT_DECRYPT_FAILED');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hogo-v1-mig-'));
+    try {
+      const tmpV1 = path.join(tmpDir, filename);
+      fs.writeFileSync(tmpV1, v1Buf);
+      const summary = await encryptExistingKycFiles({ dryRun: false, storageDir: tmpDir });
+      assert.equal(summary.legacyV1FoundCount, 1);
+      assert.equal(summary.upgradedV1Count, 1);
+      const upgraded = fs.readFileSync(tmpV1);
+      assert.equal(upgraded[0], 0x02, 'Migrated file must use V2 with AAD binding');
+      fs.writeFileSync(diskPath, upgraded);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    const okRes = await fetch(`${baseUrl}/api/kyc/document/${u._id}/collegeIdCard`, {
+      headers: { Authorization: `Bearer ${tok}` },
+    });
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(Buffer.from(await okRes.arrayBuffer()), pngBytes);
+  } finally {
+    try { fs.unlinkSync(diskPath); } catch {}
+    await KycDocument.deleteMany({ ownerId: u._id });
+    await User.deleteOne({ _id: u._id });
+  }
+});
+
+test('VERSION 24 — PRODUCT REGRESSIONS: Rating snooze/skip lifecycle, College Chat emoji reactions, and AISHE directory search', async () => {
+  const bcrypt = require('bcryptjs');
+  const RatingPromptState = require('../ratings/ratingPromptState.model');
+  const ChatMsg = require('../community/chatmsg.model');
+  const collegesRouter = require('../colleges/colleges.routes');
+
+  const ts = Date.now() + 604;
+  const hash = await bcrypt.hash('ProductReg#2026!', 12);
+  const [seekerU, providerU, otherCollegeU] = await User.create([
+    {
+      name: 'Rating Seeker',
+      email: `v24_seeker_${ts}@rnsit.ac.in`,
+      password: hash,
+      phone: `9105${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'seeker',
+      kycStatus: 'approved',
+      isLoggedIn: true,
+      currentSessionSeed: 'seed-p1',
+    },
+    {
+      name: 'Rating Provider',
+      email: `v24_prov_${ts}@rnsit.ac.in`,
+      password: hash,
+      phone: `9106${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'provider',
+      kycStatus: 'approved',
+      isLoggedIn: true,
+      currentSessionSeed: 'seed-p2',
+    },
+    {
+      name: 'Other College Student',
+      email: `v24_othercol_${ts}@bmsce.ac.in`,
+      password: hash,
+      phone: `9107${String(ts).slice(-6)}`,
+      college: 'BMS College of Engineering',
+      role: 'seeker',
+      kycStatus: 'approved',
+      isLoggedIn: true,
+      currentSessionSeed: 'seed-p3',
+    },
+  ]);
+
+  const signTok = (u, seed) => jwt.sign(
+    { userId: u._id.toString(), role: u.role, sessionSeed: seed, college: u.college },
+    process.env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+  const seekerTok = signTok(seekerU, 'seed-p1');
+  const otherTok = signTok(otherCollegeU, 'seed-p3');
+
+  let rideId = null;
+  let bookingId = null;
+  let chatMsgId = null;
+
+  try {
+    // 1. Rating Prompt Lifecycle (Once -> Later snoozes 24h -> Next day once -> 2nd dismissal/skip suppresses forever)
+    const ride = await Ride.create({
+      providerId: providerU._id,
+      college: 'RNS Institute of Technology',
+      pickup: { address: 'Campus Gate', coordinates: [77.5, 12.9] },
+      drop: { address: 'Metro', coordinates: [77.55, 12.95] },
+      date: '2026-12-06',
+      time: '09:00',
+      seatsAvailable: 2,
+      costPerSeat: 30,
+      status: 'completed',
+      completedAt: new Date(),
+    });
+    rideId = ride._id;
+    const booking = await Booking.create({
+      rideId: ride._id,
+      seekerId: seekerU._id,
+      status: 'accepted',
+      seats: 1,
+      fare: 30,
+    });
+    bookingId = booking._id;
+
+    const p1 = await fetch(`${baseUrl}/api/ratings/pending`, { headers: { Authorization: `Bearer ${seekerTok}` } });
+    assert.equal(p1.status, 200);
+    assert.ok((await p1.json()).pendingRatings.some((r) => String(r.rideId) === String(rideId)));
+
+    const act1 = await fetch(`${baseUrl}/api/ratings/prompt-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekerTok}` },
+      body: JSON.stringify({ rideId, reviewedUser: providerU._id, action: 'later' }),
+    });
+    assert.equal(act1.status, 200);
+    const act1Json = await act1.json();
+    assert.equal(act1Json.status, 'later');
+    assert.equal(act1Json.suppressedForever, false);
+
+    // Immediately suppressed during the 24h snooze window
+    const p2 = await fetch(`${baseUrl}/api/ratings/pending`, { headers: { Authorization: `Bearer ${seekerTok}` } });
+    assert.equal((await p2.json()).pendingRatings.some((r) => String(r.rideId) === String(rideId)), false);
+
+    // Simulate next day: re-surfaces once
+    await RatingPromptState.updateOne(
+      { userId: seekerU._id, rideId, reviewedUser: providerU._id },
+      { $set: { snoozedUntil: new Date(Date.now() - 1000) } }
+    );
+    const p3 = await fetch(`${baseUrl}/api/ratings/pending`, { headers: { Authorization: `Bearer ${seekerTok}` } });
+    assert.equal((await p3.json()).pendingRatings.some((r) => String(r.rideId) === String(rideId)), true);
+
+    // 2nd "Later" (or "Skip") suppresses forever
+    const act2 = await fetch(`${baseUrl}/api/ratings/prompt-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekerTok}` },
+      body: JSON.stringify({ rideId, reviewedUser: providerU._id, action: 'later' }),
+    });
+    assert.equal(act2.status, 200);
+    const act2Json = await act2.json();
+    assert.equal(act2Json.suppressedForever, true);
+
+    const p4 = await fetch(`${baseUrl}/api/ratings/pending`, { headers: { Authorization: `Bearer ${seekerTok}` } });
+    assert.equal((await p4.json()).pendingRatings.some((r) => String(r.rideId) === String(rideId)), false);
+
+    // 2. College Chat Reactions (add, toggle off, cross-college 403)
+    const msg = await ChatMsg.create({
+      college: 'rns institute of technology',
+      sender: seekerU._id,
+      senderName: seekerU.name,
+      message: 'Anyone heading to Banashankari?',
+    });
+    chatMsgId = msg._id;
+
+    const rAdd = await fetch(`${baseUrl}/api/community/chat/${chatMsgId}/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekerTok}` },
+      body: JSON.stringify({ emoji: '❤️' }),
+    });
+    assert.equal(rAdd.status, 200);
+    const addJson = await rAdd.json();
+    assert.deepEqual(addJson.reactions, [{
+      emoji: '❤️',
+      count: 1,
+      reactedByMe: true,
+      userIds: [String(seekerU._id)],
+    }]);
+
+    const rCross = await fetch(`${baseUrl}/api/community/chat/${chatMsgId}/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherTok}` },
+      body: JSON.stringify({ emoji: '👍' }),
+    });
+    assert.equal(rCross.status, 403);
+
+    const rRem = await fetch(`${baseUrl}/api/community/chat/${chatMsgId}/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seekerTok}` },
+      body: JSON.stringify({ emoji: '❤️' }),
+    });
+    assert.equal(rRem.status, 200);
+    assert.deepEqual((await rRem.json()).reactions, []);
+
+    // 3. AISHE Excel Directory completeness & search
+    assert.ok(collegesRouter.AISHE_COUNT > 70000, `Expected >70k AISHE entries, got ${collegesRouter.AISHE_COUNT}`);
+    const colSearch = await fetch(`${baseUrl}/api/colleges?search=${encodeURIComponent('Central University of')}`);
+    assert.equal(colSearch.status, 200);
+    const colList = await colSearch.json();
+    assert.ok(Array.isArray(colList) && colList.length > 0 && colList[0].state, 'AISHE search must return colleges with state');
+  } finally {
+    await RatingPromptState.deleteMany({ userId: seekerU._id });
+    if (chatMsgId) await ChatMsg.deleteOne({ _id: chatMsgId });
+    if (bookingId) await Booking.deleteOne({ _id: bookingId });
+    if (rideId) await Ride.deleteOne({ _id: rideId });
+    await User.deleteMany({ _id: { $in: [seekerU._id, providerU._id, otherCollegeU._id] } });
   }
 });

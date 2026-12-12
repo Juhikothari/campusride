@@ -83,7 +83,7 @@ async function encryptExistingKycFiles({
 
       if (isEncryptedKycBuffer(rawBuf)) {
         try {
-          const decrypted = decryptKycBuffer(rawBuf, { aad: filename, env });
+          const decrypted = decryptKycBuffer(rawBuf, { aad: filename, env, allowLegacyV1: true });
           const plainSha = crypto.createHash('sha256').update(decrypted).digest('hex');
           if (mongoose.connection.readyState === 1) {
             const doc = await KycDocument.findOne({ filename }).select('sha256').lean();

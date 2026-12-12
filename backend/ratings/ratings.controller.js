@@ -1,4 +1,5 @@
 const Rating = require('./ratings.model');
+const RatingPromptState = require('./ratingPromptState.model');
 const User = require('../users/users.model');
 const Notification = require('../notifications/notifications.model');
 const Booking = require('../bookings/bookings.model');
@@ -60,6 +61,7 @@ exports.addRating = async (req, res) => {
       }
     }
     console.log('✅ Rating saved:', newRating._id);
+    await RatingPromptState.deleteOne({ userId: reviewer, rideId, reviewedUser }).catch(() => {});
 
     // Update the reviewed user's aggregate rating — defensive against missing fields
     const user = await User.findById(reviewedUser);
@@ -151,16 +153,81 @@ exports.getRideRatings = async (req, res) => {
   }
 };
 
+exports.recordPromptAction = async (req, res) => {
+  try {
+    const userId = String(req.user.userId);
+    const { rideId, reviewedUser, action } = req.body || {};
+
+    if (!rideId || !reviewedUser || !['later', 'skip'].includes(action)) {
+      return res.status(400).json({ message: 'Valid rideId, reviewedUser, and action ("later" | "skip") are required' });
+    }
+
+    const existingRating = await Rating.findOne({
+      reviewer: userId,
+      rideId,
+      reviewedUser,
+    }).select('_id');
+    if (existingRating) {
+      await RatingPromptState.deleteMany({ userId, rideId, reviewedUser }).catch(() => {});
+      return res.json({ status: 'already_rated', suppressedForever: true });
+    }
+
+    const existingState = await RatingPromptState.findOne({ userId, rideId, reviewedUser });
+    const prevLaterCount = existingState?.laterCount || 0;
+    const now = new Date();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    let effectiveAction = action;
+    let snoozedUntil = null;
+    let nextLaterCount = prevLaterCount;
+
+    if (action === 'later') {
+      nextLaterCount = prevLaterCount + 1;
+      // Show "Later" next day ONLY ONCE; if dismissed again on the follow-up day, stop prompting forever.
+      if (existingState?.action === 'skip' || nextLaterCount >= 2) {
+        effectiveAction = 'skip';
+        snoozedUntil = null;
+      } else {
+        snoozedUntil = new Date(now.getTime() + DAY_MS);
+      }
+    }
+
+    const updated = await RatingPromptState.findOneAndUpdate(
+      { userId, rideId, reviewedUser },
+      {
+        $set: {
+          action: effectiveAction,
+          laterCount: nextLaterCount,
+          snoozedUntil,
+          lastPromptedAt: now,
+        },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
+
+    res.json({
+      status: effectiveAction,
+      suppressedForever: effectiveAction === 'skip',
+      snoozedUntil: updated?.snoozedUntil || null,
+      laterCount: updated?.laterCount || nextLaterCount,
+    });
+  } catch (error) {
+    console.error('recordPromptAction error:', error);
+    sendServerError(res, error, undefined, { field: 'error' });
+  }
+};
+
 exports.getPendingRatings = async (req, res) => {
   try {
     const userId = String(req.user.userId);
+    const now = new Date();
     const formatUsn = (u, fallback) => {
       const raw = u?.usn && u.usn.toUpperCase() !== 'STUDENT' ? u.usn.trim() : '';
       if (!raw) return fallback;
       return `USN ${raw.length > 3 ? raw.slice(-3).toUpperCase() : raw.toUpperCase()}`;
     };
 
-    const [acceptedBookings, completedDriverRides, submittedRatings] = await Promise.all([
+    const [acceptedBookings, completedDriverRides, submittedRatings, promptStates] = await Promise.all([
       Booking.find({ seekerId: userId, status: 'accepted' })
         .populate({
           path: 'rideId',
@@ -173,11 +240,25 @@ exports.getPendingRatings = async (req, res) => {
         .sort({ completedAt: -1, updatedAt: -1 })
         .limit(25),
       Rating.find({ reviewer: userId }).select('rideId reviewedUser'),
+      RatingPromptState.find({ userId }).select('rideId reviewedUser action snoozedUntil laterCount'),
     ]);
 
     const ratedPairSet = new Set(
       submittedRatings.map((r) => `${String(r.rideId)}:${String(r.reviewedUser)}`)
     );
+    const suppressedPairSet = new Set();
+    for (const st of promptStates) {
+      const key = `${String(st.rideId)}:${String(st.reviewedUser)}`;
+      if (st.action === 'skip') {
+        suppressedPairSet.add(key);
+      } else if (st.action === 'later') {
+        if ((st.laterCount || 0) >= 2) {
+          suppressedPairSet.add(key);
+        } else if (st.snoozedUntil && new Date(st.snoozedUntil) > now) {
+          suppressedPairSet.add(key);
+        }
+      }
+    }
 
     const pendingRatings = [];
     const seenPairs = new Set();
@@ -192,7 +273,7 @@ exports.getPendingRatings = async (req, res) => {
       if (!targetIdStr || targetIdStr === userId) continue;
 
       const pairKey = `${rideIdStr}:${targetIdStr}`;
-      if (ratedPairSet.has(pairKey) || seenPairs.has(pairKey)) continue;
+      if (ratedPairSet.has(pairKey) || suppressedPairSet.has(pairKey) || seenPairs.has(pairKey)) continue;
       seenPairs.add(pairKey);
 
       const label = formatUsn(providerObj, 'your Rider');
@@ -238,6 +319,8 @@ exports.getPendingRatings = async (req, res) => {
           seenPairs.add(pairKey);
 
           const shortUsn = formatUsn(sObj, `Buddy ${idx + 1}`);
+          const providerPairKey = `${rideIdStr}:${targetIdStr}`;
+          if (ratedPairSet.has(providerPairKey) || suppressedPairSet.has(providerPairKey) || seenPairs.has(providerPairKey)) return;
           pendingRatings.push({
             rideId: rideIdStr,
             targetId: targetIdStr,

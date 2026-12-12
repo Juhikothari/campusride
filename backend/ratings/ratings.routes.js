@@ -15,6 +15,7 @@ router.get('/my-ratings', authMiddleware, (req, res) => {
 
 // GET /api/ratings/pending — completed rides still awaiting a rating from current user (seeker or provider)
 router.get('/pending', authMiddleware, ratingsController.getPendingRatings);
+router.post('/prompt-action', authMiddleware, ratingsController.recordPromptAction);
 
 // GET /api/ratings/ride/:rideId — requires auth (prevents unauthenticated ride scraping)
 router.get('/ride/:rideId', authMiddleware, ratingsController.getRideRatings);

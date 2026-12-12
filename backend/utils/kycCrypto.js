@@ -70,12 +70,22 @@ function getKeyRing(env = process.env) {
   return { currentKey, currentKeyId, prevKey, prevKeyId };
 }
 
+function shouldAllowLegacyV1(env = process.env) {
+  if (!env || typeof env !== 'object') return false;
+  const raw = env.KYC_ALLOW_LEGACY_V1;
+  if (raw !== undefined && String(raw).trim() !== '') {
+    return String(raw).trim().toLowerCase() === 'true';
+  }
+  return false;
+}
+
 function normalizeCryptoCallArgs(optionsOrEnv, maybeEnv) {
   if (typeof optionsOrEnv === 'string') {
+    const resolvedEnv = maybeEnv || process.env;
     return {
       aad: optionsOrEnv.trim() || null,
-      env: maybeEnv || process.env,
-      allowLegacyV1: true,
+      env: resolvedEnv,
+      allowLegacyV1: shouldAllowLegacyV1(resolvedEnv),
     };
   }
   if (
@@ -85,16 +95,20 @@ function normalizeCryptoCallArgs(optionsOrEnv, maybeEnv) {
       Object.prototype.hasOwnProperty.call(optionsOrEnv, 'env') ||
       Object.prototype.hasOwnProperty.call(optionsOrEnv, 'allowLegacyV1'))
   ) {
+    const resolvedEnv = optionsOrEnv.env || maybeEnv || process.env;
     return {
       aad: typeof optionsOrEnv.aad === 'string' && optionsOrEnv.aad.trim() ? optionsOrEnv.aad.trim() : null,
-      env: optionsOrEnv.env || maybeEnv || process.env,
-      allowLegacyV1: optionsOrEnv.allowLegacyV1 !== false,
+      env: resolvedEnv,
+      allowLegacyV1: optionsOrEnv.allowLegacyV1 !== undefined
+        ? Boolean(optionsOrEnv.allowLegacyV1)
+        : shouldAllowLegacyV1(resolvedEnv),
     };
   }
+  const resolvedEnv = optionsOrEnv || maybeEnv || process.env;
   return {
     aad: null,
-    env: optionsOrEnv || maybeEnv || process.env,
-    allowLegacyV1: true,
+    env: resolvedEnv,
+    allowLegacyV1: shouldAllowLegacyV1(resolvedEnv),
   };
 }
 
@@ -111,20 +125,19 @@ function encryptKycBuffer(plaintextBuffer, optionsOrEnv = process.env, maybeEnv)
     throw new Error('Cannot encrypt empty KYC buffer');
   }
   const { aad, env } = normalizeCryptoCallArgs(optionsOrEnv, maybeEnv);
+  if (!aad) {
+    throw new Error('KYC encryption requires document AAD context (aad is required)');
+  }
   const { currentKey, currentKeyId } = getKeyRing(env);
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv('aes-256-gcm', currentKey, iv);
-
-  const version = aad ? KYC_CIPHER_VERSION : KYC_CIPHER_VERSION_LEGACY;
-  if (aad) {
-    cipher.setAAD(Buffer.from(aad, 'utf8'));
-  }
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
 
   const ciphertext = Buffer.concat([cipher.update(plaintextBuffer), cipher.final()]);
   const authTag = cipher.getAuthTag();
 
   const header = Buffer.allocUnsafe(2);
-  header[0] = version;
+  header[0] = KYC_CIPHER_VERSION;
   header[1] = currentKeyId;
 
   return Buffer.concat([header, iv, authTag, ciphertext]);
@@ -198,6 +211,7 @@ module.exports = {
   AUTH_TAG_LENGTH,
   HEADER_LENGTH,
   validateKycEncryptionConfig,
+  shouldAllowLegacyV1,
   isEncryptedKycBuffer,
   encryptKycBuffer,
   decryptKycBuffer,

@@ -442,10 +442,23 @@ export const acceptBooking     = (id)   => request('/booking/respond', { method:
 export const rejectBooking     = (id)   => request('/booking/respond', { method:'PUT', body: JSON.stringify({ bookingId: id, status: 'rejected' }) });
 export const cancelBooking     = (id, reason) => request(`/booking/${id}/cancel`, { method:'DELETE', body: JSON.stringify({ reason }) });
 
-// ── Ratings ───────────────────────────────────────────
-export const submitRating      = (body) => request('/ratings', { method:'POST', body: JSON.stringify(body) });
-export const getPendingRatings = ()     => request('/ratings/pending');
-export const getMyRatings      = ()     => request('/ratings/my-ratings');
+// ── Ratings & Session-Wide Loop Prevention ───────────
+const dismissedRatingKeysSession = new Set();
+export const markRatingDismissedInSession = (rideId, targetId) => {
+  if (rideId) dismissedRatingKeysSession.add(`${String(rideId)}:${String(targetId || '*')}`);
+  if (rideId) dismissedRatingKeysSession.add(`${String(rideId)}:*`);
+};
+export const isRatingDismissedInSession = (rideId, targetId) => {
+  if (!rideId) return false;
+  return (
+    dismissedRatingKeysSession.has(`${String(rideId)}:${String(targetId || '*')}`) ||
+    dismissedRatingKeysSession.has(`${String(rideId)}:*`)
+  );
+};
+export const submitRating             = (body) => request('/ratings', { method:'POST', body: JSON.stringify(body) });
+export const getPendingRatings        = ()     => request('/ratings/pending');
+export const recordRatingPromptAction = (body) => request('/ratings/prompt-action', { method:'POST', body: JSON.stringify(body) });
+export const getMyRatings             = ()     => request('/ratings/my-ratings');
 
 // ── KYC ───────────────────────────────────────────────
 export const uploadRegistrationKycDocument = async (uri, docType) => {
@@ -519,14 +532,41 @@ export const isMediaPublicId = (val) => typeof val === 'string' && MEDIA_PUBLIC_
 const mediaSignedUrlCache = new Map();
 const mediaSignedUrlInFlight = new Map();
 
-export const seedSignedMediaUrlCache = (publicId, resourceType = 'image', url, expiresInSeconds = 180) => {
+export const seedSignedMediaUrlCache = (publicId, resourceType = 'image', url, expiresInOrAt = 180) => {
   if (!isMediaPublicId(publicId) || !url) return;
   const rt = resourceType === 'raw' ? 'raw' : 'image';
-  const ttlMs = Math.max(15000, Math.min(140000, (Number(expiresInSeconds) - 30) * 1000));
+  let ttlMs = 140000;
+  if (typeof expiresInOrAt === 'string') {
+    const parsedMs = new Date(expiresInOrAt).getTime() - Date.now() - 15000;
+    if (Number.isFinite(parsedMs)) ttlMs = Math.max(5000, Math.min(140000, parsedMs));
+  } else {
+    ttlMs = Math.max(5000, Math.min(140000, (Number(expiresInOrAt) - 30) * 1000));
+  }
   mediaSignedUrlCache.set(`${rt}:${publicId.trim()}`, {
     url,
     expiresAtMs: Date.now() + ttlMs,
   });
+};
+
+export const getMediaFileRequestSource = async (item, fallbackType = 'image') => {
+  const publicId = typeof item === 'string'
+    ? (isMediaPublicId(item) ? item.trim() : '')
+    : (typeof item?.publicId === 'string' && isMediaPublicId(item.publicId) ? item.publicId.trim() : '');
+  if (!publicId) return null;
+  const rt = (typeof item === 'object' && item?.resourceType)
+    ? item.resourceType
+    : ((fallbackType === 'pdf' || fallbackType === 'raw' || item?.type === 'pdf' || item?.fileType === 'pdf') ? 'raw' : 'image');
+
+  let token = await getToken();
+  if (!token || isTokenExpiringSoon(token, 45)) {
+    const refreshed = await refreshSessionOnce();
+    if (refreshed) token = refreshed;
+  }
+  if (!token) return null;
+  return {
+    uri: `${BASE}/media/file?publicId=${encodeURIComponent(publicId)}&resourceType=${encodeURIComponent(rt)}`,
+    headers: { Authorization: `Bearer ${token}` },
+  };
 };
 
 export const clearSignedMediaUrlCache = (publicId, resourceType = 'image') => {
@@ -669,6 +709,7 @@ export const sendChatMessage     = (message, anonymous = false, fileAttachment =
       ...(targetScope ? { targetScope } : {}),
     }),
   });
+export const reactToChatMessage  = (id, emoji)   => request(`/community/chat/${id}/react`, { method:'POST', body: JSON.stringify({ emoji }) });
 export const deleteChatMessage   = (id)          => request(`/community/chat/${id}`, { method:'DELETE' });
 
 // ── Rewards ───────────────────────────────────────────

@@ -10,7 +10,10 @@ import { AdminHeader } from '../../components/admin/AdminHeader';
 import SignedMediaImage, { openSignedMediaDocument } from '../../components/SignedMediaImage';
 import SteelDustbin from '../../components/SteelDustbin';
 import { uploadMediaAssetWithRetry } from '../../services/cloudinary';
+import { getSharedSocket } from '../../hooks/useSocket';
 import * as api from '../../services/api';
+
+const ADMIN_QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😢', '🙏'];
 
 const POST_TYPES = [
   { value: 'general',  label: '💬 General' },
@@ -50,6 +53,7 @@ export function AdminCommunityScreen({ navigation }) {
   const [chatFile, setChatFile] = useState(null);
   const [sendingMsg, setSendingMsg] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [reactionTargetMsg, setReactionTargetMsg] = useState(null);
 
   const flatRef = useRef(null);
 
@@ -96,6 +100,41 @@ export function AdminCommunityScreen({ navigation }) {
     loadPosts(viewFilter);
     loadMessages(viewFilter);
   }, [viewFilter]);
+
+  useEffect(() => {
+    let active = true;
+    let sock = null;
+    const onReaction = ({ messageId, reactions } = {}) => {
+      if (!active || !messageId || !Array.isArray(reactions)) return;
+      setMessages((prev) => prev.map((m) => (
+        String(m._id) === String(messageId) ? { ...m, reactions } : m
+      )));
+    };
+    getSharedSocket()
+      .then((s) => {
+        if (!active || !s) return;
+        sock = s;
+        s.on('community-message-reaction', onReaction);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      sock?.off('community-message-reaction', onReaction);
+    };
+  }, []);
+
+  const handleReactMessage = async (messageId, emoji) => {
+    if (!messageId || !emoji) return;
+    setReactionTargetMsg(null);
+    try {
+      const res = await api.reactToChatMessage(messageId, emoji);
+      if (Array.isArray(res?.reactions)) {
+        setMessages((prev) => prev.map((m) => (
+          String(m._id) === String(messageId) ? { ...m, reactions: res.reactions } : m
+        )));
+      }
+    } catch {}
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -448,14 +487,24 @@ export function AdminCommunityScreen({ navigation }) {
               contentContainerStyle={{ padding: 14, gap: 10 }}
               ListEmptyComponent={<Text style={styles.emptyText}>No messages in this campus chat yet.</Text>}
               renderItem={({ item }) => (
-                <View style={styles.msgCard}>
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  onLongPress={() => setReactionTargetMsg(item)}
+                  delayLongPress={260}
+                  style={styles.msgCard}
+                >
                   <View style={styles.msgHead}>
                     <Text style={styles.msgScope}>
                       {item.college === '__all__' ? '🌐 ALL COLLEGES' : `🏫 ${String(item.college || '').toUpperCase()}`}
                     </Text>
-                    <TouchableOpacity onPress={() => handleDeleteMessage(item._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                      <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '800' }}>🗑️</Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <TouchableOpacity onPress={() => setReactionTargetMsg(item)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <Text style={{ color: '#cbd5e1', fontSize: 13 }}>☺</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => handleDeleteMessage(item._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '800' }}>🗑️</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                   <Text style={styles.msgSender}>
                     {item.anonymous ? '🎭 Anonymous' : item.senderName}
@@ -470,7 +519,33 @@ export function AdminCommunityScreen({ navigation }) {
                       <Text style={styles.msgDocText}>📄 {item.fileAttachment.name || 'Attachment'}</Text>
                     </TouchableOpacity>
                   ) : null}
-                </View>
+                  {Array.isArray(item.reactions) && item.reactions.length > 0 && (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                      {item.reactions.map((r) => (
+                        <TouchableOpacity
+                          key={r.emoji}
+                          onPress={() => handleReactMessage(item._id, r.emoji)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 99,
+                            backgroundColor: r.reactedByMe ? 'rgba(39,199,181,0.2)' : '#0B1623',
+                            borderWidth: 1,
+                            borderColor: r.reactedByMe ? '#27C7B5' : '#223A54',
+                          }}
+                        >
+                          <Text style={{ fontSize: 13 }}>{r.emoji}</Text>
+                          <Text style={{ color: r.reactedByMe ? '#27C7B5' : '#cbd5e1', fontSize: 11, fontWeight: '700' }}>
+                            {r.count}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </TouchableOpacity>
               )}
             />
           )}
@@ -501,6 +576,26 @@ export function AdminCommunityScreen({ navigation }) {
           </View>
         </View>
       )}
+
+      <Modal visible={Boolean(reactionTargetMsg)} transparent animationType="fade" onRequestClose={() => setReactionTargetMsg(null)}>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setReactionTargetMsg(null)}
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 24 }}
+        >
+          <View style={{ flexDirection: 'row', backgroundColor: '#142536', borderRadius: 28, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: '#223A54', gap: 6 }}>
+            {ADMIN_QUICK_REACTIONS.map((em) => (
+              <TouchableOpacity
+                key={em}
+                onPress={() => handleReactMessage(reactionTargetMsg?._id, em)}
+                style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ fontSize: 22 }}>{em}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       <Modal visible={Boolean(previewMedia)} transparent animationType="fade" onRequestClose={() => setPreviewMedia(null)}>
         <View style={styles.modalBg}>

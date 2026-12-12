@@ -13,6 +13,10 @@ const chatMsgSchema = new mongoose.Schema({
     size:         { type: Number },
     fileType:     { type: String, default: 'pdf' },
   },
+  reactions: [{
+    emoji:  { type: String, required: true, trim: true, maxlength: 16 },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  }],
 }, { timestamps: true });
 
 module.exports = mongoose.model('ChatMsg', chatMsgSchema);

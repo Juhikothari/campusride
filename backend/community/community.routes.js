@@ -11,6 +11,27 @@ const {
 
 const ALL_COLLEGES_SCOPE = '__all__';
 
+const formatMessageReactions = (reactions = [], viewerUserId = null) => {
+  const byEmoji = new Map();
+  for (const r of Array.isArray(reactions) ? reactions : []) {
+    const emoji = typeof r?.emoji === 'string' ? r.emoji.trim() : '';
+    const uid = r?.userId ? String(r.userId._id || r.userId) : '';
+    if (!emoji || !uid) continue;
+    if (!byEmoji.has(emoji)) byEmoji.set(emoji, new Set());
+    byEmoji.get(emoji).add(uid);
+  }
+  const viewerStr = viewerUserId ? String(viewerUserId) : null;
+  return Array.from(byEmoji.entries()).map(([emoji, uidSet]) => {
+    const userIds = Array.from(uidSet);
+    return {
+      emoji,
+      count: userIds.length,
+      userIds,
+      reactedByMe: viewerStr ? uidSet.has(viewerStr) : false,
+    };
+  });
+};
+
 const normalizeCollegeSlug = (value) => {
   const clean = String(value || '').trim().toLowerCase();
   if (!clean) return '';
@@ -119,6 +140,7 @@ const handleGetChatMessages = async (req, res) => {
         message: obj.message,
         anonymous: isAnon,
         fileAttachment: obj.fileAttachment || null,
+        reactions: formatMessageReactions(obj.reactions, req.user.userId),
         createdAt: obj.createdAt,
         ...(isAdmin ? { _adminSenderInfo: `${obj.sender?.name} (${obj.sender?.usn || obj.sender?.role || 'no USN'})` } : {}),
       };
@@ -211,6 +233,7 @@ const handlePostChatMessage = async (req, res) => {
       message:        cleanText,
       anonymous:      isAnon,
       fileAttachment: saved.fileAttachment || null,
+      reactions:      [],
       createdAt:      saved.createdAt.toISOString(),
     };
 
@@ -260,6 +283,69 @@ const handleDeleteChatMessage = async (req, res) => {
   }
 };
 
+const handleToggleChatReaction = async (req, res) => {
+  try {
+    const ChatMsg = require('./chatmsg.model');
+    const authCtx = await resolveAdminAuthorization(req.user.userId);
+    const actor = authCtx?.user;
+    if (!actor || !authCtx?.isActive) {
+      return res.status(403).json({ message: 'Unauthorized account status' });
+    }
+    const isAdmin = Boolean(authCtx.isVerifiedAdmin);
+    if (!isAdmin && actor.kycStatus !== 'approved') {
+      return res.status(403).json({
+        code: 'KYC_REQUIRED',
+        message: 'Complete your KYC verification to react in Campus Community Chat.',
+      });
+    }
+
+    const rawEmoji = req.body?.emoji;
+    const cleanEmoji = typeof rawEmoji === 'string' ? rawEmoji.trim() : '';
+    if (!cleanEmoji || cleanEmoji.length > 16) {
+      return res.status(400).json({ message: 'Valid emoji reaction is required' });
+    }
+
+    const msg = await ChatMsg.findById(req.params.id);
+    if (!msg) return res.status(404).json({ message: 'Message not found' });
+
+    const userCollegeLower = normalizeCollegeSlug(actor.college);
+    const msgCollegeLower = normalizeCollegeSlug(msg.college);
+    if (!isAdmin && msgCollegeLower !== ALL_COLLEGES_SCOPE && msgCollegeLower !== userCollegeLower) {
+      return res.status(403).json({ message: 'Access denied: Cannot react to another college message.' });
+    }
+
+    if (!Array.isArray(msg.reactions)) msg.reactions = [];
+    const uidStr = String(req.user.userId);
+    const existingIdx = msg.reactions.findIndex(
+      (r) => String(r.emoji) === cleanEmoji && String(r.userId) === uidStr
+    );
+    if (existingIdx >= 0) {
+      msg.reactions.splice(existingIdx, 1);
+    } else {
+      msg.reactions.push({ emoji: cleanEmoji, userId: req.user.userId });
+    }
+    await msg.save();
+
+    const broadcastReactions = formatMessageReactions(msg.reactions, null);
+    try {
+      const io = req.app.get('io');
+      emitToCollegeTarget(io, msgCollegeLower, 'community-message-reaction', {
+        messageId: String(msg._id),
+        reactions: broadcastReactions,
+      });
+    } catch (_) {}
+
+    return res.json({
+      messageId: String(msg._id),
+      reactions: formatMessageReactions(msg.reactions, uidStr),
+    });
+  } catch (err) {
+    return sendServerError(res, err);
+  }
+};
+
+router.post('/chat/messages/:id/react', auth, handleToggleChatReaction);
+router.post('/chat/:id/react', auth, handleToggleChatReaction);
 router.delete('/chat/messages/:id', auth, handleDeleteChatMessage);
 router.delete('/chat/:id', auth, handleDeleteChatMessage);
 

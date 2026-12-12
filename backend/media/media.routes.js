@@ -62,9 +62,17 @@ function setSignedUrlGeneratorForTesting(fn) {
   customSignedUrlGenerator = typeof fn === 'function' ? fn : null;
 }
 
-function buildSignedMediaUrl({ publicId, resourceType, expiresAtSec }) {
+function mimeToFormat(mimeType = '', resourceType = 'image') {
+  const m = String(mimeType || '').toLowerCase();
+  if (m === 'application/pdf' || resourceType === 'raw') return 'pdf';
+  if (m === 'image/png') return 'png';
+  if (m === 'image/webp') return 'webp';
+  return 'jpg';
+}
+
+function buildSignedMediaUrl({ publicId, resourceType, mimeType = '', expiresAtSec }) {
   if (customSignedUrlGenerator) {
-    return customSignedUrlGenerator({ publicId, resourceType, expiresAtSec });
+    return customSignedUrlGenerator({ publicId, resourceType, mimeType, expiresAtSec });
   }
   if (!cloudinary.isCloudinaryConfigured || !cloudinary.isCloudinaryConfigured()) {
     const err = new Error('Media signing unavailable');
@@ -72,11 +80,13 @@ function buildSignedMediaUrl({ publicId, resourceType, expiresAtSec }) {
     err.code = 'MEDIA_UPLOAD_NOT_CONFIGURED';
     throw err;
   }
-  return cloudinary.url(publicId, {
+  const format = mimeToFormat(mimeType, resourceType);
+  return cloudinary.utils.private_download_url(publicId, format, {
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
     type: 'authenticated',
     resource_type: resourceType,
-    sign_url: true,
-    secure: true,
     expires_at: expiresAtSec,
   });
 }
@@ -122,11 +132,10 @@ async function uploadBufferSignedCloudinary(buffer, sig, ownerId) {
   });
 
   const finalPublicId = uploaded?.public_id || publicId;
-  const signedUrl = cloudinary.url(finalPublicId, {
+  const format = mimeToFormat(sig?.mime, resourceType);
+  const signedUrl = cloudinary.utils.private_download_url(finalPublicId, format, {
     type: 'authenticated',
     resource_type: resourceType,
-    sign_url: true,
-    secure: true,
     expires_at: expiresAtSec,
   });
 
@@ -303,6 +312,7 @@ router.get('/signed-url', auth, async (req, res) => {
     const url = buildSignedMediaUrl({
       publicId: asset.publicId,
       resourceType: asset.resourceType,
+      mimeType: asset.mimeType,
       expiresAtSec,
     });
 
@@ -317,6 +327,65 @@ router.get('/signed-url', auth, async (req, res) => {
     return res.status(status).json({
       message: status === 503 ? err.message : 'Unable to generate signed media URL',
       code: err.code || 'MEDIA_SIGN_FAILED',
+    });
+  }
+});
+
+// GET /api/media/file?publicId=...&resourceType=image|raw — Authenticated server-side media stream
+router.get('/file', auth, async (req, res) => {
+  try {
+    const publicId = String(req.query.publicId || '').trim();
+    const rawResourceType = req.query.resourceType !== undefined ? String(req.query.resourceType).trim() : '';
+
+    if (!publicId || !PUBLIC_ID_REGEX.test(publicId)) {
+      return res.status(400).json({ message: 'Invalid media identifier', code: 'INVALID_MEDIA_ID' });
+    }
+    if (rawResourceType && !ALLOWED_RESOURCE_TYPES.has(rawResourceType)) {
+      return res.status(400).json({ message: 'Invalid media resourceType', code: 'INVALID_RESOURCE_TYPE' });
+    }
+
+    const asset = await MediaAsset.findOne({ publicId });
+    if (!asset) {
+      return res.status(404).json({ message: 'Media asset not found', code: 'MEDIA_NOT_FOUND' });
+    }
+    if (asset.deletedAt || asset.revokedAt) {
+      return res.status(403).json({ message: 'Media asset access has been revoked or deleted', code: 'MEDIA_REVOKED' });
+    }
+    if (rawResourceType && rawResourceType !== asset.resourceType) {
+      return res.status(400).json({ message: 'Media resourceType mismatch', code: 'RESOURCE_TYPE_MISMATCH' });
+    }
+
+    const policyDecision = await canAccessMediaAsset(asset, req.user.userId);
+    if (!policyDecision.allowed) {
+      return res.status(policyDecision.status).json({
+        message: policyDecision.message,
+        code: policyDecision.code,
+      });
+    }
+
+    const expiresAtSec = Math.floor(Date.now() / 1000) + SIGNED_URL_TTL_SECONDS;
+    const downloadUrl = buildSignedMediaUrl({
+      publicId: asset.publicId,
+      resourceType: asset.resourceType,
+      mimeType: asset.mimeType,
+      expiresAtSec,
+    });
+
+    const upstream = await fetch(downloadUrl, { signal: AbortSignal.timeout(12000) });
+    if (!upstream.ok) {
+      return res.status(502).json({ message: 'Unable to retrieve media content from storage', code: 'MEDIA_FETCH_FAILED' });
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', asset.mimeType || (asset.resourceType === 'raw' ? 'application/pdf' : 'image/jpeg'));
+    res.setHeader('Cache-Control', 'private, max-age=120');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(buf);
+  } catch (err) {
+    console.error('Media file stream error:', sanitizeLogText(err?.message));
+    const status = err.status || 500;
+    return res.status(status).json({
+      message: status === 503 ? err.message : 'Unable to stream media content',
+      code: err.code || 'MEDIA_FILE_FAILED',
     });
   }
 });
@@ -356,5 +425,6 @@ router.delete('/asset', auth, async (req, res) => {
 
 router.setMediaUploaderForTesting = setMediaUploaderForTesting;
 router.setSignedUrlGeneratorForTesting = setSignedUrlGeneratorForTesting;
+router.buildSignedMediaUrl = buildSignedMediaUrl;
 
 module.exports = router;

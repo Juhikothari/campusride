@@ -3182,28 +3182,92 @@ const COLLEGES = [
 ];
 
 const College = require('./colleges.model');
+const AISHE_TUPLES = require('./aishe_colleges.json');
 
-// Helper to get combined colleges (static seed + database approved colleges)
+function buildMergedStaticColleges() {
+  const byNameCityState = new Map();
+  const shortByName = new Map();
+
+  for (const c of COLLEGES) {
+    if (!c || !c.name) continue;
+    const nameKey = c.name.toLowerCase().trim();
+    if (c.short && !shortByName.has(nameKey)) {
+      shortByName.set(nameKey, String(c.short).trim());
+    }
+    const cityKey = String(c.city || '').toLowerCase().trim();
+    const stateKey = String(c.state || '').toLowerCase().trim();
+    const key = `${nameKey}||${cityKey}||${stateKey}`;
+    if (!byNameCityState.has(key)) {
+      const entry = {
+        name: c.name.trim(),
+        short: String(c.short || '').trim(),
+        city: String(c.city || '').trim(),
+        state: String(c.state || '').trim(),
+      };
+      entry._searchText = `${entry.name} ${entry.short} ${entry.city} ${entry.state}`.toLowerCase();
+      byNameCityState.set(key, entry);
+    }
+  }
+
+  for (const tuple of AISHE_TUPLES) {
+    if (!Array.isArray(tuple) || !tuple[0]) continue;
+    const name = String(tuple[0]).trim();
+    const city = String(tuple[1] || '').trim();
+    const state = String(tuple[2] || '').trim();
+    const nameKey = name.toLowerCase();
+    const key = `${nameKey}||${city.toLowerCase()}||${state.toLowerCase()}`;
+    if (!byNameCityState.has(key)) {
+      const short = shortByName.get(nameKey) || '';
+      const entry = { name, short, city, state };
+      entry._searchText = `${name} ${short} ${city} ${state}`.toLowerCase();
+      byNameCityState.set(key, entry);
+    }
+  }
+
+  return Array.from(byNameCityState.values());
+}
+
+const STATIC_COLLEGES = buildMergedStaticColleges();
+
+function toPublicCollege({ _searchText, ...rest }) {
+  return rest;
+}
+
+// Helper to get combined colleges (static seed + full AISHE directory + database approved colleges)
 async function getAllApprovedColleges() {
   try {
     const dbColleges = await College.find({ status: 'approved' }).lean();
-    const map = new Map();
-    // Static base
-    for (const c of COLLEGES) {
-      map.set(c.name.toLowerCase().trim(), c);
+    if (!dbColleges || dbColleges.length === 0) {
+      return STATIC_COLLEGES;
     }
-    // DB additions / overrides
+    const extra = [];
+    const seen = new Set(
+      STATIC_COLLEGES.map(
+        (c) => `${c.name.toLowerCase()}||${String(c.city || '').toLowerCase()}||${String(c.state || '').toLowerCase()}`
+      )
+    );
     for (const c of dbColleges) {
-      map.set(c.name.toLowerCase().trim(), {
-        name: c.name,
-        short: c.short || '',
-        city: c.city || 'Bengaluru',
-        _id: c._id,
-      });
+      const name = String(c.name || '').trim();
+      if (!name) continue;
+      const city = String(c.city || 'Bengaluru').trim();
+      const state = String(c.state || '').trim();
+      const short = String(c.short || '').trim();
+      const key = `${name.toLowerCase()}||${city.toLowerCase()}||${state.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        extra.push({
+          name,
+          short,
+          city,
+          state,
+          _id: c._id,
+          _searchText: `${name} ${short} ${city} ${state}`.toLowerCase(),
+        });
+      }
     }
-    return Array.from(map.values());
+    return extra.length > 0 ? [...extra, ...STATIC_COLLEGES] : STATIC_COLLEGES;
   } catch (err) {
-    return COLLEGES;
+    return STATIC_COLLEGES;
   }
 }
 
@@ -3212,14 +3276,27 @@ async function handleCollegeSearch(req, res) {
   const q = (req.query.q || req.query.search || '').trim().toLowerCase();
   const all = await getAllApprovedColleges();
   if (!q) {
-    return res.json(all);
+    return res.json(all.slice(0, 150).map(toPublicCollege));
   }
-  const filtered = all.filter(c =>
-    (c.name && c.name.toLowerCase().includes(q)) ||
-    (c.short && c.short.toLowerCase().includes(q)) ||
-    (c.city && c.city.toLowerCase().includes(q))
-  );
-  res.json(filtered.slice(0, 100));
+  const exactOrPrefix = [];
+  const contains = [];
+  for (let i = 0; i < all.length; i++) {
+    const c = all[i];
+    const hay = c._searchText || `${c.name || ''} ${c.short || ''} ${c.city || ''} ${c.state || ''}`.toLowerCase();
+    if (hay.includes(q)) {
+      const nLower = c.name.toLowerCase();
+      if (nLower.startsWith(q) || (c.short && c.short.toLowerCase() === q)) {
+        exactOrPrefix.push(c);
+      } else {
+        contains.push(c);
+      }
+      if (exactOrPrefix.length >= 100) break;
+    }
+  }
+  const combined = exactOrPrefix.length >= 100
+    ? exactOrPrefix.slice(0, 100)
+    : exactOrPrefix.concat(contains.slice(0, 100 - exactOrPrefix.length));
+  res.json(combined.map(toPublicCollege));
 }
 
 router.get('/', handleCollegeSearch);
@@ -3228,9 +3305,10 @@ router.get('/search', handleCollegeSearch);
 // GET /api/colleges/all
 router.get('/all', async (req, res) => {
   const all = await getAllApprovedColleges();
-  res.json(all);
+  res.json(all.map(toPublicCollege));
 });
 
 router.COLLEGES = COLLEGES;
+router.AISHE_COUNT = AISHE_TUPLES.length;
 router.getAllApprovedColleges = getAllApprovedColleges;
 module.exports = router;

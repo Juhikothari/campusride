@@ -8,7 +8,7 @@ const { notifyAdmins } = require('../notifications/notifications.helper');
 const { validateVehicleNumber } = require('../utils/vehicle');
 const User = require('../users/users.model');
 const KycDocument = require('./kycDocument.model');
-const { encryptKycBuffer, decryptKycBuffer, isEncryptedKycBuffer } = require('../utils/kycCrypto');
+const { encryptKycBuffer, decryptKycBuffer, isEncryptedKycBuffer, shouldAllowLegacyV1 } = require('../utils/kycCrypto');
 const { resolveAdminAuthorization, hasAdminPermission } = require('../admin/admin.middleware');
 const { sendServerError } = require('../utils/sanitize');
 
@@ -287,7 +287,10 @@ async function validateAndBindDocument(dataUriOrKey, ownerId, docType, reqIp) {
     let plainBuffer = diskBuffer;
     if (isEncryptedKycBuffer(diskBuffer)) {
       try {
-        plainBuffer = decryptKycBuffer(diskBuffer, { aad: docRecord.filename || path.basename(safeCheck.filePath) });
+        plainBuffer = decryptKycBuffer(diskBuffer, {
+          aad: docRecord.filename || path.basename(safeCheck.filePath),
+          allowLegacyV1: shouldAllowLegacyV1(),
+        });
       } catch {
         return { valid: false, statusCode: 403, code: 'DOCUMENT_DECRYPT_FAILED', reason: 'Stored document failed decryption authentication.' };
       }
@@ -910,7 +913,10 @@ exports.getDocumentImage = async (req, res) => {
 
       let buffer;
       try {
-        buffer = decryptKycBuffer(rawDiskBuffer, { aad: docRecord.filename || path.basename(safeCheck.filePath) });
+        buffer = decryptKycBuffer(rawDiskBuffer, {
+          aad: docRecord.filename || path.basename(safeCheck.filePath),
+          allowLegacyV1: shouldAllowLegacyV1(),
+        });
       } catch {
         return res.status(403).json({
           message: 'Document access denied: Ciphertext decryption or authentication failed',

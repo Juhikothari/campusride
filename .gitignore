@@ -1,3 +1,4 @@
+
 # Local Environment Secrets
 .env
 .env.*
@@ -57,3 +58,5 @@ backend/uploads/
 *.jpeg
 *.png
 
+# Keep HOGO app assets available for Expo EAS builds
+!campusride-mobile/assets/*.png

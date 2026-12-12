@@ -23,7 +23,7 @@ import { getDisplayUSN } from '../utils/usn';
 //  RATINGS SCREEN
 // ════════════════════════════════════════════════════════════════
 
-export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy', buddyLabel, onClose, onSubmitted }) {
+export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy', buddyLabel, onClose, onLater, onSkip, onSubmitted }) {
   const { isDark } = useTheme();
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -39,6 +39,9 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
   }, [visible, rideId, targetUser?._id, targetUser?.userId, targetUser]);
 
   if (!visible) return null;
+
+  const handleLater = onLater || onClose;
+  const handleSkip = onSkip || handleLater;
 
   const handleSubmit = async () => {
     if (rating < 1) {
@@ -80,7 +83,7 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
   );
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleLater}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
         <View style={{ width: '100%', maxWidth: 360, backgroundColor: isDark ? '#142536' : '#FFFFFF', borderRadius: radius.xl, borderWidth: 1, borderColor: isDark ? '#223A54' : '#e2e8f0', padding: 24, alignItems: 'center' }}>
           <Text style={{ fontSize: 36, marginBottom: 8 }}>⭐</Text>
@@ -134,9 +137,26 @@ export function RatingModal({ visible, rideId, targetUser, targetRole = 'buddy',
             maxLength={300}
           />
 
-          <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
-            <Btn label="Later" onPress={onClose} variant="outline" style={{ flex: 1 }} />
-            <Btn label={submitting ? 'Submitting…' : 'Submit ⭐'} onPress={handleSubmit} loading={submitting} style={{ flex: 1.4 }} />
+          <View style={{ width: '100%', gap: 10 }}>
+            <Btn label={submitting ? 'Submitting…' : 'Submit ⭐'} onPress={handleSubmit} loading={submitting} />
+            <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+              <Btn label="Later" onPress={handleLater} variant="outline" style={{ flex: 1 }} />
+              <TouchableOpacity
+                onPress={handleSkip}
+                activeOpacity={0.75}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: isDark ? '#334155' : '#cbd5e1',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: 13.5, fontWeight: '700' }}>Skip</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </View>

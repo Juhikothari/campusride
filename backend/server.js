@@ -886,6 +886,7 @@ io.on("connection", (socket) => {
         message:        message ? message.trim() : '',
         anonymous:      isAnon,
         fileAttachment: saved.fileAttachment || null,
+        reactions:      [],
         createdAt:      saved.createdAt.toISOString(),
       };
 

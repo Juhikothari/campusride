@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Image, ActivityIndicator, Linking } from 'react-native';
 import * as api from '../services/api';
 
 /**
  * Renders authenticated Cloudinary media (stored as { publicId, resourceType } or "hogo_media/...")
- * by requesting a short-lived signed URL via GET /api/media/signed-url at render time,
- * while remaining backwards-compatible with direct local/HTTPS image URIs.
+ * by requesting a truly expiring private_download_url via GET /api/media/signed-url at render time,
+ * refreshing automatically on expiry and falling back to authenticated GET /api/media/file streaming if needed.
  */
 export default function SignedMediaImage({
   media,
@@ -17,9 +17,9 @@ export default function SignedMediaImage({
   onResolvedUrl,
   ...rest
 }) {
-  const [resolvedUri, setResolvedUri] = useState(null);
+  const [imageSource, setImageSource] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [retriedRefresh, setRetriedRefresh] = useState(false);
+  const errorStepRef = useRef(0);
 
   const mediaKey = typeof media === 'string'
     ? media
@@ -29,31 +29,47 @@ export default function SignedMediaImage({
     setLoading(true);
     try {
       const nextUrl = await api.resolveMediaRefUrl(media, fallbackType, { forceRefresh });
-      setResolvedUri(nextUrl);
-      if (nextUrl && onResolvedUrl) onResolvedUrl(nextUrl);
+      if (nextUrl) {
+        setImageSource({ uri: nextUrl });
+        if (onResolvedUrl) onResolvedUrl(nextUrl);
+      } else {
+        setImageSource(null);
+      }
     } catch {
-      setResolvedUri(null);
+      const proxySource = await api.getMediaFileRequestSource(media, fallbackType).catch(() => null);
+      setImageSource(proxySource);
     } finally {
       setLoading(false);
     }
   }, [mediaKey, fallbackType]);
 
   useEffect(() => {
-    setRetriedRefresh(false);
+    errorStepRef.current = 0;
     resolve(false);
   }, [resolve]);
 
-  const handleImageError = () => {
+  const handleImageError = async () => {
     const publicId = typeof media === 'string' ? (api.isMediaPublicId(media) ? media : '') : media?.publicId;
-    if (!retriedRefresh && publicId) {
-      setRetriedRefresh(true);
-      const rt = media?.resourceType || 'image';
+    if (!publicId) return;
+
+    if (errorStepRef.current === 0) {
+      errorStepRef.current = 1;
+      const rt = media?.resourceType || (fallbackType === 'pdf' || fallbackType === 'raw' ? 'raw' : 'image');
       api.clearSignedMediaUrlCache(publicId, rt);
-      resolve(true);
+      await resolve(true);
+      return;
+    }
+
+    if (errorStepRef.current === 1) {
+      errorStepRef.current = 2;
+      const proxySource = await api.getMediaFileRequestSource(media, fallbackType).catch(() => null);
+      if (proxySource) {
+        setImageSource(proxySource);
+      }
     }
   };
 
-  if (loading && !resolvedUri) {
+  if (loading && !imageSource?.uri) {
     return (
       <View style={[style, { backgroundColor: placeholderBg, justifyContent: 'center', alignItems: 'center' }]}>
         <ActivityIndicator size="small" color={spinnerColor} />
@@ -61,7 +77,7 @@ export default function SignedMediaImage({
     );
   }
 
-  if (!resolvedUri) {
+  if (!imageSource?.uri) {
     return (
       <View style={[style, { backgroundColor: placeholderBg, justifyContent: 'center', alignItems: 'center' }]} />
     );
@@ -69,7 +85,7 @@ export default function SignedMediaImage({
 
   return (
     <Image
-      source={{ uri: resolvedUri }}
+      source={imageSource}
       style={style}
       resizeMode={resizeMode}
       onError={handleImageError}
