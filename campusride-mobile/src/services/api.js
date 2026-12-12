@@ -20,6 +20,7 @@ let webMemoryUser = '';
 const restrictionListeners = new Set();
 const sessionExpiredListeners = new Set();
 let refreshInFlightPromise = null;
+let lastRefreshHardFailed = false;
 
 export const subscribeSessionExpired = (cb) => {
   sessionExpiredListeners.add(cb);
@@ -203,9 +204,13 @@ export const refreshSessionOnce = async () => {
     return refreshInFlightPromise;
   }
   refreshInFlightPromise = (async () => {
+    lastRefreshHardFailed = false;
     try {
       const rt = await getRefreshToken();
-      if (!rt) return null;
+      if (!rt) {
+        lastRefreshHardFailed = true;
+        return null;
+      }
       const deviceId = await AsyncStorage.getItem('@cr_device_id').catch(() => null);
       const res = await fetch(`${BASE}/auth/refresh`, {
         method: 'POST',
@@ -215,6 +220,7 @@ export const refreshSessionOnce = async () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.token) {
         if (res.status === 401 || res.status === 403) {
+          lastRefreshHardFailed = true;
           await removeToken().catch(() => {});
           await removeRefreshToken().catch(() => {});
           emitSessionExpired();
@@ -380,6 +386,11 @@ export const request = async (path, options = {}) => {
     const newAccessToken = await refreshSessionOnce();
     if (newAccessToken) {
       return await request(path, { ...options, _didRefresh: true });
+    }
+    if (lastRefreshHardFailed) {
+      await removeToken().catch(() => {});
+      await removeRefreshToken().catch(() => {});
+      emitSessionExpired();
     }
   }
 

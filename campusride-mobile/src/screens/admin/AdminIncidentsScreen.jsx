@@ -14,15 +14,18 @@ export function AdminIncidentsScreen() {
   const [resolveModal, setResolveModal] = useState(null);
   const [resolutionNotes, setResolutionNotes] = useState('');
   const [targetSelections, setTargetSelections] = useState({});
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadIncidents = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiClient.get('/admin/incidents');
       const list = Array.isArray(res.data) ? res.data : [];
       setIncidents(list);
     } catch (err) {
       console.warn('loadIncidents error:', err.message);
+      setErrorMsg(err?.status ? `HTTP ${err.status}: ${err.message}` : (err?.message || 'Failed to load incidents'));
     } finally {
       setLoading(false);
     }
@@ -143,7 +146,13 @@ export function AdminIncidentsScreen() {
           title="Incident Reports"
         />
 
-        <View style={styles.filterRow}>
+        {errorMsg ? (
+        <TouchableOpacity onPress={loadIncidents} style={{ marginHorizontal: 16, marginBottom: 10, backgroundColor: 'rgba(239,68,68,0.14)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 10, padding: 12 }}>
+          <Text style={{ color: '#fca5a5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+          <Text style={{ color: '#38bdf8', fontSize: 11.5, marginTop: 4, fontWeight: '700' }}>Tap to retry</Text>
+        </TouchableOpacity>
+      ) : null}
+      <View style={styles.filterRow}>
           {['open', 'investigating', 'resolved', 'all'].map(s => (
             <TouchableOpacity
               key={s}

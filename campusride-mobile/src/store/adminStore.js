@@ -4,21 +4,29 @@ import { apiClient } from '../services/api';
 
 let globalStats = null;
 let globalLoading = false;
+let globalError = null;
 const listeners = new Set();
 
 const notifyListeners = () => {
-  listeners.forEach(fn => fn({ stats: globalStats, loading: globalLoading }));
+  listeners.forEach(fn => fn({ stats: globalStats, loading: globalLoading, error: globalError }));
 };
 
 export const fetchAdminStats = async () => {
   globalLoading = true;
+  globalError = null;
   notifyListeners();
   try {
     const res = await apiClient.get('/admin/stats');
     globalStats = res.data;
+    globalError = null;
     return globalStats;
   } catch (err) {
     console.warn('fetchAdminStats warning:', err.message);
+    globalError = {
+      message: err?.message || 'Unable to load admin dashboard statistics.',
+      status: err?.status || null,
+      code: err?.code || null,
+    };
     return globalStats;
   } finally {
     globalLoading = false;
@@ -27,7 +35,7 @@ export const fetchAdminStats = async () => {
 };
 
 export function useAdminStore() {
-  const [state, setState] = useState({ stats: globalStats, loading: globalLoading });
+  const [state, setState] = useState({ stats: globalStats, loading: globalLoading, error: globalError });
 
   useEffect(() => {
     listeners.add(setState);
@@ -43,6 +51,7 @@ export function useAdminStore() {
   return {
     stats: state.stats,
     loading: state.loading,
+    error: state.error,
     fetchStats,
   };
 }

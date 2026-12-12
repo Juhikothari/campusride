@@ -6,13 +6,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAdminStore } from '../../store/adminStore';
+import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/admin/StatCard';
 import { SimpleLineChart } from '../../components/admin/SimpleLineChart';
 import { AdminHeader } from '../../components/admin/AdminHeader';
 import { apiClient } from '../../services/api';
 
 export function AdminDashboardScreen({ navigation }) {
-  const { stats, fetchStats, loading } = useAdminStore();
+  const { stats, fetchStats, loading, error } = useAdminStore();
+  const { user, logout, refreshUser } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -21,7 +23,7 @@ export function AdminDashboardScreen({ navigation }) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchStats();
+    await Promise.all([refreshUser?.().catch(() => {}), fetchStats()]);
     setRefreshing(false);
   };
 
@@ -67,6 +69,29 @@ export function AdminDashboardScreen({ navigation }) {
             </TouchableOpacity>
           }
         />
+
+        {(error || (user?.role === 'admin' && user?.adminAuthorized === false)) ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorTitle}>
+              {error?.status === 403 || user?.adminAuthorized === false
+                ? '⚠️ Administrator Authorization Required (403)'
+                : `⚠️ Unable to Load Dashboard${error?.status ? ` (${error.status})` : ''}`}
+            </Text>
+            <Text style={styles.errorText}>
+              {error?.status === 403 || user?.adminAuthorized === false
+                ? `${error?.message || 'Your account has role "admin" but lacks an active Admin record or required permissions in MongoDB.'}\nRun migrate_legacy_admins.js --apply on the server DB or assign Admin permissions.`
+                : (error?.message || 'Could not fetch live admin statistics.')}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <TouchableOpacity style={styles.errorRetryBtn} onPress={onRefresh}>
+                <Text style={styles.errorRetryText}>Retry</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.errorLogoutBtn} onPress={logout}>
+                <Text style={styles.errorLogoutText}>Sign Out</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
 
         {/* ── Stat Cards ─────────────────────────── */}
         <View style={styles.grid}>
@@ -195,6 +220,49 @@ const styles = StyleSheet.create({
     color: '#8b949e',
     fontSize: 11,
     marginBottom: 6,
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(239,68,68,0.12)',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+  },
+  errorTitle: {
+    color: '#fca5a5',
+    fontSize: 13.5,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  errorText: {
+    color: '#fecaca',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  errorRetryBtn: {
+    backgroundColor: '#007F73',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  errorRetryText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  errorLogoutBtn: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: '#475569',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  errorLogoutText: {
+    color: '#e2e8f0',
+    fontSize: 12,
+    fontWeight: '700',
   },
   actions: {
     flexDirection: 'row',

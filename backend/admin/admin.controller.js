@@ -7,6 +7,7 @@ const Incident = require('../incidents/incidents.model');
 const AuditLog = require('./auditLog.model');
 const Notification = require('../notifications/notifications.model');
 const { revokeAllUserRefreshTokens } = require('../auth/refreshToken.service');
+const { sendServerError } = require('../utils/sanitize');
 
 // Helper to send in-app notification & real-time socket event
 async function notifyUser(userId, title, message, type = 'admin_alert', data = {}) {
@@ -43,7 +44,7 @@ exports.getStats = async (req, res) => {
       signupsAgg,
     ] = await Promise.all([
       User.countDocuments({ role: { $ne: 'admin' } }),
-      Ride.countDocuments({ status: { $in: ['active', 'in_progress', 'started', 'scheduled'] } }),
+      Ride.countDocuments({ status: { $in: ['active', 'in-progress', 'in_progress', 'started', 'scheduled'] } }),
       User.countDocuments({
         $or: [
           { kycStatus: 'pending' },
@@ -723,17 +724,17 @@ exports.getAllRides = async (req, res) => {
     const rides = rawRides.map(r => ({
       _id: r._id.toString(),
       id: r._id.toString(),
-      fromLocation: r.fromLocation?.address || r.fromLocation?.name || r.pickupLocation || 'Pickup Point',
-      toLocation:   r.toLocation?.address   || r.toLocation?.name   || r.dropLocation   || 'Drop Point',
+      fromLocation: r.pickup?.address || r.fromLocation?.address || r.pickupLocation || 'Pickup Point',
+      toLocation:   r.drop?.address   || r.toLocation?.address   || r.dropLocation   || 'Drop Point',
       providerName: r.providerId?.name || 'Commuter',
       providerPhone: r.providerId?.phone || '',
       college: r.college || r.providerId?.college || '',
-      departureTime: r.departureTime || r.scheduledTime || r.date || r.createdAt,
+      departureTime: r.date || r.departureTime || r.scheduledTime || r.createdAt,
       totalSeats: r.seatsAvailable !== undefined ? (Number(r.seatsAvailable) + (r.bookedSeats || 0)) : (r.seats || 3),
       bookedSeats: r.bookedSeats || 0,
       seatsAvailable: r.seatsAvailable,
       status: r.status,
-      fare: r.pricePerSeat || r.fare || 0,
+      fare: r.costPerSeat ?? r.pricePerSeat ?? r.fare ?? 0,
       vehicleType: r.vehicleType || 'car',
     }));
 
@@ -1179,5 +1180,4 @@ exports.deleteCollege = async (req, res) => {
     sendServerError(res, err);
   }
 };
-
-const { sendServerError } = require('../utils/sanitize');
+

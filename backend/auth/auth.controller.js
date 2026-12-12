@@ -734,6 +734,18 @@ const logout = async (req, res) => {
 const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.userId).select('-password');
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    if (user.role === 'admin') {
+      const { resolveAdminAuthorization } = require('../admin/admin.middleware');
+      const authCtx = await resolveAdminAuthorization(user._id);
+      const userObj = user.toObject();
+      userObj.adminAuthorized = Boolean(authCtx?.isVerifiedAdmin);
+      userObj.adminRole = authCtx?.adminRole || null;
+      userObj.adminPermissions = Array.isArray(authCtx?.permissions) ? authCtx.permissions : [];
+      return res.json(userObj);
+    }
     res.json(user);
   } catch (error) {
     sendServerError(res, error);

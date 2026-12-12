@@ -39,9 +39,11 @@ export function AdminUsersScreen({ navigation }) {
   const [suspendDuration, setSuspendDuration] = useState('24'); // hours
   const [selectedUser, setSelectedUser] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null); // { title: '', uri: '' }
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadUsers = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiClient.get('/admin/users', {
         params: { search, role: roleFilter, page, limit: 30 }
@@ -50,6 +52,7 @@ export function AdminUsersScreen({ navigation }) {
       setUsers(list);
     } catch (err) {
       console.warn('loadUsers error:', err.message);
+      setErrorMsg(err?.status ? `HTTP ${err.status}: ${err.message}` : (err?.message || 'Failed to load users'));
     } finally {
       setLoading(false);
     }
@@ -177,6 +180,12 @@ export function AdminUsersScreen({ navigation }) {
           refreshing={loading}
           onRefresh={loadUsers}
           contentContainerStyle={styles.listContent}
+          ListHeaderComponent={errorMsg ? (
+            <TouchableOpacity onPress={loadUsers} style={{ backgroundColor: 'rgba(239,68,68,0.14)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+              <Text style={{ color: '#fca5a5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+              <Text style={{ color: '#38bdf8', fontSize: 11.5, marginTop: 4, fontWeight: '700' }}>Tap to retry</Text>
+            </TouchableOpacity>
+          ) : null}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <Text style={styles.emptyText}>No users found matching query.</Text>

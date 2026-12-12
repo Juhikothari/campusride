@@ -11,9 +11,11 @@ export function AdminRidesScreen() {
   const [rides, setRides] = useState([]);
   const [statusFilter, setStatusFilter] = useState('active');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadRides = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiClient.get('/admin/rides', {
         params: { status: statusFilter }
@@ -22,6 +24,7 @@ export function AdminRidesScreen() {
       setRides(list);
     } catch (err) {
       console.warn('loadRides error:', err.message);
+      setErrorMsg(err?.status ? `HTTP ${err.status}: ${err.message}` : (err?.message || 'Failed to load rides'));
     } finally {
       setLoading(false);
     }
@@ -87,6 +90,12 @@ export function AdminRidesScreen() {
           onRefresh={loadRides}
           refreshing={loading}
           contentContainerStyle={styles.listContent}
+          ListHeaderComponent={errorMsg ? (
+            <TouchableOpacity onPress={loadRides} style={{ backgroundColor: 'rgba(239,68,68,0.14)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+              <Text style={{ color: '#fca5a5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+              <Text style={{ color: '#38bdf8', fontSize: 11.5, marginTop: 4, fontWeight: '700' }}>Tap to retry</Text>
+            </TouchableOpacity>
+          ) : null}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <Text style={styles.emptyEmoji}>🚗</Text>

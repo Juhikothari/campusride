@@ -6956,4 +6956,135 @@ test('VERSION 25 — MOBILE STORAGE & UI HARDENING: purgeLegacyPlaintextCredenti
   const communitySrc = fs.readFileSync(path.join(mobileRoot, 'src', 'screens', 'CommunityScreen.jsx'), 'utf8');
   assert.equal(communitySrc.includes('>☺</Text>'), false, 'Inline smile reaction button beside messages must be removed');
   assert.equal(communitySrc.includes('>⋯</Text>'), false, 'Three dots button on chat reaction bar must be removed');
+
+  // 6. When 401 occurs without a refresh token, request() emits sessionExpired and clears stale access token
+  {
+    const prevFetch = global.fetch;
+    global.fetch = async () => new Response(JSON.stringify({ message: 'Expired token' }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    });
+    try {
+      const { api, secureMap } = loadApiSandbox();
+      await api.setToken('expired-jwt-without-refresh');
+      let expiredCount = 0;
+      api.subscribeSessionExpired(() => { expiredCount++; });
+      await assert.rejects(() => api.request('/admin/stats'), (err) => err && err.status === 401);
+      assert.equal(expiredCount, 1);
+      assert.equal(secureMap.has('cr_token_sec'), false);
+    } finally {
+      global.fetch = prevFetch;
+    }
+  }
+});
+
+test('VERSION 25 — ADMIN DASHBOARD & AUTH/ME: /auth/me reports adminAuthorized status, /admin/stats counts in-progress rides, and /admin/rides maps pickup/drop/costPerSeat', async () => {
+  const bcrypt = require('bcryptjs');
+  const Admin = require('../admin/admin.model');
+
+  const ts = Date.now() + 801;
+  const hash = await bcrypt.hash('AdminDashPass#2026', 12);
+  const [admUser, driverUser, pendingStudent] = await User.create([
+    {
+      name: 'Dash Admin',
+      email: `dash_admin_${ts}@hogo.company`,
+      password: hash,
+      phone: `9121${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'admin',
+      isLoggedIn: true,
+      currentSessionSeed: 'seed-adm-dash',
+    },
+    {
+      name: 'Ride Provider',
+      email: `dash_prov_${ts}@rnsit.ac.in`,
+      password: hash,
+      phone: `9122${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'provider',
+    },
+    {
+      name: 'KYC Applicant',
+      email: `dash_kyc_${ts}@rnsit.ac.in`,
+      password: hash,
+      phone: `9123${String(ts).slice(-6)}`,
+      college: 'RNS Institute of Technology',
+      role: 'seeker',
+      kycStatus: 'pending',
+    },
+  ]);
+
+  const ride = await Ride.create({
+    providerId: driverUser._id,
+    college: 'RNS Institute of Technology',
+    pickup: { address: 'Main Gate RNSIT', coordinates: [77.51, 12.90] },
+    drop: { address: 'Silk Board Metro', coordinates: [77.62, 12.91] },
+    date: new Date(),
+    time: '09:30',
+    seatsAvailable: 3,
+    costPerSeat: 65,
+    status: 'in-progress',
+  });
+
+  const admToken = jwt.sign(
+    { userId: admUser._id.toString(), role: 'admin', sessionSeed: 'seed-adm-dash' },
+    process.env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+
+  let createdAdminId = null;
+  try {
+    // 1. Admin User without Admin doc: /auth/me reports adminAuthorized=false & /admin/stats returns 403
+    const meNoRecord = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${admToken}` },
+    });
+    assert.equal(meNoRecord.status, 200);
+    assert.equal((await meNoRecord.json()).adminAuthorized, false);
+
+    const statsDenied = await fetch(`${baseUrl}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${admToken}` },
+    });
+    assert.equal(statsDenied.status, 403);
+
+    // 2. Grant verified Admin doc: /auth/me reports adminAuthorized=true & /admin/stats/rides/kyc return data
+    const admRec = await Admin.create({
+      userId: admUser._id,
+      email: admUser.email,
+      role: 'admin',
+      permissions: ['users', 'rides', 'verifications', 'reports'],
+      disabled: false,
+    });
+    createdAdminId = admRec._id;
+
+    const meVerified = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${admToken}` },
+    });
+    assert.equal(meVerified.status, 200);
+    const meVerifiedJson = await meVerified.json();
+    assert.equal(meVerifiedJson.adminAuthorized, true);
+    assert.ok(meVerifiedJson.adminPermissions.includes('verifications'));
+
+    const statsOk = await fetch(`${baseUrl}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${admToken}` },
+    });
+    assert.equal(statsOk.status, 200);
+    const statsJson = await statsOk.json();
+    assert.ok(statsJson.activeRides >= 1, 'Expected in-progress ride to be counted in activeRides');
+    assert.ok(statsJson.pendingKyc >= 1, 'Expected pending KYC user to be counted in pendingKyc');
+
+    const ridesRes = await fetch(`${baseUrl}/api/admin/rides?status=all`, {
+      headers: { Authorization: `Bearer ${admToken}` },
+    });
+    assert.equal(ridesRes.status, 200);
+    const ridesJson = await ridesRes.json();
+    const mappedRide = (ridesJson.rides || []).find((r) => String(r._id) === String(ride._id));
+    assert.ok(mappedRide);
+    assert.equal(mappedRide.fromLocation, 'Main Gate RNSIT');
+    assert.equal(mappedRide.toLocation, 'Silk Board Metro');
+    assert.equal(mappedRide.fare, 65);
+  } finally {
+    if (createdAdminId) await Admin.deleteOne({ _id: createdAdminId });
+    await Ride.deleteOne({ _id: ride._id });
+    await User.deleteMany({ _id: { $in: [admUser._id, driverUser._id, pendingStudent._id] } });
+  }
 });

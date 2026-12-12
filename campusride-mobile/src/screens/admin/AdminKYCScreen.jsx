@@ -14,6 +14,7 @@ export function AdminKYCScreen() {
   const [selected, setSelected] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     loadKyc();
@@ -21,11 +22,13 @@ export function AdminKYCScreen() {
 
   const loadKyc = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await apiClient.get(`/admin/kyc?status=${filter}`);
       setSubmissions(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.warn('loadKyc error:', err.message);
+      setErrorMsg(err?.status ? `HTTP ${err.status}: ${err.message}` : (err?.message || 'Failed to load KYC submissions'));
     } finally {
       setLoading(false);
     }
@@ -116,6 +119,12 @@ export function AdminKYCScreen() {
           refreshing={loading}
           onRefresh={loadKyc}
           contentContainerStyle={styles.listContent}
+          ListHeaderComponent={errorMsg ? (
+            <TouchableOpacity onPress={loadKyc} style={{ backgroundColor: 'rgba(239,68,68,0.14)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+              <Text style={{ color: '#fca5a5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+              <Text style={{ color: '#38bdf8', fontSize: 11.5, marginTop: 4, fontWeight: '700' }}>Tap to retry</Text>
+            </TouchableOpacity>
+          ) : null}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <Text style={styles.emptyEmoji}>🪪</Text>
