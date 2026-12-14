@@ -30,7 +30,7 @@ function ProfileRow({ label, value, accent, isDark }) {
 }
 
 export default function ProfileScreen({ navigation }) {
-  const { user, logout, profileHydrated } = useAuth();
+  const { user, logout, profileHydrated, refreshUser } = useAuth();
   const { theme, toggleTheme, isDark, colors: themeColors } = useTheme();
   const authUser = user;
   const [profile,      setProfile]      = useState(null);
@@ -355,6 +355,9 @@ export default function ProfileScreen({ navigation }) {
     try {
       await api.updateProfile({ emergencyContact: cleaned });
       setProfile(p => ({ ...p, emergencyContact: cleaned }));
+      if (typeof refreshUser === 'function') {
+        refreshUser().catch(() => {});
+      }
       setEditingEmergency(false);
     } catch (e) {
       setEmergencyError(e.message || 'Failed to update emergency contact.');

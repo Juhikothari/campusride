@@ -4,23 +4,28 @@ import * as api from '../services/api';
 
 /**
  * Resolve sanitized primary emergency contact phone number(s) for the user.
+ * Always queries live server profile first so edits made in Profile take effect immediately.
  */
 export async function resolveEmergencyPhone(user) {
-  let raw = user?.emergencyContact || '';
-  if (!raw) {
-    try {
-      const prof = await api.getProfile();
-      if (Array.isArray(prof?.emergencyContacts) && prof.emergencyContacts.length > 0) {
-        const verified = prof.emergencyContacts.filter(c => c?.verified !== false && c?.phone);
-        const list = (verified.length > 0 ? verified : prof.emergencyContacts)
-          .map(c => String(c.phone || '').replace(/[^\d+]/g, ''))
-          .filter(Boolean);
-        if (list.length > 0) return list[0];
+  let raw = '';
+  try {
+    const prof = await api.getProfile();
+    if (prof?.emergencyContact) {
+      raw = String(prof.emergencyContact).replace(/[^\d+]/g, '');
+    }
+    if (!raw && Array.isArray(prof?.emergencyContacts) && prof.emergencyContacts.length > 0) {
+      const primary = prof.emergencyContacts.find(c => c?.isPrimary && c?.phone);
+      const verified = prof.emergencyContacts.filter(c => c?.verified !== false && c?.phone);
+      const chosen = primary || verified[0] || prof.emergencyContacts[0];
+      if (chosen?.phone) {
+        raw = String(chosen.phone).replace(/[^\d+]/g, '');
       }
-      raw = prof?.emergencyContact || '';
-    } catch {}
+    }
+  } catch {}
+  if (!raw && user?.emergencyContact) {
+    raw = String(user.emergencyContact).replace(/[^\d+]/g, '');
   }
-  return raw ? String(raw).replace(/[^\d+]/g, '') : '';
+  return raw || '';
 }
 
 /**

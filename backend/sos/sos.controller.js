@@ -355,7 +355,7 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
           });
           continue;
         }
-        // Strictly refuse automated SMS to unverified or non-consented contacts
+        // Strictly refuse automated SMS to unverified or non-consented contacts when enforced (/activate)
         if (!contact.verified || !contact.consentGiven) {
           sos.emergencyContacts.push({
             name: contact.name || 'Emergency Contact',
@@ -368,11 +368,18 @@ async function handleSOSActivation(req, res, { allowNoRide = false, enforceVerif
         }
         contactTargets.push({ name: contact.name || 'Emergency Contact', phone: cleanPhone, relation: contact.relation || 'Emergency' });
       }
-    } else if (!enforceVerifiedContacts && user.emergencyContact) {
-      // Legacy single emergencyContact compatibility for /api/sos/trigger
+    }
+    if (!enforceVerifiedContacts && user.emergencyContact) {
+      // Ensure updated profile emergencyContact is always prioritized for /api/sos/trigger
       const cleanLegacy = normalizePhoneTail(user.emergencyContact);
       if (/^[6-9]\d{9}$/.test(cleanLegacy)) {
-        contactTargets.push({ name: 'Primary Contact', phone: cleanLegacy, relation: 'Emergency' });
+        const existingIdx = contactTargets.findIndex(c => c.phone === cleanLegacy);
+        if (existingIdx > 0) {
+          const [matched] = contactTargets.splice(existingIdx, 1);
+          contactTargets.unshift(matched);
+        } else if (existingIdx === -1) {
+          contactTargets.unshift({ name: 'Primary Contact', phone: cleanLegacy, relation: 'Emergency' });
+        }
       }
     }
 

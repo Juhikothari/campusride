@@ -698,3 +698,92 @@ test('5. SOS Administrator Permission Boundaries: legacy admin, scoped admins, s
     if (cleanupUserIds.length) await User.deleteMany({ _id: { $in: cleanupUserIds } });
   }
 });
+
+test('EMERGENCY CONTACT SYNC: updating emergencyContact in profile prioritizes new number on /sos/trigger and resolves live in sms.js', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const bcrypt = require('bcryptjs');
+  const ts = Date.now() + 33;
+  const seed = 'ec_sync_seed';
+  const ecUser = await User.create({
+    name: 'EC Sync Tester',
+    email: `ec_sync_${ts}@rnsit.ac.in`,
+    password: await bcrypt.hash('TestPass#2026', 12),
+    phone: `9155${String(ts).slice(-6)}`,
+    college: 'RNS Institute of Technology',
+    role: 'provider',
+    kycStatus: 'approved',
+    isLoggedIn: true,
+    currentSessionSeed: seed,
+    emergencyContact: '9845000001',
+    emergencyContacts: [
+      {
+        name: 'Old Contact',
+        phone: '9845000001',
+        relation: 'Parent',
+        isPrimary: true,
+        verified: true,
+        consentGiven: true,
+      },
+    ],
+  });
+  const ecToken = jwt.sign(
+    { userId: ecUser._id.toString(), role: ecUser.role, sessionSeed: seed },
+    process.env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+
+  const mockSms = new MockSMSProvider();
+  smsService.setProvider(mockSms);
+
+  let ecRide = null;
+  let ecSosId = null;
+  try {
+    ecRide = await Ride.create({
+      providerId: ecUser._id,
+      pickup: { type: 'Point', coordinates: [77.5186, 12.9004], address: 'RNSIT' },
+      drop: { type: 'Point', coordinates: [77.5300, 12.9200], address: 'RR Nagar' },
+      date: new Date(),
+      time: '10:00',
+      seatsAvailable: 2,
+      costPerSeat: 30,
+      status: 'in-progress',
+      college: 'RNS Institute of Technology',
+    });
+
+    // 1. User edits emergencyContact in Profile -> 9845000099
+    const putRes = await fetch(`${baseUrl}/api/users/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ecToken}` },
+      body: JSON.stringify({ emergencyContact: '9845000099' }),
+    });
+    assert.equal(putRes.status, 200);
+    const putJson = await putRes.json();
+    assert.equal(putJson.emergencyContact, '9845000099');
+    assert.equal(putJson.emergencyContacts[0].isPrimary, false, 'Old contact should no longer remain primary');
+
+    // 2. Trigger SOS -> SMS dispatch MUST include & prioritize the newly edited number 9845000099
+    const trigRes = await fetch(`${baseUrl}/api/sos/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ecToken}` },
+      body: JSON.stringify({ rideId: ecRide._id.toString(), lat: 12.91, lng: 77.52 }),
+    });
+    assert.equal(trigRes.status, 201);
+    const trigJson = await trigRes.json();
+    ecSosId = trigJson.sos?._id;
+    assert.ok(trigJson.emergencyContactsStatus.length >= 1);
+    assert.equal(trigJson.emergencyContactsStatus[0].phone, '9845000099');
+    assert.equal(mockSms.sentLog[0].to, '9845000099');
+
+    // 3. Verify mobile sms.js queries api.getProfile() BEFORE falling back to cached user.emergencyContact
+    const smsSrc = fs.readFileSync(path.resolve(__dirname, '../../campusride-mobile/src/utils/sms.js'), 'utf8');
+    const getProfIdx = smsSrc.indexOf('api.getProfile()');
+    const userEcFallbackIdx = smsSrc.indexOf('user?.emergencyContact');
+    assert.ok(getProfIdx > 0 && userEcFallbackIdx > getProfIdx, 'sms.js must fetch live profile before cached fallback');
+  } finally {
+    smsService.setProvider(null);
+    if (ecSosId) await SOS.deleteOne({ _id: ecSosId });
+    if (ecRide) await Ride.deleteOne({ _id: ecRide._id });
+    await User.deleteOne({ _id: ecUser._id });
+  }
+});

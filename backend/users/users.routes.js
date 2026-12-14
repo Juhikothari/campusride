@@ -49,6 +49,27 @@ router.put('/profile', auth, async (req, res) => {
       }
     }
 
+    if (safeUpdates.emergencyContact !== undefined) {
+      const ecDigits = String(safeUpdates.emergencyContact || '').replace(/\D/g, '');
+      safeUpdates.emergencyContact = ecDigits.length >= 10 ? ecDigits.slice(-10) : ecDigits;
+      if (safeUpdates.emergencyContact && !/^\d{10}$/.test(safeUpdates.emergencyContact)) {
+        return res.status(400).json({ message: 'Emergency contact must be a valid 10-digit number.' });
+      }
+      const existingUser = await User.findById(req.user.userId).select('emergencyContacts');
+      if (existingUser && Array.isArray(existingUser.emergencyContacts) && existingUser.emergencyContacts.length > 0) {
+        const ecTail = safeUpdates.emergencyContact;
+        safeUpdates.emergencyContacts = existingUser.emergencyContacts.map((c) => {
+          const obj = c.toObject ? c.toObject() : { ...c };
+          const cDigits = String(obj.phone || '').replace(/\D/g, '');
+          const cTail = cDigits.length >= 10 ? cDigits.slice(-10) : cDigits;
+          return {
+            ...obj,
+            isPrimary: Boolean(ecTail && cTail === ecTail),
+          };
+        });
+      }
+    }
+
     if (Object.keys(safeUpdates).length === 0) {
       return res.status(400).json({ message: 'No editable profile fields provided' });
     }
