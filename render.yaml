@@ -19,13 +19,16 @@ services:
         value: /data/uploads/kyc_private
       - key: REQUIRE_REGISTRATION_OTP
         value: "true"
-      # Set these secrets & provider configs in Render dashboard -> Environment:
       # MONGODB_URI, JWT_SECRET (>= 32 chars), OTP_HMAC_SECRET (>= 32 chars),
       # KYC_ENCRYPTION_KEY (base64 of 32 bytes), KYC_ENCRYPTION_KEY_ID (default 1),
       # KYC_ENCRYPTION_KEY_PREVIOUS, KYC_ENCRYPTION_KEY_PREVIOUS_ID (during key rotation),
-      # EMAIL_PROVIDER=gmail, GOOGLE_EMAIL=admin@hogo.company,
+      # KYC_ALLOW_LEGACY_V1=false,
+      # EMAIL_PROVIDER=gmail, GOOGLE_EMAIL=admin@hogo.company, SUPPORT_EMAIL=admin@hogo.company,
       # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN,
-      # SMS_PROVIDER (twilio or fast2sms), TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER, FAST2SMS_API_KEY,
+      # SMS_PROVIDER (twilio, fast2sms, or msg91),
+      # TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER, TWILIO_WEBHOOK_URL,
+      # FAST2SMS_API_KEY, FAST2SMS_ROUTE,
+      # MSG91_AUTH_KEY, MSG91_TEMPLATE_ID, MSG91_SENDER_ID,
       # CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET,
       # FRONTEND_URL, GROQ_API_KEY, GROQ_MODEL,
       # OLA_MAPS_API_KEY, OLA_MAPS_CLIENT_ID, OLA_MAPS_CLIENT_SECRET

@@ -19,8 +19,10 @@
 | `KYC_ENCRYPTION_KEY_ID` | Optional | `1` (integer `1..255`) | Key identifier byte embedded in ciphertext header for key rotation (defaults to `1`). |
 | `KYC_ENCRYPTION_KEY_PREVIOUS` | Optional (Rotation) | 32-byte base64 | Previous AES-256-GCM key retained during key rotation so existing encrypted KYC files decrypt cleanly until migrated. |
 | `KYC_ENCRYPTION_KEY_PREVIOUS_ID` | Optional (Rotation) | `1` (integer `1..255`) | Key identifier byte matching `KYC_ENCRYPTION_KEY_PREVIOUS`. |
+| `KYC_ALLOW_LEGACY_V1` | Optional | `false` (default in Prod) | Must remain `false` in production; only enable temporarily when decrypting un-migrated V1 KYC files before running `encrypt_existing_kyc.js`. |
 | `EMAIL_PROVIDER` | **YES** | `gmail` | Must be set to `gmail` for production transactional OTP & support email delivery. No fallback provider is used. |
 | `GOOGLE_EMAIL` | **YES** | `admin@hogo.company` | Authorized Google Workspace sender email identity (`From` & `Reply-To`). |
+| `SUPPORT_EMAIL` | Optional | `admin@hogo.company` | Support inbox fallback if `GOOGLE_EMAIL` is unset (defaults to `GOOGLE_EMAIL` / `admin@hogo.company`). |
 | `GOOGLE_CLIENT_ID` | **YES** | `your_client_id` | Google Cloud OAuth2 Client ID (backend secret only; never exposed to client). |
 | `GOOGLE_CLIENT_SECRET` | **YES** | `your_client_secret` | Google Cloud OAuth2 Client Secret (backend secret only; redacted from errors/logs). |
 | `GOOGLE_REFRESH_TOKEN` | **YES** | `your_refresh_token` | Google OAuth2 offline refresh token scoped to `https://www.googleapis.com/auth/gmail.send`. |
@@ -96,6 +98,16 @@ services:
         value: production
       - key: PORT
         value: 10000
+      - key: KYC_STORAGE_DIR
+        value: /data/uploads/kyc_private
+      - key: REQUIRE_REGISTRATION_OTP
+        value: "true"
+      # Set secrets & provider configs in Render dashboard -> Environment:
+      # MONGODB_URI, JWT_SECRET (>= 32 chars), OTP_HMAC_SECRET (>= 32 chars),
+      # KYC_ENCRYPTION_KEY, KYC_ENCRYPTION_KEY_ID, KYC_ENCRYPTION_KEY_PREVIOUS, KYC_ENCRYPTION_KEY_PREVIOUS_ID, KYC_ALLOW_LEGACY_V1=false,
+      # EMAIL_PROVIDER=gmail, GOOGLE_EMAIL=admin@hogo.company, SUPPORT_EMAIL=admin@hogo.company,
+      # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN,
+      # SMS_PROVIDER, TWILIO_*, FAST2SMS_*, MSG91_*, CLOUDINARY_*, FRONTEND_URL, GROQ_*, OLA_MAPS_*
     healthCheckPath: /api/health/ready
 ```
 
