@@ -960,3 +960,48 @@ test('18. Concurrent registration OTP requests cannot bypass 60s resend cooldown
     authCtrl.setEmailSenderForTesting(null);
   }
 });
+
+test('20. OTP email uses branded HOGO Navy/Teal theme and inline CID logo MIME attachment', async () => {
+  const ts = Date.now() + 25;
+  const email = `brand.otp.${ts}@rnsit.ac.in`;
+  createdTargets.push(email);
+
+  let capturedHtml = '';
+  authCtrl.setEmailSenderForTesting(async ({ html }) => {
+    capturedHtml = String(html || '');
+    return { accepted: true, messageId: 'brand-check-1' };
+  });
+
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/register/send-email-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        college: 'RNS Institute of Technology (RNSIT)',
+        role: 'seeker',
+      }),
+    });
+    assert.equal(res.status, 200);
+    assert.match(capturedHtml, /cid:hogo-logo@hogo\.company/);
+    assert.match(capturedHtml, /#0B1623/);
+    assert.match(capturedHtml, /#27C7B5/);
+    assert.match(capturedHtml, />(\d{6})</);
+
+    const rawB64Url = gmailService.buildRawMimeMessage({
+      fromEmail: 'admin@hogo.company',
+      to: email,
+      subject: 'Hogo — Email Verification OTP',
+      html: capturedHtml,
+    });
+    const decodedMime = Buffer.from(
+      rawB64Url.replace(/-/g, '+').replace(/_/g, '/'),
+      'base64'
+    ).toString('utf8');
+    assert.match(decodedMime, /Content-Type: multipart\/related;/);
+    assert.match(decodedMime, /Content-Type: image\/png; name="hogo-logo\.png"/);
+    assert.match(decodedMime, /Content-ID: <hogo-logo@hogo\.company>/);
+  } finally {
+    authCtrl.setEmailSenderForTesting(null);
+  }
+});

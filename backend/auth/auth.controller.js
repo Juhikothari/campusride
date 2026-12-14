@@ -771,18 +771,33 @@ const getMe = async (req, res) => {
 
 function buildHogoEmailHtml({ badge = 'SECURITY VERIFICATION', title, bodyHtml, footerNote = '' }) {
   return (
-    '<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">' +
-    '<div style="max-width:520px;margin:0 auto;background-color:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 4px 20px rgba(15,23,42,0.06);">' +
-    '<div style="background-color:#0B1623;padding:20px 28px;border-bottom:3px solid #27C7B5;">' +
+    '<!DOCTYPE html><html><body style="margin:0;padding:28px 12px;background-color:#EEF2F7;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">' +
+    '<div style="max-width:540px;margin:0 auto;background-color:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #D8E2EE;box-shadow:0 8px 28px rgba(11,22,35,0.08);">' +
+    '<div style="background-color:#0B1623;background-image:linear-gradient(135deg,#0B1623 0%,#142536 68%,#0D4B4B 100%);padding:22px 26px;">' +
     '<table role="presentation" style="width:100%;border-collapse:collapse;"><tr>' +
-    '<td style="font-size:24px;font-weight:900;letter-spacing:0.4px;color:#FFFFFF;">Ho<span style="color:#27C7B5;">go</span></td>' +
-    '<td style="text-align:right;"><span style="display:inline-block;background-color:rgba(39,199,181,0.16);color:#27C7B5;border:1px solid rgba(39,199,181,0.4);font-size:10px;font-weight:800;letter-spacing:1px;padding:4px 10px;border-radius:999px;">' + badge + '</span></td>' +
+    '<td style="vertical-align:middle;">' +
+    '<table role="presentation" style="border-collapse:collapse;"><tr>' +
+    '<td style="padding-right:12px;vertical-align:middle;">' +
+    '<div style="width:44px;height:44px;background-color:#FFFFFF;border-radius:12px;padding:3px;box-sizing:border-box;border:1px solid rgba(39,199,181,0.45);">' +
+    '<img src="cid:hogo-logo@hogo.company" alt="HOGO" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:9px;" />' +
+    '</div>' +
+    '</td>' +
+    '<td style="vertical-align:middle;">' +
+    '<div style="font-size:21px;font-weight:900;letter-spacing:1.4px;line-height:1.1;color:#FFFFFF;">HO<span style="color:#27C7B5;">GO</span></div>' +
+    '<div style="font-size:11px;font-weight:600;color:#94A3B8;margin-top:3px;letter-spacing:0.3px;">Campus Ride Sharing</div>' +
+    '</td>' +
+    '</tr></table>' +
+    '</td>' +
+    '<td style="text-align:right;vertical-align:middle;">' +
+    '<span style="display:inline-block;background-color:rgba(39,199,181,0.16);color:#27C7B5;border:1px solid rgba(39,199,181,0.45);font-size:10px;font-weight:800;letter-spacing:1px;padding:5px 11px;border-radius:999px;">' + badge + '</span>' +
+    '</td>' +
     '</tr></table></div>' +
-    '<div style="padding:28px;color:#1E293B;">' +
-    '<h2 style="margin:0 0 12px 0;font-size:20px;font-weight:800;color:#0F172A;">' + title + '</h2>' +
+    '<div style="height:4px;background-color:#27C7B5;background-image:linear-gradient(90deg,#007F73,#27C7B5);"></div>' +
+    '<div style="padding:30px 28px;color:#1E293B;">' +
+    '<h2 style="margin:0 0 12px 0;font-size:21px;font-weight:800;color:#102A43;">' + title + '</h2>' +
     bodyHtml +
     '</div>' +
-    '<div style="background-color:#F8FAFC;padding:16px 28px;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.5;">' +
+    '<div style="background-color:#F8FAFC;padding:18px 28px;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;">' +
     (footerNote ? '<p style="margin:0 0 6px 0;">' + footerNote + '</p>' : '') +
     '<p style="margin:0;">Hogo Campus Commute &middot; Support: <a href="mailto:admin@hogo.company" style="color:#007F73;text-decoration:none;font-weight:700;">admin@hogo.company</a></p>' +
     '</div></div></body></html>'

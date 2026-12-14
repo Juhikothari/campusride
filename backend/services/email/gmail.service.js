@@ -4,6 +4,11 @@
 
 const https = require('https');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const HOGO_LOGO_PATH = path.join(__dirname, '..', '..', 'assets', 'hogo-logo.png');
+const HOGO_LOGO_CID = 'hogo-logo@hogo.company';
 
 const GOOGLE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
@@ -383,21 +388,55 @@ function buildRawMimeMessage({ fromEmail, fromName = 'Hogo', replyTo, to, subjec
   const safeTo = String(to).replace(/[\r\n<>]+/g, '').trim();
   const safeReplyTo = String(replyTo || safeFrom).replace(/[\r\n<>]+/g, '').trim();
 
-  const headers = [
-    `From: ${encodeMimeHeader(fromName)} <${safeFrom}>`,
-    `To: ${safeTo}`,
-    `Reply-To: ${safeReplyTo}`,
-    `Subject: ${encodeMimeHeader(subject)}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-  ];
-
-  const htmlB64 = Buffer.from(String(html || ''), 'utf8')
+  const htmlStr = String(html || '');
+  const htmlB64 = Buffer.from(htmlStr, 'utf8')
     .toString('base64')
     .replace(/(.{76})/g, '$1\r\n');
 
-  const mime = `${headers.join('\r\n')}\r\n\r\n${htmlB64}`;
+  const embedLogo = htmlStr.includes(`cid:${HOGO_LOGO_CID}`) && fs.existsSync(HOGO_LOGO_PATH);
+
+  let mime;
+  if (embedLogo) {
+    const boundary = `hogo_rel_${crypto.randomBytes(12).toString('hex')}`;
+    const logoB64 = fs.readFileSync(HOGO_LOGO_PATH)
+      .toString('base64')
+      .replace(/(.{76})/g, '$1\r\n');
+
+    const headers = [
+      `From: ${encodeMimeHeader(fromName)} <${safeFrom}>`,
+      `To: ${safeTo}`,
+      `Reply-To: ${safeReplyTo}`,
+      `Subject: ${encodeMimeHeader(subject)}`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/related; boundary="${boundary}"`,
+    ];
+
+    mime =
+      `${headers.join('\r\n')}\r\n\r\n` +
+      `--${boundary}\r\n` +
+      'Content-Type: text/html; charset=UTF-8\r\n' +
+      'Content-Transfer-Encoding: base64\r\n\r\n' +
+      `${htmlB64}\r\n` +
+      `--${boundary}\r\n` +
+      'Content-Type: image/png; name="hogo-logo.png"\r\n' +
+      'Content-Transfer-Encoding: base64\r\n' +
+      `Content-ID: <${HOGO_LOGO_CID}>\r\n` +
+      'Content-Disposition: inline; filename="hogo-logo.png"\r\n\r\n' +
+      `${logoB64}\r\n` +
+      `--${boundary}--`;
+  } else {
+    const headers = [
+      `From: ${encodeMimeHeader(fromName)} <${safeFrom}>`,
+      `To: ${safeTo}`,
+      `Reply-To: ${safeReplyTo}`,
+      `Subject: ${encodeMimeHeader(subject)}`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+    ];
+    mime = `${headers.join('\r\n')}\r\n\r\n${htmlB64}`;
+  }
+
   return Buffer.from(mime, 'utf8')
     .toString('base64')
     .replace(/\+/g, '-')
