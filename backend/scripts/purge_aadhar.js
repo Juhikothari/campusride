@@ -99,7 +99,8 @@ async function purgeAadharData({
       if ((usersWithField || []).length > 0) {
         const updRes = await UserModel.updateMany(
           { 'kycDocuments.aadhar': { $exists: true } },
-          { $unset: { 'kycDocuments.aadhar': '' } }
+          { $unset: { 'kycDocuments.aadhar': '' } },
+          { strict: false }
         );
         usersUnsetCount = updRes?.modifiedCount ?? (usersWithField || []).length;
       }

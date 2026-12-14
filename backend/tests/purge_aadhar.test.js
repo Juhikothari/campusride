@@ -84,12 +84,17 @@ test('PURGE SCRIPT (MOCKED): dry-run preserves files/DB, skips unsafe traversal,
       },
     };
 
+    let observedUpdatePayload = null;
+    let observedUpdateOptions = null;
+
     const MockUserModel = {
       find() {
         const res = dbUsers.filter((u) => u.kycDocuments && u.kycDocuments.aadhar !== undefined);
         return { select: () => ({ lean: async () => res }) };
       },
-      async updateMany() {
+      async updateMany(filter, update, options) {
+        observedUpdatePayload = update;
+        observedUpdateOptions = options;
         let modifiedCount = 0;
         dbUsers = dbUsers.map((u) => {
           if (u.kycDocuments && Object.prototype.hasOwnProperty.call(u.kycDocuments, 'aadhar')) {
@@ -144,6 +149,8 @@ test('PURGE SCRIPT (MOCKED): dry-run preserves files/DB, skips unsafe traversal,
     assert.equal(applySummary.dbRecordsDeleted, 2);
     assert.equal(applySummary.usersUnsetCount, 1);
     assert.equal(applySummary.unsafePathsSkipped, 1);
+    assert.deepEqual(observedUpdatePayload, { $unset: { 'kycDocuments.aadhar': '' } });
+    assert.equal(observedUpdateOptions?.strict, false);
     assert.equal(fs.existsSync(file1), false);
     assert.equal(dbDocs.length, 0);
     assert.equal('aadhar' in dbUsers[0].kycDocuments, false);
@@ -253,4 +260,48 @@ test('API REJECTION: docType aadhar and aadhar payloads return 400 at upload, re
     }),
   });
   assert.equal(regRes.status, 400);
+});
+
+test('PURGE SCRIPT (REAL MONGOOSE STRICT=FALSE): unsets legacy kycDocuments.aadhar in MongoDB without stripping update to {}', async () => {
+  const ts = Date.now() + 909;
+  const insertedId = new mongoose.Types.ObjectId();
+  await User.collection.insertOne({
+    _id: insertedId,
+    name: 'Legacy Aadhar User',
+    email: `legacy_aadhar_${ts}@rnsit.ac.in`,
+    password: '$2b$12$teststaticplaceholderhashvalue1234567890123456789012',
+    phone: `9177${String(ts).slice(-6)}`,
+    college: 'RNS Institute of Technology',
+    role: 'seeker',
+    kycDocuments: {
+      collegeIdCard: 'private://kyc_private/keep_college_id.png',
+      aadhar: 'private://kyc_private/nonexistent_legacy_aadhar.png',
+    },
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  createdUserIds.push(insertedId);
+
+  const logs = [];
+  const logger = { log: (m) => logs.push(String(m)) };
+
+  // Confirm UserModel.updateMany with { strict: false } modifies the raw MongoDB document
+  const NoopKycDoc = {
+    find() { return { select: () => ({ lean: async () => [] }) }; },
+    async deleteMany() { return { deletedCount: 0 }; },
+  };
+  const realSummary = await purgeAadharData({
+    dryRun: false,
+    KycDocModel: NoopKycDoc,
+    UserModel: User,
+    logger,
+  });
+
+  assert.ok(realSummary.usersWithFieldFound >= 1, 'Expected inserted legacy user to be found');
+  assert.ok(realSummary.usersUnsetCount >= 1, 'Expected strict:false $unset to modify the user document');
+
+  const afterRaw = await User.collection.findOne({ _id: insertedId });
+  assert.ok(afterRaw);
+  assert.equal('aadhar' in (afterRaw.kycDocuments || {}), false, 'kycDocuments.aadhar must be unset in MongoDB');
+  assert.equal(afterRaw.kycDocuments?.collegeIdCard, 'private://kyc_private/keep_college_id.png');
 });
