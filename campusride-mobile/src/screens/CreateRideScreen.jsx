@@ -104,7 +104,7 @@ function formatTimeInput(text) {
 }
 
 export default function CreateRideScreen({ navigation }) {
-  const { user } = useAuth();
+  const { user, refreshUser, profileHydrated } = useAuth();
   const { isDark } = useTheme();
   const isProvider = user?.role === 'provider' || user?.role === 'both';
 
@@ -368,12 +368,16 @@ export default function CreateRideScreen({ navigation }) {
     setPickup(prev => isLocCollege(prev.label) ? { label: '', lat: '', lng: '' } : prev);
   };
 
-  // Set default college pickup once on initial mount
+  // Set default college pickup once on initial mount (hydrating user if started from minimal cache)
   useEffect(() => {
+    if (!user?.college && !profileHydrated && typeof refreshUser === 'function') {
+      refreshUser().catch(() => {});
+      return;
+    }
     if (user?.college && !pickup.label && !drop.label) {
       handleSelectPickupCollege();
     }
-  }, [user?.college]);
+  }, [user?.college, profileHydrated]);
 
   // Auto-calculate distance + cost
   useEffect(() => {
@@ -674,7 +678,7 @@ export default function CreateRideScreen({ navigation }) {
                 onPress={handleSelectPickupCollege}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
+                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {(user?.college || 'Campus').split(' ')[0]}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
@@ -687,7 +691,7 @@ export default function CreateRideScreen({ navigation }) {
                 onPress={handleSelectDropCollege}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
+                <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {(user?.college || 'Campus').split(' ')[0]}</Text>
               </TouchableOpacity>
             </View>
           )}

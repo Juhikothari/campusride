@@ -1671,7 +1671,7 @@ function CollegeChatTab({ user }) {
 
 // ── Main Screen ───────────────────────────────────────────────────
 export default function CommunityScreen({ navigation }) {
-  const { user } = useAuth();
+  const { user, profileHydrated, refreshUser } = useAuth();
   const { isDark } = useTheme();
   const sitcomLounge = getCollegeSitcomLounge(user?.college);
   const isVerifiedCommunityUser = user?.kycStatus === 'approved' || user?.role === 'admin';
@@ -1757,6 +1757,37 @@ export default function CommunityScreen({ navigation }) {
             }}
           >
             <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 14, fontWeight: '700' }}>← Back to Home</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (isVerifiedCommunityUser && !user?.college) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: isDark ? colors.bg : '#F4F7FA' }} edges={['top']}>
+        <TopHeader title={sitcomLounge.name} subtitle={sitcomLounge.tag} showBack={true} />
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={colors.accent} style={{ marginBottom: 14 }} />
+          <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 8 }}>
+            {profileHydrated ? 'Campus Profile Unavailable' : 'Syncing Campus Community…'}
+          </Text>
+          <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13.5, textAlign: 'center', lineHeight: 20, marginBottom: 20 }}>
+            {profileHydrated
+              ? 'We could not load your campus details right now. Connect to the internet and tap Retry.'
+              : 'Loading your verified college details securely from the server…'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => typeof refreshUser === 'function' && refreshUser()}
+            style={{
+              backgroundColor: colors.accent,
+              paddingHorizontal: 22,
+              paddingVertical: 12,
+              borderRadius: radius.lg,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: '#000', fontSize: 14, fontWeight: '800' }}>🔄 Retry</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>

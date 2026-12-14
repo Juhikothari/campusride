@@ -7088,3 +7088,70 @@ test('VERSION 25 — ADMIN DASHBOARD & AUTH/ME: /auth/me reports adminAuthorized
     await User.deleteMany({ _id: { $in: [admUser._id, driverUser._id, pendingStudent._id] } });
   }
 });
+
+test('TASK 3 (Cached User & Restriction PII Minimization): /auth/me hydrates full profile & @cr_account_restriction stores only {status,until} with legacy reason purge', async () => {
+  const email = `cache_restr_${Date.now()}@rnsit.ac.in`;
+  const sessionSeed = crypto.randomBytes(16).toString('hex');
+  const password = '$2b$12$teststaticplaceholderhashvalue1234567890123456789012';
+  const suspendedUser = await User.create({
+    name: 'Test Cached Student',
+    email,
+    phone: '9876543987',
+    college: 'RNS Institute of Technology',
+    usn: '1RN22CS099',
+    role: 'seeker',
+    gender: 'female',
+    password,
+    kycStatus: 'approved',
+    suspended: true,
+    suspensionReason: 'Private moderation detail that must never stay in AsyncStorage',
+    suspendedUntil: new Date(Date.now() + 86400000),
+    currentSessionSeed: sessionSeed,
+    isLoggedIn: true,
+  });
+
+  try {
+    const token = jwt.sign(
+      { userId: String(suspendedUser._id), role: suspendedUser.role, sessionSeed },
+      process.env.JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
+    // Server still returns restriction reason dynamically via 403 on /api/auth/me when needed
+    const meSuspended = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(meSuspended.status, 403);
+    const suspJson = await meSuspended.json();
+    assert.equal(suspJson.suspended, true);
+    assert.equal(suspJson.suspensionReason, 'Private moderation detail that must never stay in AsyncStorage');
+    assert.ok(suspJson.suspendedUntil);
+
+    // Unsuspend user -> /api/auth/me hydrates full college/email/phone/usn
+    await User.updateOne({ _id: suspendedUser._id }, { $set: { suspended: false }, $unset: { suspensionReason: 1, suspendedUntil: 1 } });
+    const meOk = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(meOk.status, 200);
+    const meOkJson = await meOk.json();
+    assert.equal(meOkJson.college, 'RNS Institute of Technology');
+    assert.equal(meOkJson.email, email);
+
+    // Verify mobile cache/restriction guards in source
+    const mobileRoot = path.resolve(__dirname, '../../campusride-mobile/src');
+    const apiSrc = fs.readFileSync(path.join(mobileRoot, 'services/api.js'), 'utf8');
+    const authCtxSrc = fs.readFileSync(path.join(mobileRoot, 'context/AuthContext.jsx'), 'utf8');
+    const dashSrc = fs.readFileSync(path.join(mobileRoot, 'screens/DashboardScreen.jsx'), 'utf8');
+    const suspSrc = fs.readFileSync(path.join(mobileRoot, 'screens/SuspendedAccountScreen.jsx'), 'utf8');
+
+    assert.match(apiSrc, /export const sanitizeAccountRestrictionForStorage =/);
+    assert.match(apiSrc, /purgeLegacyRestrictionReason\(\)/);
+    assert.ok(!/AsyncStorage\.setItem\(['"]@cr_account_restriction['"]/.test(authCtxSrc), 'AuthContext must delegate @cr_account_restriction writes through api.setStoredAccountRestriction');
+    assert.match(authCtxSrc, /profileHydrated/);
+    assert.ok(!dashSrc.includes("user?.college || 'Rnsit'"), 'DashboardScreen must not fall back to hardcoded Rnsit');
+    assert.ok(!dashSrc.includes(": 'Juhi'"), 'DashboardScreen must not fall back to hardcoded Juhi');
+    assert.match(suspSrc, /refreshUser/);
+  } finally {
+    await User.deleteOne({ _id: suspendedUser._id });
+  }
+});

@@ -53,7 +53,7 @@ const MAIN_SERVICES = [
 ];
 
 export default function DashboardScreen({ navigation }) {
-  const { user } = useAuth();
+  const { user, profileHydrated } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [activeTrip, setActiveTrip] = useState(null);
   const [showRatingModal, setShowRatingModal] = useState(false);
@@ -100,8 +100,8 @@ export default function DashboardScreen({ navigation }) {
   }, []);
 
   const userKey = user?._id || user?.id || user?.email || (user?.phone ? String(user.phone) : 'guest');
-  const firstName = user?.name ? user.name.split(' ')[0] : 'Juhi';
-  const collegeName = user?.college || 'Rnsit';
+  const firstName = user?.name ? user.name.split(' ')[0] : 'Commuter';
+  const collegeName = user?.college || (profileHydrated ? 'Campus Verified' : 'Loading campus...');
 
   // Animation values for vehicle and pointing indicator
   const bikeAnim = useRef(new Animated.Value(0)).current;

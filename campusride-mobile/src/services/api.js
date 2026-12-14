@@ -12,6 +12,7 @@ const BASE = `${API_BASE}/api`;
 const SECURE_TOKEN_KEY = 'cr_token_sec';
 const SECURE_REFRESH_TOKEN_KEY = 'cr_refresh_token_sec';
 const SECURE_USER_KEY = 'cr_user_sec';
+const ACCOUNT_RESTRICTION_KEY = '@cr_account_restriction';
 const LEGACY_PLAINTEXT_CREDENTIAL_KEYS = ['cr_token', 'cr_refresh_token', 'token', 'refreshToken'];
 const LEGACY_PLAINTEXT_USER_KEYS = ['cr_user', '@user'];
 let webMemoryToken = '';
@@ -80,6 +81,74 @@ async function purgeSingleAsyncStorageKey(key, emitOnFailure = false) {
   return true;
 }
 
+export const sanitizeAccountRestrictionForStorage = (restr) => {
+  if (!restr || typeof restr !== 'object') return null;
+  const status = restr.status === 'blocked' ? 'blocked' : restr.status === 'suspended' ? 'suspended' : null;
+  if (!status) return null;
+  return {
+    status,
+    until: restr.until || null,
+  };
+};
+
+export const getStoredAccountRestriction = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(ACCOUNT_RESTRICTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const sanitized = sanitizeAccountRestrictionForStorage(parsed);
+    if (!sanitized) {
+      await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+      return null;
+    }
+    const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed) : [];
+    const hasLegacyFields = keys.some((k) => k !== 'status' && k !== 'until');
+    if (hasLegacyFields) {
+      await AsyncStorage.setItem(ACCOUNT_RESTRICTION_KEY, JSON.stringify(sanitized)).catch(() => {});
+    }
+    return sanitized;
+  } catch (_) {
+    await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+    return null;
+  }
+};
+
+export const setStoredAccountRestriction = async (restr) => {
+  const sanitized = sanitizeAccountRestrictionForStorage(restr);
+  if (!sanitized) {
+    await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+    return null;
+  }
+  await AsyncStorage.setItem(ACCOUNT_RESTRICTION_KEY, JSON.stringify(sanitized)).catch(() => {});
+  return sanitized;
+};
+
+export const clearStoredAccountRestriction = async () => {
+  await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+};
+
+async function purgeLegacyRestrictionReason() {
+  try {
+    const raw = await AsyncStorage.getItem(ACCOUNT_RESTRICTION_KEY);
+    if (!raw) return;
+    let parsed = null;
+    try { parsed = JSON.parse(raw); } catch (_) {}
+    const sanitized = sanitizeAccountRestrictionForStorage(parsed);
+    if (!sanitized) {
+      await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+      return;
+    }
+    const keys = parsed && typeof parsed === 'object' ? Object.keys(parsed) : [];
+    if (keys.some((k) => k !== 'status' && k !== 'until')) {
+      // Remove legacy reason text while preserving non-PII { status, until }
+      await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+      await AsyncStorage.setItem(ACCOUNT_RESTRICTION_KEY, JSON.stringify(sanitized)).catch(() => {});
+    }
+  } catch (_) {
+    await AsyncStorage.removeItem(ACCOUNT_RESTRICTION_KEY).catch(() => {});
+  }
+}
+
 export const purgeLegacyPlaintextCredentials = async () => {
   let allCredentialsClean = true;
   for (const key of LEGACY_PLAINTEXT_CREDENTIAL_KEYS) {
@@ -89,6 +158,7 @@ export const purgeLegacyPlaintextCredentials = async () => {
   for (const key of LEGACY_PLAINTEXT_USER_KEYS) {
     await purgeSingleAsyncStorageKey(key, false);
   }
+  await purgeLegacyRestrictionReason();
   return allCredentialsClean;
 };
 

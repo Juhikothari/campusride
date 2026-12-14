@@ -30,7 +30,7 @@ function ProfileRow({ label, value, accent, isDark }) {
 }
 
 export default function ProfileScreen({ navigation }) {
-  const { user, logout } = useAuth();
+  const { user, logout, profileHydrated } = useAuth();
   const { theme, toggleTheme, isDark, colors: themeColors } = useTheme();
   const authUser = user;
   const [profile,      setProfile]      = useState(null);
@@ -86,9 +86,12 @@ export default function ProfileScreen({ navigation }) {
 
       const p = pRes.status === 'fulfilled' ? pRes.value : null;
       if (p) {
+        setError('');
         setProfile(p);
         setNewPhone(p.phone || '');
         if (p.profilePhoto) setPhotoUri(p.profilePhoto);
+      } else {
+        setError('Unable to load full profile details right now. Connect to the internet and pull down to retry.');
       }
 
       const bDone = (bRes.status === 'fulfilled' && Array.isArray(bRes.value))
@@ -375,8 +378,10 @@ export default function ProfileScreen({ navigation }) {
   );
 
   const p = profile;
-  const initials = (p?.name || 'U').split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  const kycColor = KYC_COLOR[p?.kycStatus] || colors.text3;
+  const displayName = p?.name || authUser?.name || 'HOGO User';
+  const displayKycStatus = p?.kycStatus || authUser?.kycStatus || 'not_submitted';
+  const initials = displayName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+  const kycColor = KYC_COLOR[displayKycStatus] || colors.text3;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.bg }]} edges={['top']}>
@@ -435,8 +440,12 @@ export default function ProfileScreen({ navigation }) {
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.name, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{p?.name}</Text>
-          {p?.college && <Text style={[styles.college, { color: isDark ? colors.text2 : '#475569' }]}>🏫 {p.college}</Text>}
+          <Text style={[styles.name, { color: isDark ? '#F8FAFC' : '#102A43' }]}>{displayName}</Text>
+          {p?.college ? (
+            <Text style={[styles.college, { color: isDark ? colors.text2 : '#475569' }]}>🏫 {p.college}</Text>
+          ) : !profileHydrated && !p ? (
+            <Text style={[styles.college, { color: isDark ? colors.text2 : '#475569' }]}>🏫 Loading campus details…</Text>
+          ) : null}
           {completedRidesCount >= 10 && (
             <View style={styles.ratingBadgeBelowCollege}>
               <Text style={{ fontSize: 13, marginRight: 4 }}>⭐</Text>
@@ -456,86 +465,97 @@ export default function ProfileScreen({ navigation }) {
         {/* Personal info */}
         <View style={[styles.card, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
           <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Personal Information</Text>
-          <Text style={styles.readonlyNote}>ℹ️ Contact support to change name or email.</Text>
+          {!p ? (
+            <View style={{ paddingVertical: 10, gap: 10 }}>
+              <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 13, lineHeight: 19 }}>
+                Personal details (email, phone, USN, college, emergency contact) are fetched securely from the server and not stored offline.
+              </Text>
+              <Btn label="🔄 Retry Loading Profile" onPress={fetchProfileAndVehicles} variant="outline" />
+            </View>
+          ) : (
+            <>
+              <Text style={styles.readonlyNote}>ℹ️ Contact support to change name or email.</Text>
 
-          <ProfileRow isDark={isDark} label="Full Name"      value={p?.name} />
-          <ProfileRow isDark={isDark} label="Email"          value={p?.email} />
-          <ProfileRow isDark={isDark} label="USN"            value={p?.usn && p.usn.toUpperCase() !== 'STUDENT' ? p.usn : '—'} />
-          <ProfileRow isDark={isDark} label="College"        value={p?.college} />
-          <ProfileRow isDark={isDark} label="Gender"         value={p?.gender?.replace(/_/g, ' ')} />
-          {/* Emergency Contact — editable with strict 10-digit limit */}
-          <View style={[styles.profileRow, { borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
-            <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>Emergency Contact</Text>
-            {editingEmergency ? (
-              <View style={{ flex: 0.58, gap: 6 }}>
-                <Input
-                  value={newEmergency}
-                  onChangeText={t => { setNewEmergency(t.replace(/\D/g, '').slice(0, 10)); setEmergencyError(''); }}
-                  placeholder="10-digit number"
-                  keyboardType="phone-pad"
-                  maxLength={10}
-                  containerStyle={{ marginBottom: 0 }}
-                />
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Btn label="Save" onPress={handleEmergencySave} loading={emergencyLoading} style={{ flex: 1, paddingVertical: 6 }} />
-                  <Btn label="Cancel" onPress={() => { setEditingEmergency(false); setEmergencyError(''); }} variant="outline" style={{ flex: 1, paddingVertical: 6 }} />
-                </View>
-                {emergencyError ? <Text style={{ color: colors.red, fontSize: 11 }}>{emergencyError}</Text> : null}
-              </View>
-            ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
-                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.emergencyContact || '—'}</Text>
-                <TouchableOpacity onPress={() => { setNewEmergency(p?.emergencyContact || ''); setEditingEmergency(true); }}>
-                  <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-
-          {/* Phone — editable once per 90 days */}
-          <View style={[styles.profileRow, { borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
-            <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>Phone Number</Text>
-            {editingPhone ? (
-              <View style={{ flex: 0.58, gap: 6 }}>
-                <Input
-                  value={newPhone}
-                  onChangeText={t => { setNewPhone(t.replace(/\D/g, '')); setPhoneError(''); }}
-                  placeholder="10-digit number"
-                  keyboardType="phone-pad"
-                  maxLength={10}
-                  containerStyle={{ marginBottom: 0 }}
-                />
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <Btn label="Save" onPress={handlePhoneSave} loading={phoneLoading} style={{ flex: 1, paddingVertical: 6 }} />
-                  <Btn label="Cancel" onPress={() => { setEditingPhone(false); setPhoneError(''); }} variant="outline" style={{ flex: 1, paddingVertical: 6 }} />
-                </View>
-                {phoneError && <Text style={{ color: colors.red, fontSize: 11 }}>{phoneError}</Text>}
-                {phoneMsg   && <Text style={{ color: colors.green, fontSize: 11 }}>{phoneMsg}</Text>}
-              </View>
-            ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
-                <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.phone || '—'}</Text>
-                {p?.canChangePhone ? (
-                  <TouchableOpacity onPress={() => setEditingPhone(true)}>
-                    <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
-                  </TouchableOpacity>
+              <ProfileRow isDark={isDark} label="Full Name"      value={p?.name} />
+              <ProfileRow isDark={isDark} label="Email"          value={p?.email} />
+              <ProfileRow isDark={isDark} label="USN"            value={p?.usn && p.usn.toUpperCase() !== 'STUDENT' ? p.usn : '—'} />
+              <ProfileRow isDark={isDark} label="College"        value={p?.college} />
+              <ProfileRow isDark={isDark} label="Gender"         value={p?.gender?.replace(/_/g, ' ')} />
+              {/* Emergency Contact — editable with strict 10-digit limit */}
+              <View style={[styles.profileRow, { borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
+                <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>Emergency Contact</Text>
+                {editingEmergency ? (
+                  <View style={{ flex: 0.58, gap: 6 }}>
+                    <Input
+                      value={newEmergency}
+                      onChangeText={t => { setNewEmergency(t.replace(/\D/g, '').slice(0, 10)); setEmergencyError(''); }}
+                      placeholder="10-digit number"
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                      containerStyle={{ marginBottom: 0 }}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Btn label="Save" onPress={handleEmergencySave} loading={emergencyLoading} style={{ flex: 1, paddingVertical: 6 }} />
+                      <Btn label="Cancel" onPress={() => { setEditingEmergency(false); setEmergencyError(''); }} variant="outline" style={{ flex: 1, paddingVertical: 6 }} />
+                    </View>
+                    {emergencyError ? <Text style={{ color: colors.red, fontSize: 11 }}>{emergencyError}</Text> : null}
+                  </View>
                 ) : (
-                  <Text style={{ color: colors.text3, fontSize: 11 }}>
-                    🔒 Editable in {p?.phoneChangeCooldownDaysLeft ?? 90}d
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.emergencyContact || '—'}</Text>
+                    <TouchableOpacity onPress={() => { setNewEmergency(p?.emergencyContact || ''); setEditingEmergency(true); }}>
+                      <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
               </View>
-            )}
-          </View>
+
+              {/* Phone — editable once per 90 days */}
+              <View style={[styles.profileRow, { borderBottomColor: isDark ? colors.border : '#e2e8f0' }]}>
+                <Text style={[styles.profileLabel, { color: isDark ? colors.text2 : '#475569' }]}>Phone Number</Text>
+                {editingPhone ? (
+                  <View style={{ flex: 0.58, gap: 6 }}>
+                    <Input
+                      value={newPhone}
+                      onChangeText={t => { setNewPhone(t.replace(/\D/g, '')); setPhoneError(''); }}
+                      placeholder="10-digit number"
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                      containerStyle={{ marginBottom: 0 }}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Btn label="Save" onPress={handlePhoneSave} loading={phoneLoading} style={{ flex: 1, paddingVertical: 6 }} />
+                      <Btn label="Cancel" onPress={() => { setEditingPhone(false); setPhoneError(''); }} variant="outline" style={{ flex: 1, paddingVertical: 6 }} />
+                    </View>
+                    {phoneError && <Text style={{ color: colors.red, fontSize: 11 }}>{phoneError}</Text>}
+                    {phoneMsg   && <Text style={{ color: colors.green, fontSize: 11 }}>{phoneMsg}</Text>}
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: 0.58 }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : '#102A43', fontSize: 13, fontWeight: '500' }}>{p?.phone || '—'}</Text>
+                    {p?.canChangePhone ? (
+                      <TouchableOpacity onPress={() => setEditingPhone(true)}>
+                        <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Edit</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={{ color: colors.text3, fontSize: 11 }}>
+                        🔒 Editable in {p?.phoneChangeCooldownDaysLeft ?? 90}d
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </View>
+            </>
+          )}
         </View>
 
         {/* Verification */}
         <View style={[styles.card, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
           <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Verification Status</Text>
-          <ProfileRow isDark={isDark} label="KYC Status" value={p?.kycStatus?.replace(/_/g, ' ') || 'Not submitted'} />
+          <ProfileRow isDark={isDark} label="KYC Status" value={displayKycStatus?.replace(/_/g, ' ') || 'Not submitted'} />
           <View style={[styles.kycBadge, { borderColor: kycColor + '55', backgroundColor: kycColor + '15' }]}>
             <Text style={[styles.kycBadgeText, { color: kycColor }]}>
-              {p?.kycStatus === 'approved' ? '✓ Verified' : p?.kycStatus === 'pending' ? '⏳ Under Review' : '⚠ Not Verified'}
+              {displayKycStatus === 'approved' ? '✓ Verified' : displayKycStatus === 'pending' ? '⏳ Under Review' : '⚠ Not Verified'}
             </Text>
           </View>
         </View>

@@ -37,7 +37,7 @@ const inMemoryPushedNotifIds = new Set();
 
 export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match', showBack, highlightProfile = false, showNotification, showProfile = true }) {
   const navigation = useNavigation();
-  const { user, logout } = useAuth();
+  const { user, logout, profileHydrated } = useAuth();
   const { isDark, toggleTheme, colors: tc } = useTheme();
   const insets = useSafeAreaInsets();
   const [modalVisible, setModalVisible] = useState(false);
@@ -267,8 +267,16 @@ export default function TopHeader({ title = 'Hogo', subtitle = 'Find Your Match'
               </View>
               <View style={{ flex: 1, marginRight: 6 }}>
                 <Text style={[styles.userName, { color: isDark ? colors.text : "#102A43" }]} numberOfLines={1}>{user?.name || 'HOGO User'}</Text>
-                <Text style={[styles.userEmail, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>{user?.email}</Text>
-                {user?.college && <Text style={[styles.userCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>🏫 {user.college}</Text>}
+                {user?.email ? (
+                  <Text style={[styles.userEmail, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>{user.email}</Text>
+                ) : !profileHydrated ? (
+                  <Text style={[styles.userEmail, { color: isDark ? colors.text3 : '#64748b' }]} numberOfLines={1}>Syncing profile…</Text>
+                ) : null}
+                {user?.college ? (
+                  <Text style={[styles.userCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>🏫 {user.college}</Text>
+                ) : !profileHydrated ? (
+                  <Text style={[styles.userCollege, { color: isDark ? colors.text2 : '#475569' }]} numberOfLines={1}>🏫 Syncing campus…</Text>
+                ) : null}
               </View>
 
               {/* Native Light/Dark Theme Switch */}

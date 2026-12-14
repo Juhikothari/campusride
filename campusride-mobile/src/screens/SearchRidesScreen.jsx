@@ -108,7 +108,7 @@ function formatTimeInput(text) {
 }
 
 export default function SearchRidesScreen({ navigation }) {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, profileHydrated } = useAuth();
   const { isDark } = useTheme();
   const isSeeker  = user?.role === 'seeker' || user?.role === 'both';
   const isFemale  = user?.gender === 'female';
@@ -402,15 +402,20 @@ export default function SearchRidesScreen({ navigation }) {
       return;
     }
 
-    let currentKyc = user?.kycStatus;
-    if (currentKyc !== 'approved') {
+    let activeUser = user;
+    let currentKyc = activeUser?.kycStatus;
+    if (currentKyc !== 'approved' || !activeUser?.college) {
       try {
-        const kycRes = await api.getKycStatus().catch(() => null);
-        if (kycRes?.kycStatus) {
-          currentKyc = kycRes.kycStatus;
-        } else if (refreshUser) {
+        if (currentKyc !== 'approved') {
+          const kycRes = await api.getKycStatus().catch(() => null);
+          if (kycRes?.kycStatus) currentKyc = kycRes.kycStatus;
+        }
+        if ((!activeUser?.college || currentKyc !== 'approved') && refreshUser) {
           const refreshed = await refreshUser().catch(() => null);
-          if (refreshed?.kycStatus) currentKyc = refreshed.kycStatus;
+          if (refreshed) {
+            activeUser = refreshed;
+            if (refreshed.kycStatus) currentKyc = refreshed.kycStatus;
+          }
         }
       } catch {}
     }
@@ -421,7 +426,7 @@ export default function SearchRidesScreen({ navigation }) {
     }
 
     // Mandatory college check: at least ONE location must be their college
-    const collegeStr = (user?.college || '').trim().toLowerCase();
+    const collegeStr = (activeUser?.college || '').trim().toLowerCase();
     const pText = (pickup.label || '').toLowerCase();
     const dText = (drop.label || '').toLowerCase();
     const hasCollege = (collegeStr && (pText.includes(collegeStr) || dText.includes(collegeStr))) ||
@@ -430,7 +435,7 @@ export default function SearchRidesScreen({ navigation }) {
       pText.includes('gate') || dText.includes('gate');
 
     if (!hasCollege) {
-      setError(`Campus safety policy: Exactly one location (either pickup or drop-off) must be your college campus (${user?.college || 'campus'}).`);
+      setError(`Campus safety policy: Exactly one location (either pickup or drop-off) must be your college campus (${activeUser?.college || 'campus'}).`);
       return;
     }
 
@@ -470,8 +475,8 @@ export default function SearchRidesScreen({ navigation }) {
       if (!isFemale) results = (results || []).filter(r => !r.womenOnly);
 
       // College Isolation: do not show rides from other colleges unless first 3 letters match
-      if (user?.college) {
-        const myColl = user.college.trim().toLowerCase();
+      if (activeUser?.college) {
+        const myColl = activeUser.college.trim().toLowerCase();
         const myPrefix = myColl.replace(/[^a-z0-9]/g, '').slice(0, 3);
         results = (results || []).filter(r => {
           const rColl = (r.college || r.providerId?.college || '').trim().toLowerCase();
@@ -706,14 +711,14 @@ export default function SearchRidesScreen({ navigation }) {
               onPress={() => fillCollegeLocation('pickup')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {user.college.split(' ')[0]}</Text>
+              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Start at {(user?.college || 'Campus').split(' ')[0]}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.campusChip, { backgroundColor: isDark ? '#1B3047' : '#ffffff', borderColor: isDark ? '#26344d' : '#cbd5e1' }]}
               onPress={() => fillCollegeLocation('drop')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {user.college.split(' ')[0]}</Text>
+              <Text style={[styles.campusChipText, { color: isDark ? '#F8FAFC' : '#102A43' }]}>🏫 Drop at {(user?.college || 'Campus').split(' ')[0]}</Text>
             </TouchableOpacity>
           </View>
         )}

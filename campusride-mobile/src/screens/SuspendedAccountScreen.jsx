@@ -1,7 +1,7 @@
 // campusride-mobile/src/screens/SuspendedAccountScreen.jsx
 // Full lockout screen shown whenever an account is suspended or blocked.
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert as RNAlert } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, Modal, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert as RNAlert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -10,20 +10,40 @@ import { colors, spacing, radius } from '../theme';
 import * as api from '../services/api';
 
 export default function SuspendedAccountScreen() {
-  const { user, accountRestriction, logout } = useAuth();
+  const { user, accountRestriction, logout, refreshUser } = useAuth();
   const { isDark } = useTheme();
   const [supportModalVisible, setSupportModalVisible] = useState(false);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sentOk, setSentOk] = useState(false);
+  const [loadingReason, setLoadingReason] = useState(false);
 
   const isBlocked = accountRestriction?.status === 'blocked';
   const title = isBlocked ? 'Account Blocked' : 'Account Suspended';
   const icon = isBlocked ? '🚫' : '⛔';
+  const untilLabel = accountRestriction?.until
+    ? `Restriction active until ${new Date(accountRestriction.until).toLocaleDateString()}.`
+    : '';
   const reason = accountRestriction?.reason || (isBlocked
     ? 'This account has been blocked by campus administrators.'
     : 'Your account is currently suspended from HOGO.');
+
+  const fetchServerStatus = useCallback(async () => {
+    if (typeof refreshUser !== 'function') return;
+    setLoadingReason(true);
+    try {
+      await refreshUser();
+    } finally {
+      setLoadingReason(false);
+    }
+  }, [refreshUser]);
+
+  useEffect(() => {
+    if (!accountRestriction?.reason) {
+      fetchServerStatus();
+    }
+  }, [accountRestriction?.reason, fetchServerStatus]);
 
   const openSupport = () => {
     setSubject(isBlocked ? 'Account Blocked Appeal' : 'Account Suspension Review');
@@ -76,19 +96,40 @@ export default function SuspendedAccountScreen() {
           </View>
 
           <Text style={[styles.title, { color: '#ef4444' }]}>{title}</Text>
-          <Text style={[styles.subtitle, { color: isDark ? colors.text2 : '#475569' }]}>
-            {reason}
-          </Text>
+          {loadingReason && !accountRestriction?.reason ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing.md }}>
+              <ActivityIndicator size="small" color="#ef4444" />
+              <Text style={[styles.subtitle, { marginBottom: 0, color: isDark ? colors.text2 : '#475569' }]}>
+                Fetching status details from server…
+              </Text>
+            </View>
+          ) : (
+            <Text style={[styles.subtitle, { color: isDark ? colors.text2 : '#475569' }]}>
+              {reason}
+            </Text>
+          )}
+          {untilLabel ? (
+            <Text style={[styles.lockNote, { color: isDark ? colors.text2 : '#475569', fontWeight: '700' }]}>
+              {untilLabel}
+            </Text>
+          ) : null}
 
           <Text style={[styles.lockNote, { color: isDark ? colors.text3 : '#64748b' }]}>
             Access to rides, bookings, community chat, notifications actions, and all HOGO features is disabled while your account is {isBlocked ? 'blocked' : 'suspended'}.
           </Text>
 
           <Btn
+            label={loadingReason ? 'Checking status...' : '🔄 Refresh Status'}
+            onPress={fetchServerStatus}
+            disabled={loadingReason}
+            variant="outline"
+            style={{ width: '100%', marginTop: spacing.sm }}
+          />
+          <Btn
             label="📞 Contact Support"
             onPress={openSupport}
             variant="outline"
-            style={{ width: '100%', marginTop: spacing.md }}
+            style={{ width: '100%', marginTop: spacing.sm }}
           />
           <Btn
             label="Sign Out"

@@ -44,6 +44,7 @@ function extractRestrictionFromUser(u) {
 export function AuthProvider({ children }) {
   const [user, setUserState] = useState(null);
   const [accountRestriction, setAccountRestriction] = useState(null);
+  const [profileHydrated, setProfileHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [initDone, setInitDone] = useState(false);
 
@@ -51,14 +52,22 @@ export function AuthProvider({ children }) {
     if (token) await api.setToken(token);
     if (refreshToken) await api.setRefreshToken(refreshToken);
     if (nextUser) await api.setUser(nextUser);
-    setAccountRestriction(extractRestrictionFromUser(nextUser));
+    const restr = extractRestrictionFromUser(nextUser);
+    setAccountRestriction(restr);
+    if (restr) {
+      api.setStoredAccountRestriction(restr).catch(() => {});
+    }
     setUserState(nextUser);
+    if (nextUser && (nextUser.email || nextUser.college)) {
+      setProfileHydrated(true);
+    }
   };
 
   const logout = useCallback(() => {
     // 1. Immediately reset state so UI switches to Login screen with ZERO delay
     setAccountRestriction(null);
     setUserState(null);
+    setProfileHydrated(false);
     disconnectGlobalSocket();
 
     // 2. Perform all cleanup & unregistration asynchronously in background
@@ -68,7 +77,7 @@ export function AuthProvider({ children }) {
           api.removeToken().catch(() => {}),
           api.removeRefreshToken().catch(() => {}),
           api.removeUser().catch(() => {}),
-          AsyncStorage.removeItem('@cr_account_restriction').catch(() => {}),
+          api.clearStoredAccountRestriction().catch(() => {}),
           AsyncStorage.removeItem('@last_handled_notif_response_id').catch(() => {}),
           AsyncStorage.removeItem('@user_registered_vehicles_list').catch(() => {}),
         ]);
@@ -85,12 +94,13 @@ export function AuthProvider({ children }) {
         const restr = extractRestrictionFromUser(u);
         setAccountRestriction(restr);
         if (restr) {
-          AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+          api.setStoredAccountRestriction(restr).catch(() => {});
         } else {
-          AsyncStorage.removeItem('@cr_account_restriction').catch(() => {});
+          api.clearStoredAccountRestriction().catch(() => {});
         }
         await api.setUser(u);
         setUserState(u);
+        setProfileHydrated(true);
         return u;
       }
     } catch (e) {
@@ -101,7 +111,7 @@ export function AuthProvider({ children }) {
           until: e.suspendedUntil || null,
         };
         setAccountRestriction(restr);
-        AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+        api.setStoredAccountRestriction(restr).catch(() => {});
       } else if (e.status === 401) {
         logout();
       } else {
@@ -117,13 +127,14 @@ export function AuthProvider({ children }) {
       const deviceId = await getDeviceId();
       const data = await api.login({ email, password, deviceId, ...options });
       await saveAuth(data);
-      AsyncStorage.removeItem('@cr_account_restriction').catch(() => {});
+      api.clearStoredAccountRestriction().catch(() => {});
       try {
         const fullUser = await api.getMe();
         if (fullUser && (fullUser._id || fullUser.id)) {
           await api.setUser(fullUser);
           setAccountRestriction(extractRestrictionFromUser(fullUser));
           setUserState(fullUser);
+          setProfileHydrated(true);
         }
       } catch (err) {
         if (err.status === 403 && (err.suspended || err.blocked)) {
@@ -133,7 +144,7 @@ export function AuthProvider({ children }) {
             until: err.suspendedUntil || null,
           };
           setAccountRestriction(restr);
-          AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+          api.setStoredAccountRestriction(restr).catch(() => {});
         }
       }
       return data;
@@ -145,7 +156,7 @@ export function AuthProvider({ children }) {
           until: err.suspendedUntil || null,
         };
         setAccountRestriction(restr);
-        AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+        api.setStoredAccountRestriction(restr).catch(() => {});
       }
       throw err;
     } finally {
@@ -159,6 +170,7 @@ export function AuthProvider({ children }) {
       const deviceId = await getDeviceId();
       const data = await api.register({ ...fields, deviceId });
       await saveAuth(data);
+      setProfileHydrated(true);
       return data;
     } finally {
       setLoading(false);
@@ -170,7 +182,7 @@ export function AuthProvider({ children }) {
     return api.subscribeAccountRestriction((restr) => {
       if (restr) {
         setAccountRestriction(restr);
-        AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+        api.setStoredAccountRestriction(restr).catch(() => {});
       }
     });
   }, []);
@@ -188,26 +200,21 @@ export function AuthProvider({ children }) {
 
     (async () => {
       try {
-        // Purge any legacy plaintext credentials/PII from AsyncStorage BEFORE any auth call
+        // Purge any legacy plaintext credentials/PII/restriction reason from AsyncStorage BEFORE any auth call
         const purgeOk = await api.purgeLegacyPlaintextCredentials().catch(() => false);
         if (!purgeOk) {
           if (isMounted) setUserState(null);
           return;
         }
 
-        const [token, cachedUser, cachedRestrictionRaw] = await Promise.all([
+        const [token, cachedUser, cachedRestriction] = await Promise.all([
           api.getToken().catch(() => ''),
           api.getUser().catch(() => null),
-          AsyncStorage.getItem('@cr_account_restriction').catch(() => null),
+          api.getStoredAccountRestriction().catch(() => null),
         ]);
 
-        let cachedRestriction = null;
-        if (cachedRestrictionRaw) {
-          try { cachedRestriction = JSON.parse(cachedRestrictionRaw); } catch {}
-        }
-
         if (token) {
-          // Immediately hydrate persisted user & restriction state so cold Render wakeup doesn't flash Login
+          // Immediately hydrate persisted minimal user & { status, until } restriction state so cold Render wakeup doesn't flash Login
           if (cachedUser && isMounted) {
             setUserState(cachedUser);
             setAccountRestriction(cachedRestriction || extractRestrictionFromUser(cachedUser));
@@ -226,12 +233,13 @@ export function AuthProvider({ children }) {
               const restr = extractRestrictionFromUser(u);
               setAccountRestriction(restr);
               if (restr) {
-                AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+                api.setStoredAccountRestriction(restr).catch(() => {});
               } else {
-                AsyncStorage.removeItem('@cr_account_restriction').catch(() => {});
+                api.clearStoredAccountRestriction().catch(() => {});
               }
               await api.setUser(u);
               setUserState(u);
+              setProfileHydrated(true);
             } else if (isMounted && !cachedUser) {
               logout();
             }
@@ -248,10 +256,10 @@ export function AuthProvider({ children }) {
                 until: e.suspendedUntil || null,
               };
               setAccountRestriction(restr);
-              AsyncStorage.setItem('@cr_account_restriction', JSON.stringify(restr)).catch(() => {});
+              api.setStoredAccountRestriction(restr).catch(() => {});
               if (!cachedUser) setUserState({ suspended: !e.blocked, blocked: !!e.blocked });
             } else if (cachedUser) {
-              // Network timeout / Render cold start: keep user signed in
+              // Network timeout / Render cold start: keep user signed in with minimal non-PII cache until hydrated
               setUserState(cachedUser);
             }
           }
@@ -286,7 +294,7 @@ export function AuthProvider({ children }) {
   }, [user?._id, user?.id, accountRestriction, user?.suspended, user?.blocked, user?.isBlocked]);
 
   return (
-    <AuthContext.Provider value={{ user, accountRestriction, loading, initDone, loginUser, registerUser, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, accountRestriction, profileHydrated, loading, initDone, loginUser, registerUser, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
