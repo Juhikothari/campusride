@@ -17,7 +17,7 @@
     ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.campusride.app",
+      "bundleIdentifier": "com.hogo.myapp",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "HOGO needs your location to match you with rides near your campus.",
         "NSLocationAlwaysUsageDescription": "HOGO needs background location to track your active ride.",
@@ -30,7 +30,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F4F7FA"
       },
-      "package": "com.campusride.app",
+      "package": "com.hogo.myapp",
       "versionCode": 250,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
