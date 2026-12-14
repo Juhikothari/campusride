@@ -1088,56 +1088,80 @@ export default function LiveTrackingScreen({ navigation, route }) {
     const isMatch = (a, b) => {
       if (!a || !b) return false;
       if (a.lat != null && b.lat != null && a.lng != null && b.lng != null) {
-        return Math.abs(a.lat - b.lat) < 0.001 && Math.abs(a.lng - b.lng) < 0.001;
+        const distKm = haversineDistKm(a.lat, a.lng, b.lat, b.lng);
+        if (Number.isFinite(distKm) && distKm <= 0.5) return true;
+        if (Math.abs(a.lat - b.lat) < 0.005 && Math.abs(a.lng - b.lng) < 0.005) return true;
       }
       const aStr = (a.address || (typeof a === 'string' ? a : '')).trim().toLowerCase();
       const bStr = (b.address || (typeof b === 'string' ? b : '')).trim().toLowerCase();
       if (aStr && bStr) {
-        return aStr === bStr || aStr.includes(bStr) || bStr.includes(aStr);
+        if (aStr === bStr || aStr.includes(bStr) || bStr.includes(aStr)) return true;
+        const collegeSlugs = ['rnsit', 'rvce', 'bmsce', 'msrit', 'pesu', 'dsce', 'jssate', 'sjce', 'nie'];
+        if (collegeSlugs.some(slug => aStr.includes(slug) && bStr.includes(slug))) return true;
       }
       return false;
     };
 
-    // Provider origin: Provider's ride start location (or current live GPS if start missing)
-    const origin = extractPt(rideInfo?.pickup) ||
-      (pickupCoords ? { lat: pickupCoords.latitude, lng: pickupCoords.longitude } : null) ||
-      (userLat && userLng ? { lat: userLat, lng: userLng } : null);
+    // Guard against bogus / corrupted coordinates far from the provider route (> 200 km)
+    const isSaneCoordinate = (pt, anchor) => {
+      if (!pt || pt.lat == null || pt.lng == null) return false;
+      if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) return false;
+      if (Math.abs(pt.lat) < 0.01 && Math.abs(pt.lng) < 0.01) return false;
+      if (anchor && anchor.lat != null && anchor.lng != null) {
+        const dist = haversineDistKm(pt.lat, pt.lng, anchor.lat, anchor.lng);
+        if (Number.isFinite(dist) && dist > 200) return false;
+      }
+      return true;
+    };
 
-    // Provider destination: Always use provider's final ride destination at the end of Google Maps route
+    // Provider origin: Current live GPS if available, else ride start pickup
+    const liveOrigin = (userLat && userLng)
+      ? { lat: Number(userLat), lng: Number(userLng) }
+      : (effectiveDriverCoords?.latitude && effectiveDriverCoords?.longitude
+          ? { lat: Number(effectiveDriverCoords.latitude), lng: Number(effectiveDriverCoords.longitude) }
+          : null);
+    const origin = liveOrigin ||
+      extractPt(rideInfo?.pickup) ||
+      (pickupCoords ? { lat: pickupCoords.latitude, lng: pickupCoords.longitude } : null);
+
+    // Provider destination: Always use provider's final ride destination with valid coordinates
     const dropPt = extractPt(rideInfo?.drop);
-    const destination = dropPt
+    const destination = (dropPt && dropPt.lat != null && dropPt.lng != null)
       ? { lat: dropPt.lat, lng: dropPt.lng, address: dropPt.address }
       : (dropCoords ? { lat: dropCoords.latitude, lng: dropCoords.longitude, address: rideInfo?.drop?.address || '' } : null) ||
         (rideInfo?.drop?.address ? { address: rideInfo.drop.address } : null);
 
+    const anchorPt = (destination && destination.lat != null) ? destination : origin;
     const acceptedSeekers = (rideInfo?.passengers || []).filter(p => p.status === 'accepted');
 
-    // 1. Gather ALL distinct seeker pickup points (never drop Seeker 1 just because it equals ride start origin)
+    // 1. Gather ALL distinct waiting seeker pickup points with valid coordinates
     const pickupWaypoints = [];
     for (const p of acceptedSeekers) {
-      const loc = extractPt(p.pickupLocation || p.seeker?.pickupLocation || p.pickup);
-      if (!loc) continue;
+      if (p.stopStatus === 'picked_up' || p.stopStatus === 'dropped') continue;
+      const loc = extractPt(p.pickupLocation || p.pickup || p.seeker?.pickupLocation);
+      if (!isSaneCoordinate(loc, anchorPt)) continue;
       if (isMatch(loc, destination)) continue;
       if (pickupWaypoints.some(existing => isMatch(existing, loc))) continue;
       pickupWaypoints.push(loc);
     }
 
-    // 2. Gather distinct seeker drop points before provider's final destination
+    // 2. Gather distinct off-campus seeker drop points that genuinely differ from provider's destination
     const dropWaypoints = [];
     for (const p of acceptedSeekers) {
-      const loc = extractPt(p.dropLocation || p.seeker?.dropLocation || p.drop);
-      if (!loc) continue;
+      if (p.stopStatus === 'dropped') continue;
+      const loc = extractPt(p.dropLocation || p.drop || p.seeker?.dropLocation);
+      if (!isSaneCoordinate(loc, anchorPt)) continue;
       if (isMatch(loc, destination)) continue;
       if (pickupWaypoints.some(existing => isMatch(existing, loc))) continue;
       if (dropWaypoints.some(existing => isMatch(existing, loc))) continue;
       dropWaypoints.push(loc);
     }
 
-    // One common route in Google Maps: Current Location -> Seeker Pickups -> Seeker Drops -> Provider Final Destination
+    // Common route in Google Maps: Origin -> Seeker Pickups -> Distinct Seeker Drops -> Final Destination
     const orderedWaypoints = [...pickupWaypoints, ...dropWaypoints];
 
     openGoogleMaps({
-      origin: null,
+      origin,
       destination,
       waypoints: orderedWaypoints,
       travelmode: 'driving',
@@ -1542,36 +1566,6 @@ export default function LiveTrackingScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
 
-            {locationBlocked && (
-              <TouchableOpacity
-                onPress={() => requestDeviceLocationAccess(true)}
-                activeOpacity={0.85}
-                style={{
-                  backgroundColor: isDark ? 'rgba(0, 168, 150,0.14)' : '#fffbeb',
-                  borderWidth: 1,
-                  borderColor: colors.accent,
-                  borderRadius: radius.md,
-                  paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  marginBottom: 10,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '800' }}>📍 Location Access Required</Text>
-                  <Text style={{ color: isDark ? colors.text2 : '#475569', fontSize: 11, marginTop: 2 }}>
-                    {locationMessage || 'Turn on phone location for live start point & GPS movement.'}
-                  </Text>
-                </View>
-                <View style={{ backgroundColor: colors.accent, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6 }}>
-                  <Text style={{ color: '#000', fontSize: 11, fontWeight: '800' }}>Enable →</Text>
-                </View>
-              </TouchableOpacity>
-            )}
-
             {/* Interactive Native MapLibre + OSM Map (Rapido-style pickup view for seekers before pickup) */}
             {(() => {
               const mb = rideInfo?.myBooking || null;
@@ -1625,6 +1619,28 @@ export default function LiveTrackingScreen({ navigation, route }) {
                     driverLocation={mapDriverProp}
                     followDriver={followDriver}
                     onFollowChange={setFollowDriver}
+                    locationBlocked={locationBlocked}
+                    onRecenter={async () => {
+                      const granted = await requestDeviceLocationAccess(true);
+                      if (!granted) return;
+                      try {
+                        const pos = await Location.getCurrentPositionAsync({
+                          accuracy: Location.Accuracy.High,
+                        }).catch(() => Location.getLastKnownPositionAsync().catch(() => null));
+                        if (pos?.coords) {
+                          setUserLat(pos.coords.latitude);
+                          setUserLng(pos.coords.longitude);
+                          setLocationBlocked(false);
+                          setLocationMessage('');
+                          if (isDriver && activeRideId) {
+                            api.updateLocation(activeRideId, {
+                              lat: pos.coords.latitude,
+                              lng: pos.coords.longitude,
+                            }).catch(() => {});
+                          }
+                        }
+                      } catch {}
+                    }}
                     driverStale={driverStale}
                     extraPickups={mbPickedUp ? mapExtraPickups : []}
                     extraDrops={mbPickedUp ? mapExtraDrops : []}

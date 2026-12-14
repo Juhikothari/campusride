@@ -25,11 +25,16 @@ function formatPoint(pt) {
     }
   }
   if (lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
-    const nLat = Number(lat);
-    const nLng = Number(lng);
-    if (Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01) {
-      // Prefer exact coordinates when available so Google Maps always routes cleanly to every waypoint and final destination
-      return nLat > 50 && nLng < 40 ? `${nLng},${nLat}` : `${nLat},${nLng}`;
+    let nLat = Number(lat);
+    let nLng = Number(lng);
+    if (nLat > 50 && nLng < 40) {
+      const tmp = nLat;
+      nLat = nLng;
+      nLng = tmp;
+    }
+    if ((Math.abs(nLat) > 0.01 || Math.abs(nLng) > 0.01) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180) {
+      // Strictly use verified decimal coordinates so Google Maps never geocodes short street names to wrong cities
+      return `${nLat.toFixed(6)},${nLng.toFixed(6)}`;
     }
   }
   return addr || '';
@@ -74,7 +79,7 @@ export async function openGoogleMaps({
       : [];
 
     if (validWaypoints.length > 0) {
-      params += `&waypoints=${validWaypoints.map(encodeURIComponent).join('|')}`;
+      params += `&waypoints=${encodeURIComponent(validWaypoints.join('|'))}`;
     }
 
     // Standard Google Maps Directions URL opens the route overview with the Start navigation button

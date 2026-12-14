@@ -22,8 +22,8 @@ import {
   computeLngLatBounds,
 } from '../config/mapConfig';
 
-function GpsCrosshairGlyph({ active = false }) {
-  const c = active ? '#142536' : '#007F73';
+function GpsCrosshairGlyph({ active = false, warning = false }) {
+  const c = active ? '#142536' : (warning ? '#f59e0b' : '#007F73');
   return (
     <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 12, height: 12, borderRadius: 6, borderWidth: 1.8, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
@@ -62,6 +62,7 @@ export default function LiveMapView({
   followDriver = false,
   onFollowChange,
   driverStale = false,
+  locationBlocked = false,
   height = 280,
   interactive = true,
   inModal = false,
@@ -582,12 +583,13 @@ export default function LiveMapView({
           activeOpacity={0.85}
           style={[
             styles.singleLocateBtn,
+            locationBlocked && { borderColor: '#f59e0b' },
             followDriver && styles.singleLocateBtnActive,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Recenter map and toggle follow"
+          accessibilityLabel={locationBlocked ? 'Enable phone location and recenter map' : 'Recenter map and toggle follow'}
         >
-          <GpsCrosshairGlyph active={followDriver} />
+          <GpsCrosshairGlyph active={followDriver} warning={locationBlocked} />
         </TouchableOpacity>
       )}
 

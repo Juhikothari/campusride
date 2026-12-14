@@ -1560,9 +1560,6 @@ export default function DashboardScreen({ navigation }) {
 
                   {activeTrip.myStopStatus === 'picked_up' || activeTrip.myStopStatus === 'dropped' ? (
                     <View style={{ gap: 8 }}>
-                      <View style={{ backgroundColor: 'rgba(0, 168, 150,0.12)', borderWidth: 1, borderColor: '#007F73', borderRadius: radius.md, padding: 10, alignItems: 'center' }}>
-                        <Text style={{ color: '#007F73', fontSize: 12.5, fontWeight: '800' }}>🚀 Trip In Progress — En Route to Destination</Text>
-                      </View>
                       <TouchableOpacity
                         style={{
                           backgroundColor: colors.accent,

@@ -437,3 +437,17 @@ test('OLA MAPS LIMITS: Distance Matrix enforces max 50 pairs (5x10 passes, 51 & 
   );
   assert.equal(upstreamCalled, false);
 });
+
+test('GOOGLE MAPS WAYPOINTS: stopOrder buildGoogleMapsUrl uses exact decimal coordinates instead of ambiguous address strings', () => {
+  const { buildGoogleMapsUrl } = require('../routing/stopOrder');
+  const url = buildGoogleMapsUrl([
+    { lat: 12.9312, lng: 77.5123, address: 'Start' },
+    { lat: 12.9271, lng: 77.5162, address: 'Gopalan Arcade Mall' },
+    { lat: 12.9195, lng: 77.5188, address: 'Music Band, NIL' },
+    { lat: 12.9004, lng: 77.5186, address: '768, next to RNSIT' },
+  ]);
+  assert.ok(url);
+  assert.doesNotMatch(decodeURIComponent(url), /Music Band|NIL|768, next to RNSIT/);
+  assert.match(decodeURIComponent(url), /destination=12\.900400,77\.518600/);
+  assert.match(decodeURIComponent(url), /waypoints=12\.927100,77\.516200\|12\.919500,77\.518800/);
+});

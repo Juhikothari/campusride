@@ -228,13 +228,18 @@ async function planStops({ ride, bookings, from, capacity = Infinity, withGeomet
 // Opens Google Maps with every stop in the optimised order (no API key needed).
 function buildGoogleMapsUrl(stops) {
   if (!stops || stops.length < 2) return null;
-  const isGeneric = (addr) => !addr ||
-    /^(selected location|current location|start location|destination|pickup spot|drop spot|start|drop)$/i.test(String(addr).trim()) ||
-    /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(String(addr).trim());
-
-  const f = (s) => (s.address && !isGeneric(s.address)) ? String(s.address).trim() : `${s.lat},${s.lng}`;
+  const f = (s) => {
+    const lat = Number(s?.lat);
+    const lng = Number(s?.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)) {
+      const fixedLat = lat > 50 && lng < 40 ? lng : lat;
+      const fixedLng = lat > 50 && lng < 40 ? lat : lng;
+      return `${fixedLat.toFixed(6)},${fixedLng.toFixed(6)}`;
+    }
+    return String(s?.address || '').trim();
+  };
   const destination = f(stops[stops.length - 1]);
-  const waypoints = stops.slice(1, -1).map(f).join('|');
+  const waypoints = stops.slice(1, -1).map(f).filter(Boolean).join('|');
   // Omit static origin so Google Maps starts from current GPS ("Your Location") with Start navigation enabled
   let url = `https://www.google.com/maps/dir/?api=1` +
     `&destination=${encodeURIComponent(destination)}&travelmode=driving`;
