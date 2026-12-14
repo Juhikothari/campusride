@@ -7155,3 +7155,46 @@ test('TASK 3 (Cached User & Restriction PII Minimization): /auth/me hydrates ful
     await User.deleteOne({ _id: suspendedUser._id });
   }
 });
+
+test('GRANT ADMIN SCRIPT: moved to scripts/, requires explicit --email, defaults to dry-run, warns to delete, and not in package.json', async () => {
+  const rootPath = path.resolve(__dirname, '..');
+  assert.equal(fs.existsSync(path.join(rootPath, 'grant_hogo_admin.js')), false, 'Legacy backend/grant_hogo_admin.js must be removed');
+  const scriptPath = path.join(rootPath, 'scripts', 'grant_hogo_admin.js');
+  assert.equal(fs.existsSync(scriptPath), true);
+
+  const scriptSrc = fs.readFileSync(scriptPath, 'utf8');
+  assert.equal(scriptSrc.includes('admin@hogo.company'), false, 'Script must not hardcode any operator email');
+
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(rootPath, 'package.json'), 'utf8'));
+  assert.equal(Object.values(pkgJson.scripts || {}).some((v) => String(v).includes('grant_hogo_admin')), false);
+
+  const { parseGrantAdminArgs, grantHogoAdmin } = require('../scripts/grant_hogo_admin');
+  assert.throws(() => parseGrantAdminArgs([]), /Usage:.*--email/i);
+  const parsedDry = parseGrantAdminArgs(['--email', 'TempOp@Rnsit.ac.in']);
+  assert.equal(parsedDry.email, 'tempop@rnsit.ac.in');
+  assert.equal(parsedDry.dryRun, true);
+
+  const targetUser = await User.create({
+    name: 'Temp Operator',
+    email: `grant_op_${Date.now()}@rnsit.ac.in`,
+    password: '$2b$12$teststaticplaceholderhashvalue1234567890123456789012',
+    phone: `9166${String(Date.now()).slice(-6)}`,
+    college: 'RNS Institute of Technology',
+    role: 'seeker',
+  });
+  try {
+    const logs = [];
+    const res = await grantHogoAdmin({
+      email: targetUser.email,
+      dryRun: true,
+      logger: { log: (m) => logs.push(String(m)) },
+    });
+    assert.equal(res.dryRun, true);
+    assert.equal(res.applied, false);
+    const afterDry = await User.findById(targetUser._id);
+    assert.equal(afterDry.role, 'seeker');
+    assert.match(logs.join('\n'), /Delete backend\/scripts\/grant_hogo_admin\.js after use/i);
+  } finally {
+    await User.deleteOne({ _id: targetUser._id });
+  }
+});
