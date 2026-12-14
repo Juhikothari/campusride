@@ -16,7 +16,7 @@ This policy defines the retention schedules, secure disposal criteria, automated
 | Entity / Collection | Data Categories | Active Period | Post-Active Retention | Final Disposal Method |
 |---|---|---|---|---|
 | **`User` Records** | Name, USN, college, email, phone, role | Active student tenure | 90 days after account closure | Cryptographic erasure / Soft-delete with PII scrub |
-| **`User.kycDocuments`** | Aadhaar, DL, College ID images, selfies | While review pending or active verified account | 90 days following account closure | Direct Cloudinary secure API deletion + DB field wipe |
+| **`User.kycDocuments`** | College ID, Driving License (providers), selfies (Aadhaar NOT collected) | While review pending or active verified account | 90 days following account closure | Encrypted disk wipe (`purge_aadhar.js` / KYC unlink) + DB field wipe |
 | **`Ride` Records** | Pickup, drop, date, time, vehicle, cost, seats | Active ride lifecycle | 365 days post-completion | Anonymized for route analytics; PII decoupled |
 | **`Tracking` Telemetry** | High-frequency GPS coordinates, breadcrumbs | Active ride duration | 30 days post-ride | Hard deletion via automated MongoDB TTL index |
 | **`Chat` Messages** | Private ride messages between rider & driver | Active ride lifecycle | 60 days post-ride | Hard deletion via automated background cron |

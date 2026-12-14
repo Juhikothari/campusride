@@ -582,23 +582,6 @@ export function AdminDashboardScreen({ navigation }) {
 
                         {/* Document inspection list */}
                         <View style={{ gap: 8, marginBottom: 14 }}>
-                          {docs.aadhar ? (
-                            <TouchableOpacity
-                              onPress={() => setPreviewDoc({ title: `Aadhar Card — ${name}`, url: docs.aadhar })}
-                              style={styles.docInspectBtn}
-                              activeOpacity={0.8}
-                            >
-                              <Text style={{ fontSize: 15 }}>🪪</Text>
-                              <Text style={styles.docInspectText}>Aadhar Card</Text>
-                              <Text style={styles.docInspectAction}>Tap to view ↗</Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <View style={[styles.docInspectBtn, { opacity: 0.5 }]}>
-                              <Text style={{ fontSize: 15 }}>🪪</Text>
-                              <Text style={styles.docInspectText}>Aadhar: Not uploaded</Text>
-                            </View>
-                          )}
-
                           {docs.collegeIdCard ? (
                             <TouchableOpacity
                               onPress={() => setPreviewDoc({ title: `College ID Card — ${name}`, url: docs.collegeIdCard })}
@@ -735,7 +718,7 @@ export function AdminDashboardScreen({ navigation }) {
                   </View>
                 ) : (
                   filteredUsers.map(u => {
-                    const hasDocs = !!(u.kycDocuments?.aadhar || u.kycDocuments?.collegeIdCard || u.kycDocuments?.drivingLicense || u.kycDocuments?.vehicleNumber || (u.vehicles && u.vehicles.length > 0));
+                    const hasDocs = !!(u.kycDocuments?.collegeIdCard || u.kycDocuments?.drivingLicense || u.kycDocuments?.vehicleNumber || (u.vehicles && u.vehicles.length > 0));
                     const isExpanded = !!expandedUserDocs[u._id];
 
                     return (
@@ -814,23 +797,6 @@ export function AdminDashboardScreen({ navigation }) {
                         {/* Expanded documents view */}
                         {isExpanded && (
                           <View style={{ marginTop: 10, padding: 10, backgroundColor: '#0a0f18', borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, gap: 8 }}>
-                            {u.kycDocuments?.aadhar ? (
-                              <TouchableOpacity
-                                onPress={() => setPreviewDoc({ title: `Aadhar Card — ${u.name}`, url: u.kycDocuments.aadhar })}
-                                style={styles.docInspectBtn}
-                                activeOpacity={0.8}
-                              >
-                                <Text style={{ fontSize: 15 }}>🪪</Text>
-                                <Text style={styles.docInspectText}>Aadhar Card</Text>
-                                <Text style={styles.docInspectAction}>Tap to view ↗</Text>
-                              </TouchableOpacity>
-                            ) : (
-                              <View style={[styles.docInspectBtn, { opacity: 0.5 }]}>
-                                <Text style={{ fontSize: 15 }}>🪪</Text>
-                                <Text style={styles.docInspectText}>Aadhar: Not uploaded</Text>
-                              </View>
-                            )}
-
                             {u.kycDocuments?.collegeIdCard ? (
                               <TouchableOpacity
                                 onPress={() => setPreviewDoc({ title: `College ID Card — ${u.name}`, url: u.kycDocuments.collegeIdCard })}
@@ -1019,7 +985,7 @@ export function AdminDashboardScreen({ navigation }) {
                 <View style={{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 16, marginBottom: 16 }}>
                   <Text style={{ color: colors.accent, fontSize: 14, fontWeight: '800', marginBottom: 6 }}>🛡️ Campus Safety Governance</Text>
                   <Text style={{ color: colors.text2, fontSize: 12, lineHeight: 18 }}>
-                    • Only verified students with approved institutional KYC (Aadhar + College ID) can offer or seek rides.{'\n'}
+                    • Only verified students with approved institutional KYC (College ID + Live Selfie; Driving License for providers) can offer or seek rides.{'\n'}
                     • All provider vehicles require verified RC plate numbers.{'\n'}
                     • Stale rides are automatically cancelled after 3 hours of inactivity.{'\n'}
                     • Rides only match within verified corridor routes and college campuses.
@@ -1258,24 +1224,6 @@ export function AdminDashboardScreen({ navigation }) {
                     <View style={[styles.docInspectBtn, { opacity: 0.5 }]}>
                       <Text style={{ fontSize: 15 }}>🎓</Text>
                       <Text style={styles.docInspectText}>College ID: Not uploaded</Text>
-                    </View>
-                  )}
-
-                  {/* Aadhar Card */}
-                  {selectedUserDetail?.kycDocuments?.aadhar ? (
-                    <TouchableOpacity
-                      onPress={() => setPreviewDoc({ title: `Aadhar Card — ${selectedUserDetail.name}`, url: selectedUserDetail.kycDocuments.aadhar })}
-                      style={styles.docInspectBtn}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={{ fontSize: 15 }}>🆔</Text>
-                      <Text style={styles.docInspectText}>Aadhar Card</Text>
-                      <Text style={styles.docInspectAction}>Tap to view ↗</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <View style={[styles.docInspectBtn, { opacity: 0.5 }]}>
-                      <Text style={{ fontSize: 15 }}>🆔</Text>
-                      <Text style={styles.docInspectText}>Aadhar: Not uploaded</Text>
                     </View>
                   )}
 

@@ -45,8 +45,7 @@ const SYNONYMS = {
   plate: ['vehicle', 'registration'],
   rc: ['vehicle', 'registration'],
   license: ['kyc', 'driving'],
-  aadhar: ['aadhaar', 'kyc', 'identity'],
-  aadhaar: ['kyc', 'identity'],
+  collegeid: ['kyc', 'identity', 'college'],
   document: ['kyc', 'college'],
   selfie: ['kyc', 'photo', 'profile', 'register'],
   // Location & Maps

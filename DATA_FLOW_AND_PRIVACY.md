@@ -11,7 +11,7 @@
 | Data Category | Examples | Storage Location | Sensitivity | Access Rules |
 |---|---|---|---|---|
 | **Identity & Authentication** | Email, Hashed Passwords, Session Seeds, Device IDs | MongoDB `users` collection | **CRITICAL** | Passwords hashed via bcrypt (`cost 10`). Never exposed in API responses (`.select('-password -currentSessionSeed')`). |
-| **Government & College Identity** | College ID, Driving License, Selfie, Aadhar | Private disk storage (`uploads/kyc_private/`) | **RESTRICTED** | Never publicly accessible. Accessible strictly by document owner or verified Admin. Expiring 15-minute signed links. |
+| **Government & College Identity** | College ID Card, Driving License, Live Selfie (Aadhaar is NOT collected) | Private disk storage (`uploads/kyc_private/`) | **RESTRICTED** | Never publicly accessible. Accessible strictly by document owner or verified Admin. Expiring 15-minute signed links. |
 | **Contact Data** | Phone number, Emergency Contacts | MongoDB `users` collection | **CONFIDENTIAL** | Stripped from public user profile. Visible only to account owner and verified Admin. Never leaked to unrelated campus users. |
 | **Ride Coordination Data** | Name, College, USN, Gender, Vehicle Model | MongoDB `users` & `rides` | **INTERNAL / RIDE SCOPED** | Co-participants on active rides can view USN and gender for campus verification. Phone number and personal email remain private. |
 | **Geo-Location & Live GPS** | Lat/Lng coordinates, Route points | MongoDB `rides` & Socket.IO | **CONFIDENTIAL** | Live GPS coordinates are broadcast strictly to verified ride participants in room `ride-{rideId}`. Non-participants receive 403 Forbidden. |

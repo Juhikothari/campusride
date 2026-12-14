@@ -14,7 +14,7 @@ HOGO ("CampusRide", "we", "us", or "our") operates a peer-to-peer campus ride-po
 
 ### 2.1 Information Provided Directly by You
 - **Identity & Contact Details:** Full legal name, institutional email address (`@college.ac.in`), personal phone number, University Seat Number (USN), and emergency contact phone numbers.
-- **Verification & KYC Documents:** College Identity Card, Government Identity (Aadhaar or Driving License), and a live verification selfie.
+- **Verification & KYC Documents:** College Identity Card, Driving License (for ride providers), and a live verification selfie. HOGO does **not** collect Aadhaar numbers or Aadhaar card documents.
 - **Vehicle Information (For Providers):** Vehicle Registration Number (RC), model/make, vehicle type (Bike, Car, SUV, XUV), and vehicle registration images.
 
 ### 2.2 Data Collected Automatically During App Usage

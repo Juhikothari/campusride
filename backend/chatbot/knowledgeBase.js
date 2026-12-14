@@ -43,7 +43,7 @@ const KNOWLEDGE_SECTIONS = [
   {
     id: 'kyc-verification',
     topic: 'KYC Verification',
-    keywords: ['kyc', 'verification', 'documents', 'driving license', 'aadhaar', 'selfie', 'approve', 'rejected', 'pending'],
+    keywords: ['kyc', 'verification', 'documents', 'driving license', 'college id', 'selfie', 'approve', 'rejected', 'pending'],
     content: `KYC Verification (Menu > KYC Verification):
 • Providers (and "Both" role users wanting to offer rides) must have KYC status "approved" before creating rides.
 • Required documents: College ID Card photo and front-camera Selfie (mandatory), plus Driving License and Vehicle details for ride providers. Files must be JPEG, PNG, or WebP under 5MB and are stored privately.

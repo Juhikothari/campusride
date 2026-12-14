@@ -228,13 +228,6 @@ export function AdminKYCScreen() {
                 <Text style={styles.noDocText}>No college ID card uploaded</Text>
               )}
 
-              <Text style={styles.docLabel}>Aadhaar Card</Text>
-              {selected?.aadhaarUrl ? (
-                <Image source={{ uri: selected?.aadhaarUrl }} style={styles.docImage} resizeMode="contain" />
-              ) : (
-                <Text style={styles.noDocText}>No Aadhaar document uploaded</Text>
-              )}
-
               {selected?.drivingLicenseUrl ? (
                 <>
                   <Text style={styles.docLabel}>Driving License</Text>
@@ -254,7 +247,7 @@ export function AdminKYCScreen() {
                 <View style={styles.decisionBlock}>
                   <Text style={styles.docLabel}>Rejection Presets (if rejecting)</Text>
                   {[
-                    'Aadhaar image unclear',
+                    'College ID image unclear',
                     'College ID expired',
                     'Selfie does not match ID',
                     'Documents belong to different person',

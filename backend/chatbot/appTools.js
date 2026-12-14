@@ -2,7 +2,7 @@
 // Authenticated, user-scoped read-only HOGO app queries for chatbot personalization.
 // Security guarantees:
 // - Strictly uses verified req.user.userId from auth middleware (never client-supplied userId).
-// - Never exposes email, USN, Aadhaar, raw KYC file paths/URLs, passwords, or session seeds.
+// - Never exposes email, USN, raw KYC file paths/URLs, passwords, or session seeds.
 // - Strictly read-only (AI cannot approve KYC, modify bookings, or cancel rides).
 
 const mongoose = require('mongoose');

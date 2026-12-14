@@ -69,3 +69,4 @@
 - [x] Authenticated Cloudinary media assets persisted in `MediaAsset` with strict ownership/visibility/KYC/reports-admin policy in `GET /api/media/signed-url` (`180s` short-lived URLs) and `DELETE /api/media/asset` soft-revocation (`VERSION 23 P1`).
 - [x] Socket.IO authorization reconciliation fails closed on DB/resolver exceptions (`failCloseSocket` / `RECONCILE_FAIL_CLOSED`), stripping privileged & unverified `college-*` rooms and forcing disconnect (`VERSION 23 P1`).
 - [x] Community posts, Walk Together, and College Chat enforce KYC approval (`403 KYC_REQUIRED`) and isolate post-signup chat history (`createdAt >= user.createdAt`).
+- [x] Aadhaar collection completely removed across backend schemas/endpoints, mobile screens, and admin viewers (`aadhar`/`aadhaar` docTypes rejected with HTTP `400`); Aadhaar is not collected (`backend/scripts/purge_aadhar.js` handles safe idempotent cleanup of legacy records).

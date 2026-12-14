@@ -28,7 +28,7 @@ const kycDocumentSchema = new mongoose.Schema({
   },
   docType: {
     type: String,
-    enum: ['collegeIdCard', 'drivingLicense', 'aadhar', 'selfie', 'vehiclePhoto'],
+    enum: ['collegeIdCard', 'drivingLicense', 'selfie', 'vehiclePhoto'],
     required: true
   },
   storedRef: {

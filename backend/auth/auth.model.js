@@ -27,7 +27,6 @@ const userSchema = new mongoose.Schema({
 },
 
 kycDocuments: {
-  aadhar: String,
   drivingLicense: String,
   collegeIdCard: String
 }

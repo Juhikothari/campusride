@@ -92,7 +92,7 @@ async function migrateLegacyKyc({ dryRun = false } = {}) {
   const users = await User.find({ 'kycDocuments': { $ne: null } });
   console.log(`[KYC Migration] Found ${users.length} users with kycDocuments records. Dry run: ${dryRun}`);
 
-  const docTypes = ['aadhar', 'collegeIdCard', 'drivingLicense', 'selfie', 'vehiclePhoto'];
+  const docTypes = ['collegeIdCard', 'drivingLicense', 'selfie', 'vehiclePhoto'];
   const summary = {
     totalUsers: users.length,
     documentsInspected: 0,

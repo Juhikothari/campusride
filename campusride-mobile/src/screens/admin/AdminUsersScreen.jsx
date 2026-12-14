@@ -441,38 +441,10 @@ export function AdminUsersScreen({ navigation }) {
                   )}
                 </View>
 
-                {/* 3. Aadhaar Card */}
+                {/* 3. Driving License */}
                 <View style={styles.docItemCard}>
                   <View style={styles.docHeaderRow}>
-                    <Text style={styles.docTitle}>🪪 3. Government Aadhaar Document</Text>
-                    <Text style={selectedUser?.aadhaarUrl ? styles.docUploadedText : styles.docMissingText}>
-                      {selectedUser?.aadhaarUrl ? '✓ Uploaded' : '✕ Missing'}
-                    </Text>
-                  </View>
-                  {selectedUser?.aadhaarUrl ? (
-                    <TouchableOpacity
-                      onPress={() => openDoc('Aadhaar Document', selectedUser.aadhaarUrl)}
-                      style={styles.docImgWrap}
-                      activeOpacity={0.85}
-                    >
-                      <Image
-                        source={{ uri: selectedUser.aadhaarUrl }}
-                        style={styles.docThumbnail}
-                        resizeMode="cover"
-                      />
-                      <View style={styles.docOverlayBtn}>
-                        <Text style={styles.docOverlayText}>🔍 View Full Size</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ) : (
-                    <Text style={styles.noDocDesc}>No Aadhaar document uploaded</Text>
-                  )}
-                </View>
-
-                {/* 4. Driving License */}
-                <View style={styles.docItemCard}>
-                  <View style={styles.docHeaderRow}>
-                    <Text style={styles.docTitle}>🪪 4. Driving License (Driver / Provider)</Text>
+                    <Text style={styles.docTitle}>🪪 3. Driving License (Driver / Provider)</Text>
                     <Text style={selectedUser?.drivingLicenseUrl ? styles.docUploadedText : styles.docMissingText}>
                       {selectedUser?.drivingLicenseUrl ? '✓ Uploaded' : '✕ Not Uploaded'}
                     </Text>

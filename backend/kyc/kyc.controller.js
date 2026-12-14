@@ -23,7 +23,16 @@ if (!fs.existsSync(KYC_STORAGE_DIR)) {
   fs.mkdirSync(KYC_STORAGE_DIR, { recursive: true, mode: 0o700 });
 }
 
-const VALID_DOC_TYPES = ['aadhar', 'collegeIdCard', 'drivingLicense', 'selfie', 'vehiclePhoto'];
+const VALID_DOC_TYPES = ['collegeIdCard', 'drivingLicense', 'selfie', 'vehiclePhoto'];
+const ALLOWED_SUBMIT_KEYS = new Set([
+  'drivingLicenseUrl',
+  'collegeIdCardUrl',
+  'selfieUrl',
+  'vehiclePhotoUrl',
+  'vehicleNumber',
+  'vehicleName',
+  'vehicleType',
+]);
 const RESOLVED_KYC_DIR = path.resolve(KYC_STORAGE_DIR);
 
 /**
@@ -259,7 +268,6 @@ async function validateAndBindDocument(dataUriOrKey, ownerId, docType, reqIp) {
       $or: [
         { 'kycDocuments.collegeIdCard': dataUriOrKey },
         { 'kycDocuments.drivingLicense': dataUriOrKey },
-        { 'kycDocuments.aadhar': dataUriOrKey },
         { 'kycDocuments.selfie': dataUriOrKey },
         { 'kycDocuments.vehiclePhoto': dataUriOrKey }
       ]
@@ -392,7 +400,15 @@ exports.submitKyc = async (req, res) => {
     const user = await User.findById(req.user.userId);
     if (!user) return res.status(404).json({ message: "User not found" });
 
-    const { aadharUrl, drivingLicenseUrl, collegeIdCardUrl, selfieUrl, vehiclePhotoUrl, vehicleNumber } = req.body;
+    const invalidSubmitKey = Object.keys(req.body || {}).find((k) => !ALLOWED_SUBMIT_KEYS.has(k));
+    if (invalidSubmitKey) {
+      return res.status(400).json({
+        message: 'Invalid document type or unsupported KYC field.',
+        code: 'INVALID_DOC_TYPE',
+      });
+    }
+
+    const { drivingLicenseUrl, collegeIdCardUrl, selfieUrl, vehiclePhotoUrl, vehicleNumber } = req.body;
 
     if (!collegeIdCardUrl) {
       return res.status(400).json({ message: "College ID document is required" });
@@ -436,20 +452,6 @@ exports.submitKyc = async (req, res) => {
       });
     }
 
-    // Process Aadhar if provided
-    let aadharStored = null;
-    if (aadharUrl) {
-      const aadharProc = await validateAndBindDocument(aadharUrl, user._id, 'aadhar', req.ip);
-      if (!aadharProc.valid) {
-        await recordRejectionAudit('aadhar', aadharProc);
-        return res.status(aadharProc.statusCode || 400).json({
-          message: `Aadhar document rejected: ${aadharProc.reason}`,
-          code: aadharProc.code
-        });
-      }
-      aadharStored = aadharProc.storedRef;
-    }
-
     // Process Driving License for Providers
     const isProvider = ['provider', 'both'].includes(user.role);
     let licenseStored = null;
@@ -472,12 +474,11 @@ exports.submitKyc = async (req, res) => {
     const newDocRefs = {
       collegeIdCard: collegeIdProc.storedRef,
       selfie: selfieProc.storedRef,
-      aadhar: aadharStored,
       drivingLicense: isProvider ? licenseStored : null
     };
 
     if (!user.kycAuditLogs) user.kycAuditLogs = [];
-    for (const dt of ['collegeIdCard', 'selfie', 'aadhar', 'drivingLicense']) {
+    for (const dt of ['collegeIdCard', 'selfie', 'drivingLicense']) {
       const oldRef = prevDocs[dt];
       const newRef = newDocRefs[dt];
       if (oldRef && newRef && oldRef !== newRef) {
@@ -524,7 +525,6 @@ exports.submitKyc = async (req, res) => {
     const vType = isProvider && req.body.vehicleType ? req.body.vehicleType : 'car';
 
     user.kycDocuments = {
-      aadhar: aadharStored,
       drivingLicense: isProvider ? licenseStored : null,
       collegeIdCard: collegeIdProc.storedRef,
       selfie: selfieProc.storedRef,
@@ -590,7 +590,6 @@ exports.submitKyc = async (req, res) => {
         hasCollegeId: !!user.kycDocuments.collegeIdCard,
         hasSelfie: !!user.kycDocuments.selfie,
         hasDrivingLicense: !!user.kycDocuments.drivingLicense,
-        hasAadhar: !!user.kycDocuments.aadhar,
         vehicleNumber: user.kycDocuments.vehicleNumber,
         vehicleType: user.kycDocuments.vehicleType
       }
@@ -1028,7 +1027,7 @@ exports.deleteDocument = async (req, res) => {
   }
 };
 
-const REG_KYC_DOC_TYPES = ['collegeIdCard', 'drivingLicense', 'aadhar', 'vehiclePhoto', 'selfie'];
+const REG_KYC_DOC_TYPES = ['collegeIdCard', 'drivingLicense', 'vehiclePhoto', 'selfie'];
 const STAGING_TTL_MS = 30 * 60 * 1000;
 
 /**
@@ -1276,4 +1275,5 @@ exports.releaseFailedRegistrationDocuments = async (claimedItems = [], ownerId) 
 exports.cleanupExpiredStagingKycUploads = cleanupExpiredStagingKycUploads;
 exports.validateImageSignature = validateImageSignature;
 exports.validateMediaSignature = validateMediaSignature;
+exports.resolveSafePrivatePath = resolveSafePrivatePath;
 exports.KYC_STORAGE_DIR = KYC_STORAGE_DIR;

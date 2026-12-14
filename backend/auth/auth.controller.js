@@ -165,12 +165,20 @@ const reserveEmailOtpSlot = async ({ storeKey, purpose, target, userId = null, o
   }
 };
 
+const ALLOWED_REGISTER_BODY_KEYS = new Set([
+  'name', 'email', 'password', 'phone', 'role', 'college',
+  'drivingLicense', 'collegeIdCard', 'vehiclePhoto', 'vehicleNumber', 'vehicleName', 'vehicleType',
+  'emergencyContact', 'gender', 'usn', 'profilePhoto', 'selfie', 'deviceId',
+  'regUploadTokens', 'emailVerificationToken',
+]);
+const ALLOWED_REG_TOKEN_KEYS = new Set(['collegeIdCard', 'drivingLicense', 'vehiclePhoto', 'selfie', 'profilePhoto']);
+
 // ── Register ──────────────────────────────────────────────────────
 const register = async (req, res) => {
   try {
     const {
       name, email, password, phone, role, college,
-      aadhar, drivingLicense, collegeIdCard,
+      drivingLicense, collegeIdCard,
       vehiclePhoto, vehicleNumber, vehicleName,
       emergencyContact, gender, usn,
       profilePhoto, selfie, deviceId,
@@ -198,6 +206,23 @@ const register = async (req, res) => {
         code: 'INVALID_ROLE',
         message: 'Public registration only supports seeker, provider, or both roles.',
       });
+    }
+
+    const unexpectedBodyKey = Object.keys(req.body || {}).find((k) => !ALLOWED_REGISTER_BODY_KEYS.has(k));
+    if (unexpectedBodyKey) {
+      return res.status(400).json({
+        code: 'INVALID_DOC_TYPE',
+        message: 'Invalid document type or unsupported registration field.',
+      });
+    }
+    if (regUploadTokens && typeof regUploadTokens === 'object') {
+      const badTokenKey = Object.keys(regUploadTokens).find((k) => !ALLOWED_REG_TOKEN_KEYS.has(k));
+      if (badTokenKey) {
+        return res.status(400).json({
+          code: 'INVALID_DOC_TYPE',
+          message: 'Invalid document type in registration upload tokens.',
+        });
+      }
     }
 
     const safeEmail = email.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -251,7 +276,7 @@ const register = async (req, res) => {
       }
     }
 
-    const hasKycDocs = !!(aadhar || collegeIdCard || drivingLicense || vehicleNumber);
+    const hasKycDocs = !!(collegeIdCard || drivingLicense || vehicleNumber);
     let kycStatus = 'not_required';
     if (['provider', 'both'].includes(role)) {
       kycStatus = hasKycDocs ? 'pending' : 'not_required';
@@ -277,7 +302,6 @@ const register = async (req, res) => {
 
     let boundCollegeId = null;
     let boundLicense = null;
-    let boundAadhar = null;
     let boundVehiclePhoto = null;
     let boundSelfie = null;
 
@@ -311,12 +335,6 @@ const register = async (req, res) => {
         boundLicense = resClaim.storedRef;
       }
 
-      if (aadhar) {
-        const resClaim = await claimOrRollback(aadhar, tokensMap.aadhar, 'aadhar');
-        if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
-        boundAadhar = resClaim.storedRef;
-      }
-
       if (vehiclePhoto) {
         const resClaim = await claimOrRollback(vehiclePhoto, tokensMap.vehiclePhoto, 'vehiclePhoto');
         if (resClaim?.failed) return res.status(resClaim.failed.statusCode || 400).json({ message: resClaim.failed.message, code: resClaim.failed.code });
@@ -344,7 +362,6 @@ const register = async (req, res) => {
         profilePhoto: boundSelfie,
         kycStatus,
         kycDocuments: {
-          aadhar:         boundAadhar,
           drivingLicense: boundLicense,
           collegeIdCard:  boundCollegeId,
           selfie:         boundSelfie,

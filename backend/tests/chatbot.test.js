@@ -60,7 +60,6 @@ test.before(async () => {
       collegeIdCard: 'private://kyc_private/id_a.png',
       selfie: 'private://kyc_private/selfie_a.png',
       drivingLicense: 'private://kyc_private/dl_a.png',
-      aadhar: '9999-8888-7777',
     },
     vehicles: [{ vehicleNumber: `KA01ZZ${String(ts).slice(-4)}`, vehicleName: 'Honda City', vehicleType: 'car', status: 'approved' }],
     currentSessionSeed: 'seed_a_123',
@@ -387,12 +386,12 @@ test('TOOLS 43: getMyProfile returns minimal safe fields without password, email
   assert.equal(profile.currentSessionSeed, undefined);
 });
 
-test('TOOLS 44: getMyKYCStatus returns booleans/vehicle plates without private file paths or Aadhaar numbers', async () => {
+test('TOOLS 44: getMyKYCStatus returns booleans/vehicle plates without private file paths', async () => {
   const kyc = await getMyKYCStatus(userA._id);
   assert.equal(kyc.kycStatus, 'approved');
   assert.equal(kyc.documentsOnFile.collegeIdCard, true);
   assert.equal(JSON.stringify(kyc).includes('private://'), false);
-  assert.equal(JSON.stringify(kyc).includes('9999-8888-7777'), false);
+  assert.equal(JSON.stringify(kyc).includes('dl_a.png'), false);
 });
 
 test('TOOLS 45: getMyActiveRide & getMyBookings reflect authentic user-scoped rides', async () => {
@@ -423,7 +422,7 @@ test('TOOLS 48 (Unauthorized Intent): Generic FAQ skips private appTools complet
 // =========================================================================
 // 6. PRIVACY, VALIDATION & PROMPT INJECTION RESISTANCE
 // =========================================================================
-test('SECURITY 49 (Minimal PII): Generic FAQ system prompt omits name, email, USN, and Aadhaar', () => {
+test('SECURITY 49 (Minimal PII): Generic FAQ system prompt omits name, email, and USN', () => {
   const prompt = buildSystemPrompt({
     role: 'provider',
     college: 'RNSIT',
@@ -434,7 +433,6 @@ test('SECURITY 49 (Minimal PII): Generic FAQ system prompt omits name, email, US
   assert.equal(prompt.includes('Aarav Sharma'), false);
   assert.equal(prompt.includes('1RN22CS001'), false);
   assert.equal(prompt.includes('aarav.bot'), false);
-  assert.equal(prompt.includes('9999-8888-7777'), false);
 });
 
 test('SECURITY 50 (Prompt Injection Detection): Detects instruction override & system-prompt exfil attempts', () => {

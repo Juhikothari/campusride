@@ -32,7 +32,7 @@ const migrate = async () => {
     console.log("✅ DB connected");
 
     const users = await User.find({
-      "kycDocuments.aadhar": { $exists: true }
+      "kycDocuments.collegeIdCard": { $exists: true }
     });
 
     console.log(`Found ${users.length} users`);
@@ -42,15 +42,6 @@ const migrate = async () => {
       if (!docs) continue;
 
       let updated = false;
-
-      // 🔁 AADHAR
-      if (docs.aadhar && docs.aadhar.startsWith('data:image')) {
-        const url = await uploadBase64(docs.aadhar, 'aadhar');
-        if (url) {
-          user.kycDocuments.aadhar = url;
-          updated = true;
-        }
-      }
 
       // 🔁 COLLEGE ID
       if (docs.collegeIdCard && docs.collegeIdCard.startsWith('data:image')) {

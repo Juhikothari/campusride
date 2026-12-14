@@ -54,7 +54,6 @@ const userSchema = new mongoose.Schema({
     default: 'not_submitted'
   },
   kycDocuments: {
-    aadhar: String,
     drivingLicense: String,
     collegeIdCard: String,
     selfie: String,

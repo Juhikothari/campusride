@@ -72,7 +72,7 @@ FAST2SMS_ROUTE=q
 ```
 
 ### Cloudinary (Authenticated Media Uploads)
-Used for backend-authenticated media uploads (`POST /api/media/upload`, `type: 'authenticated'`, accessed via signed time-limited URLs). Mobile clients do **not** use unsigned presets (`EXPO_PUBLIC_CLOUDINARY_*` variables are removed). Private KYC identity documents are strictly encrypted with AES-256-GCM on disk (`backend/uploads/kyc_private/` or `KYC_STORAGE_DIR`) and never sent to Cloudinary.
+Used for backend-authenticated media uploads (`POST /api/media/upload`, `type: 'authenticated'`, accessed via signed time-limited `private_download_url` or `/api/media/file`). Mobile clients do **not** use unsigned presets (`EXPO_PUBLIC_CLOUDINARY_*` variables are removed). Private KYC identity documents (College ID, Live Selfie, Driving License — **Aadhaar is NOT collected**) are strictly encrypted with AES-256-GCM on disk (`backend/uploads/kyc_private/` or `KYC_STORAGE_DIR`) and never sent to Cloudinary.
 ```env
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key

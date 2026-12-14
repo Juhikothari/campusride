@@ -138,7 +138,7 @@ exports.getKYCSubmissions = async (req, res) => {
       query = {
         $or: [
           { kycStatus: { $in: ['pending', 'approved', 'rejected'] } },
-          { 'kycDocuments.aadhar': { $exists: true, $ne: null } },
+          { 'kycDocuments.collegeIdCard': { $exists: true, $ne: null } },
         ]
       };
     } else {
@@ -149,7 +149,7 @@ exports.getKYCSubmissions = async (req, res) => {
           { 'kycDocuments.vehicleStatus': 'pending' },
           { 'vehicles.status': 'pending' },
           { vehicles: { $elemMatch: { status: 'pending' } } },
-          { kycStatus: 'not_submitted', 'kycDocuments.aadhar': { $exists: true, $ne: null } }
+          { kycStatus: 'not_submitted', 'kycDocuments.collegeIdCard': { $exists: true, $ne: null } }
         ]
       };
     }
@@ -164,7 +164,6 @@ exports.getKYCSubmissions = async (req, res) => {
       name: u.name || 'Student Commuter',
       collegeName: u.college || 'Campus Community',
       phone: u.phone || '',
-      aadhaarUrl: u.kycDocuments?.aadhar || '',
       collegeIdUrl: u.kycDocuments?.collegeIdCard || '',
       selfieUrl: u.profilePhoto || u.kycDocuments?.selfie || '',
       drivingLicenseUrl: u.kycDocuments?.drivingLicense || '',
@@ -385,7 +384,6 @@ exports.getUsers = async (req, res) => {
       kycDocuments: u.kycDocuments || {},
       vehicles: u.vehicles || [],
       kycSubmittedAt: u.kycSubmittedAt || null,
-      aadhaarUrl: u.kycDocuments?.aadhar || '',
       collegeIdUrl: u.kycDocuments?.collegeIdCard || '',
       selfieUrl: u.profilePhoto || u.kycDocuments?.selfie || '',
       drivingLicenseUrl: u.kycDocuments?.drivingLicense || '',

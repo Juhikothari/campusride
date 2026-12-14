@@ -1,7 +1,7 @@
 // backend/utils/sanitize.js
 // Centralized redaction and error sanitization utilities to prevent token, URL, path, and credential leakage.
 
-const SENSITIVE_PARAM_REGEX = /^(token|jwt|auth|secret|password|pwd|otp|code|key|apikey|api_key|phone|email|usn|aadhar|signature|sig|resettoken|refreshtoken|access_token|refresh_token)$/i;
+const SENSITIVE_PARAM_REGEX = /^(token|jwt|auth|secret|password|pwd|otp|code|key|apikey|api_key|phone|email|usn|signature|sig|resettoken|refreshtoken|access_token|refresh_token)$/i;
 const SENSITIVE_SUBSTR_REGEX = /(token|secret|password|credential|otp|auth|signature|phone|email)/i;
 
 /**
