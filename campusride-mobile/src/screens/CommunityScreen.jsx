@@ -133,8 +133,23 @@ function PostsTab({ user }) {
   const insets = useSafeAreaInsets();
   const sitcomLounge = getCollegeSitcomLounge(user?.college);
   const scrollRef = useRef(null);
+  const postLayoutRef = useRef({});
   const cropRef = useRef(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [posts,     setPosts]     = useState([]);
+
+  useEffect(() => {
+    const s = Keyboard.addListener('keyboardDidShow', (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
+    const h = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => { s.remove(); h.remove(); };
+  }, []);
+
+  const scrollToPostReply = (pid) => {
+    const layout = postLayoutRef.current[pid];
+    if (!layout || !scrollRef.current) return;
+    const targetY = Math.max(0, (layout.y + layout.height) - 240);
+    setTimeout(() => scrollRef.current?.scrollTo({ y: targetY, animated: true }), 140);
+  };
   const [loading,   setLoading]   = useState(true);
   const [content,   setContent]   = useState('');
   const [postType,  setPostType]  = useState('general');
@@ -501,8 +516,9 @@ function PostsTab({ user }) {
     >
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={{ padding: spacing.md, paddingBottom: 100 }}
+        contentContainerStyle={{ padding: spacing.md, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 140 : 100 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
         showsVerticalScrollIndicator={true}
       >
         {/* Compose */}
@@ -536,6 +552,7 @@ function PostsTab({ user }) {
             multiline
             scrollEnabled={true}
             maxLength={500}
+            onFocus={() => setTimeout(() => scrollRef.current?.scrollTo({ y: 0, animated: true }), 120)}
           />
           {/* Attached Image Preview (After Attachment: Rotate, Crop, and Attach options REMOVED) */}
           {attachment && (
@@ -808,7 +825,13 @@ function PostsTab({ user }) {
         const badge = getCategoryBadge(post.displayType || post.type);
 
         return (
-          <View key={post._id} style={[styles.postCard, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0' }]}>
+          <View
+            key={post._id}
+            onLayout={(e) => {
+              postLayoutRef.current[post._id] = e.nativeEvent.layout;
+            }}
+            style={[styles.postCard, { backgroundColor: isDark ? colors.surface : '#ffffff', borderColor: isDark ? colors.border : '#e2e8f0' }]}
+          >
             {/* Top Category Badge Displayed Prominently Above Post Content */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
@@ -912,18 +935,17 @@ function PostsTab({ user }) {
                     paddingVertical: 8,
                   }]}
                   value={replyText[post._id] || ''}
-                  onChangeText={t => setReplyText(r => ({ ...r, [post._id]: t }))}
+                  onChangeText={t => {
+                    setReplyText(r => ({ ...r, [post._id]: t }));
+                  }}
                   placeholder="Write a reply…"
                   placeholderTextColor={isDark ? '#8b96b0' : '#64748b'}
                   cursorColor="#007F73"
                   selectionColor="rgba(0, 168, 150,0.3)"
                   multiline={true}
                   scrollEnabled={true}
-                  onFocus={() => {
-                    setTimeout(() => {
-                      scrollRef.current?.scrollToEnd({ animated: true });
-                    }, 250);
-                  }}
+                  onFocus={() => scrollToPostReply(post._id)}
+                  onContentSizeChange={() => scrollToPostReply(post._id)}
                 />
                 <TouchableOpacity onPress={() => handleReply(post._id)} style={styles.replyBtn}>
                   <Text style={{ color: '#000', fontWeight: '700', fontSize: 12 }}>Send</Text>
@@ -1603,7 +1625,7 @@ function CollegeChatTab({ user }) {
                   }}
                   accessibilityLabel="Delete message"
                 >
-                  <Text style={{ fontSize: 16 }}>🗑️</Text>
+                  <SteelDustbin size={16} color="#ef4444" />
                 </TouchableOpacity>
               ) : null}
             </View>

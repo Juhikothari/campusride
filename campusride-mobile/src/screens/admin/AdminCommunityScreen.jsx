@@ -394,7 +394,9 @@ export function AdminCommunityScreen({ navigation }) {
       {tab === 'posts' ? (
         <ScrollView
           style={styles.body}
-          contentContainerStyle={styles.bodyContent}
+          contentContainerStyle={[styles.bodyContent, { paddingBottom: 140 }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#27C7B5" />}
         >
           {/* Admin Post Composer */}
@@ -498,8 +500,8 @@ export function AdminCommunityScreen({ navigation }) {
                       {item.college === '__all__' ? '🌐 ALL COLLEGES' : `🏫 ${String(item.college || '').toUpperCase()}`}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <TouchableOpacity onPress={() => handleDeleteMessage(item._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                        <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '800' }}>🗑️</Text>
+                      <TouchableOpacity onPress={() => handleDeleteMessage(item._id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Delete message">
+                        <SteelDustbin size={14} color="#ef4444" />
                       </TouchableOpacity>
                     </View>
                   </View>
