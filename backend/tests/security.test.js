@@ -7198,3 +7198,16 @@ test('GRANT ADMIN SCRIPT: moved to scripts/, requires explicit --email, defaults
     await User.deleteOne({ _id: targetUser._id });
   }
 });
+
+test('DNS WORKAROUND HYGIENE: hogo-dns-google.cjs is marked local-dev only and excluded from production start commands', () => {
+  const rootPath = path.resolve(__dirname, '..');
+  const dnsHelper = fs.readFileSync(path.join(rootPath, 'hogo-dns-google.cjs'), 'utf8');
+  assert.match(dnsHelper, /LOCAL DEVELOPMENT WORKAROUND ONLY/i);
+  assert.match(dnsHelper, /NEVER use.*production start/i);
+
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(rootPath, 'package.json'), 'utf8'));
+  assert.equal(String(pkgJson.scripts?.start || '').includes('hogo-dns-google'), false);
+
+  const renderYaml = fs.readFileSync(path.join(rootPath, '..', 'render.yaml'), 'utf8');
+  assert.equal(renderYaml.includes('hogo-dns-google'), false);
+});
